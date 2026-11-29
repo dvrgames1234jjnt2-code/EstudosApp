@@ -220,7 +220,7 @@ export default function FixationDashboardView() {
   // ── Tela de Jogo ──────────────────────────────────────────────────────────
   if (step === 'game' && selectedPackage) {
     return (
-      <div className="w-full h-[calc(100vh-140px)] min-h-[550px] bg-zinc-950 rounded-2xl overflow-hidden flex flex-col border border-white/[0.06]">
+      <div className="w-full h-[calc(100vh-140px)] min-h-[550px] bg-[#191919] rounded-2xl overflow-hidden flex flex-col border border-white/[0.06]">
         <FixationGame
           title={selectedPackage.title}
           items={gameItems}
@@ -308,7 +308,7 @@ export default function FixationDashboardView() {
                   <div
                     key={col.id}
                     onClick={() => handleSelectCollection(col)}
-                    className="group bg-[#0c101d] border border-white/[0.06] hover:border-indigo-500/40 rounded-2xl p-5 flex items-center justify-between cursor-pointer transition-colors"
+                    className="group bg-[#202020] border border-white/[0.06] hover:border-indigo-500/40 rounded-2xl p-5 flex items-center justify-between cursor-pointer transition-colors"
                   >
                     <div className="flex items-center gap-4">
                       <div className="w-12 h-12 rounded-xl bg-indigo-600/15 border border-indigo-500/20 flex items-center justify-center shrink-0 group-hover:bg-indigo-600 transition-colors">
@@ -350,7 +350,7 @@ export default function FixationDashboardView() {
                   <div
                     key={sub.id}
                     onClick={() => handleSelectSubject(sub)}
-                    className="group bg-[#0c101d] border border-white/[0.06] hover:border-indigo-500/40 rounded-2xl p-5 flex items-center justify-between cursor-pointer transition-colors"
+                    className="group bg-[#202020] border border-white/[0.06] hover:border-indigo-500/40 rounded-2xl p-5 flex items-center justify-between cursor-pointer transition-colors"
                   >
                     <div className="flex items-center gap-4">
                       <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0 group-hover:bg-emerald-600 transition-colors">
@@ -392,7 +392,7 @@ export default function FixationDashboardView() {
                   <div
                     key={top.id}
                     onClick={() => handleSelectTopic(top)}
-                    className="group bg-[#0c101d] border border-white/[0.06] hover:border-emerald-500/40 rounded-2xl p-5 flex items-center justify-between cursor-pointer transition-colors"
+                    className="group bg-[#202020] border border-white/[0.06] hover:border-emerald-500/40 rounded-2xl p-5 flex items-center justify-between cursor-pointer transition-colors"
                   >
                     <div className="flex items-center gap-4">
                       <div className="w-10 h-10 rounded-xl bg-blue-600/15 border border-blue-500/20 flex items-center justify-center shrink-0 group-hover:bg-blue-600 transition-colors">
@@ -420,7 +420,7 @@ export default function FixationDashboardView() {
           {step === 'decks' && (
             <div className="space-y-8">
               {/* Card de Filtro de Feedbacks */}
-              <div className="bg-[#0c101d] border border-white/[0.06] rounded-3xl p-6 space-y-4">
+              <div className="bg-[#202020] border border-white/[0.06] rounded-3xl p-6 space-y-4">
                 <div>
                   <h3 className="text-xs font-black uppercase tracking-wider text-white">
                     FILTRAR PARA JOGAR POR FEEDBACKS
@@ -468,7 +468,7 @@ export default function FixationDashboardView() {
                     <div
                       key={pkg.id}
                       onClick={() => handleSelectPackage(pkg)}
-                      className="group bg-[#0c101d] border border-white/[0.06] hover:border-indigo-500/40 rounded-2xl p-5 flex items-center justify-between cursor-pointer transition-colors"
+                      className="group bg-[#202020] border border-white/[0.06] hover:border-indigo-500/40 rounded-2xl p-5 flex items-center justify-between cursor-pointer transition-colors"
                     >
                       <div className="flex items-center gap-4">
                         <div className="w-12 h-12 rounded-xl bg-indigo-600/15 border border-indigo-500/20 flex items-center justify-center shrink-0 group-hover:bg-indigo-600 transition-colors">

@@ -70,8 +70,8 @@ export default function StudyInterface({ cards, onExit, configLevels }: StudyInt
 
   if (isCompleted || !currentCard) {
     return (
-      <div className="fixed inset-0 z-[100] bg-[#0b0d12] text-slate-100 flex flex-col items-center justify-center p-5 text-center">
-        <div className="w-full max-w-md rounded-2xl sm:rounded-3xl bg-[#161920] border border-white/[0.08] p-6 sm:p-8 space-y-5">
+      <div className="fixed inset-0 z-[100] bg-[#191919] text-slate-100 flex flex-col items-center justify-center p-5 text-center">
+        <div className="w-full max-w-md rounded-2xl sm:rounded-3xl bg-[#202020] border border-white/[0.08] p-6 sm:p-8 space-y-5">
           <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center mx-auto text-emerald-400">
             <CheckCircle2 className="w-6 h-6" />
           </div>
@@ -129,11 +129,11 @@ export default function StudyInterface({ cards, onExit, configLevels }: StudyInt
   );
 
   return (
-    <div className="fixed inset-0 z-[100] bg-[#0b0d12] text-slate-100 flex flex-col font-sans overflow-hidden">
+    <div className="fixed inset-0 z-[100] bg-[#191919] text-slate-100 flex flex-col font-sans overflow-hidden">
       <SubtleFeedbackEffects event={feedbackEvent} />
 
       {/* Header responsivo */}
-      <header className="shrink-0 px-3 sm:px-6 py-3 border-b border-white/[0.06] bg-[#0e1015] flex items-center justify-between gap-3">
+      <header className="shrink-0 px-3 sm:px-6 py-3 border-b border-white/[0.06] bg-[#191919] flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="min-w-0">
             <h1 className="text-xs sm:text-sm font-medium text-slate-100 tracking-tight truncate">
@@ -190,7 +190,7 @@ export default function StudyInterface({ cards, onExit, configLevels }: StudyInt
       </main>
 
       {/* Footer Controls 100% responsivo no celular */}
-      <footer className="shrink-0 px-3 sm:px-8 py-3 sm:py-4 border-t border-white/[0.06] bg-[#0e1015]">
+      <footer className="shrink-0 px-3 sm:px-8 py-3 sm:py-4 border-t border-white/[0.06] bg-[#191919]">
         <div className="w-full max-w-4xl mx-auto flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 sm:gap-4">
           <div className="flex items-center gap-2">
             <button

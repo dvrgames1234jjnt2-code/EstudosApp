@@ -209,7 +209,7 @@ const AdminQuestionRow = React.memo(function AdminQuestionRow({
           checked={isSel}
           onChange={() => onToggleSelect(qKey)}
           aria-label={`Selecionar questão ${q.id}`}
-          className="rounded border-white/20 bg-slate-900 accent-blue-600"
+          className="rounded border-white/20 bg-[#141414] accent-blue-600"
         />
       </td>
       <td className="py-2 px-2.5 font-mono text-[11px] text-slate-400 tabular-nums">
@@ -225,7 +225,7 @@ const AdminQuestionRow = React.memo(function AdminQuestionRow({
               if (e.key === "Enter") onSaveInlineOrdem(q);
             }}
             placeholder="—"
-            className="w-14 bg-[#0d0f14] border border-white/[0.08] rounded px-1.5 py-1 text-[11px] text-slate-200 font-mono tabular-nums focus:outline-none focus:border-blue-500"
+            className="w-14 bg-[#141414] border border-white/[0.08] rounded px-1.5 py-1 text-[11px] text-slate-200 font-mono tabular-nums focus:outline-none focus:border-blue-500"
           />
           {ordDirty && (
             <button
@@ -1543,7 +1543,7 @@ export default function AdminManagerTab({
   return (
     <div className="w-full min-w-0 overflow-x-clip space-y-4">
       {/* Painel Principal Admin (Estilo SaaS Limpo) */}
-      <div className="bg-[#12141a] border border-white/[0.06] rounded-xl overflow-x-clip w-full min-w-0">
+      <div className="bg-[#202020] border border-white/[0.06] rounded-xl overflow-x-clip w-full min-w-0">
         {/* Topbar de Navegação do Painel Admin */}
         <div className="px-4 py-3.5 border-b border-white/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="space-y-0.5">
@@ -1559,7 +1559,7 @@ export default function AdminManagerTab({
             </p>
           </div>
 
-          <div className="flex items-center bg-[#0d0f14] border border-white/[0.07] rounded-lg p-1 gap-1 overflow-x-auto no-scrollbar">
+          <div className="flex items-center bg-[#141414] border border-white/[0.07] rounded-lg p-1 gap-1 overflow-x-auto no-scrollbar">
             {(
               [
                 { id: "questoes", label: "Questões", icon: Database },
@@ -1616,7 +1616,7 @@ export default function AdminManagerTab({
                     setQPage(1);
                   }}
                   placeholder="Buscar por ID, Idq/Idg/Idtec, enunciado, prova, banca ou disciplina..."
-                  className="w-full min-h-[38px] bg-[#0d0f14] border border-white/[0.08] rounded-lg pl-9 pr-8 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500/50"
+                  className="w-full min-h-[38px] bg-[#141414] border border-white/[0.08] rounded-lg pl-9 pr-8 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500/50"
                 />
                 {qSearch && (
                   <button
@@ -1672,7 +1672,7 @@ export default function AdminManagerTab({
                   setQPage(1);
                 }}
                 aria-label="Filtrar por banca"
-                className="bg-[#0d0f14] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
+                className="bg-[#141414] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
               >
                 <option value="todas">Banca: Todas</option>
                 {allBancasList.map((b) => (
@@ -1689,7 +1689,7 @@ export default function AdminManagerTab({
                   setQPage(1);
                 }}
                 aria-label="Filtrar por prova"
-                className="bg-[#0d0f14] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
+                className="bg-[#141414] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
               >
                 <option value="todas">Prova: Todas</option>
                 {allProvasList.map((p) => (
@@ -1706,7 +1706,7 @@ export default function AdminManagerTab({
                   setQPage(1);
                 }}
                 aria-label="Filtrar por disciplina"
-                className="bg-[#0d0f14] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
+                className="bg-[#141414] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
               >
                 <option value="todas">Disciplina: Todas</option>
                 {allDisciplinasList.map((d) => (
@@ -1723,7 +1723,7 @@ export default function AdminManagerTab({
                   setQPage(1);
                 }}
                 aria-label="Filtrar por dificuldade"
-                className="bg-[#0d0f14] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
+                className="bg-[#141414] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
               >
                 <option value="todas">Dificuldade: Todas</option>
                 {allDificuldadesList.map((d) => (
@@ -1740,7 +1740,7 @@ export default function AdminManagerTab({
                   setQPage(1);
                 }}
                 aria-label="Filtrar por status"
-                className="bg-[#0d0f14] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
+                className="bg-[#141414] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
               >
                 <option value="todas">Status: Todos</option>
                 {allStatusList.map((s) => (
@@ -1757,7 +1757,7 @@ export default function AdminManagerTab({
                   setQPage(1);
                 }}
                 aria-label="Filtrar por plataforma"
-                className="bg-[#0d0f14] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
+                className="bg-[#141414] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
               >
                 <option value="todas">ID: Todos</option>
                 <option value="qconcursos">Qconcursos</option>
@@ -1772,7 +1772,7 @@ export default function AdminManagerTab({
                   setQPage(1);
                 }}
                 aria-label="Filtrar por Ordem"
-                className="bg-[#0d0f14] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
+                className="bg-[#141414] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
               >
                 <option value="todas">Ordem: Todas</option>
                 <option value="com_ordem">Com Ordem</option>
@@ -1792,7 +1792,7 @@ export default function AdminManagerTab({
                   )
                 }
                 aria-label="Ordenar lista"
-                className="bg-[#0d0f14] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
+                className="bg-[#141414] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
               >
                 <option value="id_desc">Mais recentes (ID ↓)</option>
                 <option value="id_asc">Mais antigas (ID ↑)</option>
@@ -1862,7 +1862,7 @@ export default function AdminManagerTab({
 
             {/* Painel de Manipulação em Lote */}
             {selectedIds.size > 0 && (
-              <div className="p-3 sm:p-3.5 rounded-xl bg-[#0d111a] border border-blue-500/30 space-y-3">
+              <div className="p-3 sm:p-3.5 rounded-xl bg-[#1c1c1c] border border-blue-500/30 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <span className="text-xs font-normal text-blue-300">
                     Edição em lote ({selectedIds.size}{" "}
@@ -1875,7 +1875,7 @@ export default function AdminManagerTab({
                         type="number"
                         value={bulkStartOrdem}
                         onChange={(e) => setBulkStartOrdem(e.target.value)}
-                        className="w-20 sm:w-16 bg-[#121622] border border-white/[0.1] rounded px-2 py-1 text-xs text-slate-200 tabular-nums"
+                        className="w-20 sm:w-16 bg-[#242424] border border-white/[0.1] rounded px-2 py-1 text-xs text-slate-200 tabular-nums"
                       />
                       <button
                         type="button"
@@ -1912,40 +1912,40 @@ export default function AdminManagerTab({
                     value={bulkProva}
                     onChange={(e) => setBulkProva(e.target.value)}
                     placeholder="Definir PROVA..."
-                    className="bg-[#121622] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
+                    className="bg-[#242424] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
                   />
                   <input
                     type="text"
                     value={bulkBanca}
                     onChange={(e) => setBulkBanca(e.target.value)}
                     placeholder="Definir Banca..."
-                    className="bg-[#121622] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
+                    className="bg-[#242424] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
                   />
                   <input
                     type="text"
                     value={bulkDisciplina}
                     onChange={(e) => setBulkDisciplina(e.target.value)}
                     placeholder="Disciplina..."
-                    className="bg-[#121622] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
+                    className="bg-[#242424] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
                   />
                   <input
                     type="text"
                     value={bulkTema}
                     onChange={(e) => setBulkTema(e.target.value)}
                     placeholder="Tema..."
-                    className="bg-[#121622] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
+                    className="bg-[#242424] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
                   />
                   <input
                     type="text"
                     value={bulkAno}
                     onChange={(e) => setBulkAno(e.target.value)}
                     placeholder="Ano..."
-                    className="bg-[#121622] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
+                    className="bg-[#242424] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500"
                   />
                   <select
                     value={bulkDificuldade}
                     onChange={(e) => setBulkDificuldade(e.target.value)}
-                    className="bg-[#121622] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-slate-300"
+                    className="bg-[#242424] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-slate-300"
                   >
                     <option value="">Dificuldade (manter)</option>
                     <option value="Fácil">Fácil</option>
@@ -1960,7 +1960,7 @@ export default function AdminManagerTab({
                   <select
                     value={bulkStatus}
                     onChange={(e) => setBulkStatus(e.target.value)}
-                    className="bg-[#121622] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-slate-300"
+                    className="bg-[#242424] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-slate-300"
                   >
                     <option value="">Status (manter)</option>
                     <option value="Ativa">Ativa</option>
@@ -1972,7 +1972,7 @@ export default function AdminManagerTab({
                   <select
                     value={bulkOrgId}
                     onChange={(e) => setBulkOrgId(e.target.value)}
-                    className="bg-[#121622] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-slate-300"
+                    className="bg-[#242424] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-slate-300"
                   >
                     <option value="__keep__">Pasta (manter)</option>
                     <option value="">Sem pasta</option>
@@ -1999,7 +1999,7 @@ export default function AdminManagerTab({
             )}
 
             {/* Lista Mobile (Cards responsivos para celular) */}
-            <div className="md:hidden divide-y divide-white/[0.06] border border-white/[0.06] rounded-xl overflow-hidden bg-[#0d0f14]">
+            <div className="md:hidden divide-y divide-white/[0.06] border border-white/[0.06] rounded-xl overflow-hidden bg-[#141414]">
               {pagedQuestions.length === 0 ? (
                 <div className="py-10 px-4 text-center text-sm text-slate-500">
                   Nenhuma questão encontrada com esses filtros.
@@ -2030,7 +2030,7 @@ export default function AdminManagerTab({
                             checked={isSel}
                             onChange={() => handleToggleSelectRow(qKey)}
                             aria-label={`Selecionar questão ${q.id}`}
-                            className="mt-1 w-4 h-4 rounded border-white/20 bg-slate-900 accent-blue-600 shrink-0"
+                            className="mt-1 w-4 h-4 rounded border-white/20 bg-[#141414] accent-blue-600 shrink-0"
                           />
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex items-center flex-wrap gap-1.5 text-xs">
@@ -2086,7 +2086,7 @@ export default function AdminManagerTab({
                               if (e.key === "Enter") void handleSaveInlineOrdem(q);
                             }}
                             placeholder="—"
-                            className="w-16 bg-[#121622] border border-white/[0.1] rounded px-2 py-1 text-slate-200 font-mono tabular-nums focus:outline-none focus:border-blue-500"
+                            className="w-16 bg-[#242424] border border-white/[0.1] rounded px-2 py-1 text-slate-200 font-mono tabular-nums focus:outline-none focus:border-blue-500"
                           />
                           {ordDirty && (
                             <button
@@ -2145,7 +2145,7 @@ export default function AdminManagerTab({
             <div className="hidden md:block border border-white/[0.06] rounded-xl overflow-x-auto">
               <table className="w-full text-left border-collapse min-w-[920px]">
                 <thead>
-                  <tr className="border-b border-white/[0.06] bg-[#0d0f14] text-[11px] font-normal text-slate-400">
+                  <tr className="border-b border-white/[0.06] bg-[#141414] text-[11px] font-normal text-slate-400">
                     <th className="py-2.5 px-3 w-10 text-center">
                       <input
                         type="checkbox"
@@ -2165,7 +2165,7 @@ export default function AdminManagerTab({
                           });
                         }}
                         aria-label="Selecionar página atual"
-                        className="rounded border-white/20 bg-slate-900 accent-blue-600"
+                        className="rounded border-white/20 bg-[#141414] accent-blue-600"
                       />
                     </th>
                     <th className="py-2.5 px-2.5 w-20">ID</th>
@@ -2220,7 +2220,7 @@ export default function AdminManagerTab({
                     type="button"
                     disabled={safePage <= 1}
                     onClick={() => setQPage((p) => Math.max(1, p - 1))}
-                    className="px-3 py-1.5 rounded-lg bg-[#0d0f14] border border-white/[0.07] disabled:opacity-35 hover:text-white transition-colors"
+                    className="px-3 py-1.5 rounded-lg bg-[#141414] border border-white/[0.07] disabled:opacity-35 hover:text-white transition-colors"
                   >
                     Anterior
                   </button>
@@ -2228,7 +2228,7 @@ export default function AdminManagerTab({
                     type="button"
                     disabled={safePage >= totalPages}
                     onClick={() => setQPage((p) => Math.min(totalPages, p + 1))}
-                    className="px-3 py-1.5 rounded-lg bg-[#0d0f14] border border-white/[0.07] disabled:opacity-35 hover:text-white transition-colors"
+                    className="px-3 py-1.5 rounded-lg bg-[#141414] border border-white/[0.07] disabled:opacity-35 hover:text-white transition-colors"
                   >
                     Próxima
                   </button>
@@ -2255,14 +2255,14 @@ export default function AdminManagerTab({
                     value={simSearch}
                     onChange={(e) => setSimSearch(e.target.value)}
                     placeholder="Buscar simulado, banca, disciplina ou ano..."
-                    className="w-full min-h-[38px] bg-[#0d0f14] border border-white/[0.07] rounded-lg pl-9 pr-8 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500/50"
+                    className="w-full min-h-[38px] bg-[#141414] border border-white/[0.07] rounded-lg pl-9 pr-8 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500/50"
                   />
                 </div>
                 <select
                   value={simBancaFilter}
                   onChange={(e) => setSimBancaFilter(e.target.value)}
                   aria-label="Filtrar por banca"
-                  className="min-h-[38px] bg-[#0d0f14] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300"
+                  className="min-h-[38px] bg-[#141414] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300"
                 >
                   <option value="todas">Todas as bancas</option>
                   {Array.from(new Set(allSimuladoGroups.map((g) => g.banca))).map((b) => (
@@ -2279,7 +2279,7 @@ export default function AdminManagerTab({
                     )
                   }
                   aria-label="Filtrar por visibilidade"
-                  className="min-h-[38px] bg-[#0d0f14] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300"
+                  className="min-h-[38px] bg-[#141414] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300"
                 >
                   <option value="todos">Visibilidade: Todos</option>
                   <option value="visiveis">Visíveis na biblioteca</option>
@@ -2303,7 +2303,7 @@ export default function AdminManagerTab({
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
               {/* Lista de todos os Simulados */}
-              <div className="lg:col-span-5 border border-white/[0.06] rounded-xl bg-[#0d0f14] overflow-hidden">
+              <div className="lg:col-span-5 border border-white/[0.06] rounded-xl bg-[#141414] overflow-hidden">
                 <div className="px-3.5 py-2.5 border-b border-white/[0.06] flex items-center justify-between text-xs text-slate-400 tabular-nums">
                   <span>{filteredSimuladoGroups.length} simulados listados</span>
                   <span>Mínimo público: {simuladosConfig.minQuestionsToShow} qs</span>
@@ -2382,7 +2382,7 @@ export default function AdminManagerTab({
               </div>
 
               {/* Editor do Simulado Selecionado */}
-              <div className="lg:col-span-7 border border-white/[0.06] rounded-xl bg-[#0d0f14] p-4 space-y-5">
+              <div className="lg:col-span-7 border border-white/[0.06] rounded-xl bg-[#141414] p-4 space-y-5">
                 {!activeGroup ? (
                   <div className="py-20 text-center space-y-2">
                     <ClipboardList className="w-7 h-7 text-slate-600 mx-auto" />
@@ -2443,7 +2443,7 @@ export default function AdminManagerTab({
                             type="text"
                             value={editSimProva}
                             onChange={(e) => setEditSimProva(e.target.value)}
-                            className="w-full bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                            className="w-full bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                           />
                         </div>
                         <div>
@@ -2452,7 +2452,7 @@ export default function AdminManagerTab({
                             type="text"
                             value={editSimBanca}
                             onChange={(e) => setEditSimBanca(e.target.value)}
-                            className="w-full bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                            className="w-full bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                           />
                         </div>
                         <div>
@@ -2462,7 +2462,7 @@ export default function AdminManagerTab({
                             value={editSimAno}
                             onChange={(e) => setEditSimAno(e.target.value)}
                             placeholder="Opcional"
-                            className="w-full bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                            className="w-full bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                           />
                         </div>
                       </div>
@@ -2473,7 +2473,7 @@ export default function AdminManagerTab({
                             value={mergeTargetKey}
                             onChange={(e) => setMergeTargetKey(e.target.value)}
                             aria-label="Mesclar com outro simulado"
-                            className="bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 w-full sm:w-auto sm:max-w-[220px]"
+                            className="bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 w-full sm:w-auto sm:max-w-[220px]"
                           >
                             <option value="">Mesclar com outro simulado...</option>
                             {allSimuladoGroups
@@ -2541,7 +2541,7 @@ export default function AdminManagerTab({
                           <select
                             value={ovTypeId}
                             onChange={(e) => setOvTypeId(e.target.value)}
-                            className="w-full bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                            className="w-full bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                           >
                             <option value="">Padrão (sem tipo específico)</option>
                             {simuladosConfig.simuladoTypes.map((t) => (
@@ -2560,7 +2560,7 @@ export default function AdminManagerTab({
                             onChange={(e) =>
                               setOvVisibility(e.target.value as SimuladoVisibilityMode)
                             }
-                            className="w-full bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                            className="w-full bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                           >
                             <option value="auto">
                               Automática (&ge; {simuladosConfig.minQuestionsToShow} qs)
@@ -2576,7 +2576,7 @@ export default function AdminManagerTab({
                           <select
                             value={ovPaletteIdx}
                             onChange={(e) => setOvPaletteIdx(e.target.value)}
-                            className="w-full bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                            className="w-full bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                           >
                             <option value="auto">{PALETTE_LABELS[0]}</option>
                             {PALETTE_LABELS.slice(1).map((label, idx) => (
@@ -2598,7 +2598,7 @@ export default function AdminManagerTab({
                             value={ovCustomTitle}
                             onChange={(e) => setOvCustomTitle(e.target.value)}
                             placeholder={activeGroup.provaName}
-                            className="w-full bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                            className="w-full bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                           />
                         </div>
                         <div>
@@ -2610,7 +2610,7 @@ export default function AdminManagerTab({
                             value={ovDuration}
                             onChange={(e) => setOvDuration(e.target.value)}
                             placeholder="Ex: 240"
-                            className="w-full bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 tabular-nums"
+                            className="w-full bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 tabular-nums"
                           />
                         </div>
                       </div>
@@ -2624,7 +2624,7 @@ export default function AdminManagerTab({
                           value={ovInstructions}
                           onChange={(e) => setOvInstructions(e.target.value)}
                           placeholder="Observações exibidas ao abrir o caderno..."
-                          className="w-full bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                          className="w-full bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                         />
                       </div>
 
@@ -2688,14 +2688,14 @@ export default function AdminManagerTab({
                       </div>
 
                       {showAttachPanel && (
-                        <div className="p-3 rounded-lg bg-[#12141a] border border-white/[0.08] space-y-2">
+                        <div className="p-3 rounded-lg bg-[#202020] border border-white/[0.08] space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <input
                               type="text"
                               value={attachSearch}
                               onChange={(e) => setAttachSearch(e.target.value)}
                               placeholder="Pesquisar questão do banco para adicionar a este simulado..."
-                              className="flex-1 bg-[#0d0f14] border border-white/[0.08] rounded-md px-2.5 py-1.5 text-xs text-slate-200"
+                              className="flex-1 bg-[#141414] border border-white/[0.08] rounded-md px-2.5 py-1.5 text-xs text-slate-200"
                             />
                             <button
                               type="button"
@@ -2857,7 +2857,7 @@ export default function AdminManagerTab({
                       min={1}
                       value={cfgMinQuestions}
                       onChange={(e) => setCfgMinQuestions(e.target.value)}
-                      className="w-full bg-[#0d0f14] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-slate-200 tabular-nums"
+                      className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-slate-200 tabular-nums"
                     />
                     <span className="text-[10.5px] text-slate-500 mt-1 block">
                       Padrão 8 (exibe apenas simulados com mais de 7 questões).
@@ -2871,7 +2871,7 @@ export default function AdminManagerTab({
                     <select
                       value={cfgTreeExpanded ? "expanded" : "collapsed"}
                       onChange={(e) => setCfgTreeExpanded(e.target.value === "expanded")}
-                      className="w-full bg-[#0d0f14] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-slate-200"
+                      className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-slate-200"
                     >
                       <option value="collapsed">Recolhida por padrão</option>
                       <option value="expanded">Expandida por padrão</option>
@@ -2885,7 +2885,7 @@ export default function AdminManagerTab({
                     <select
                       value={cfgSortBancas}
                       onChange={(e) => setCfgSortBancas(e.target.value as SortBancasMode)}
-                      className="w-full bg-[#0d0f14] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-slate-200"
+                      className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-slate-200"
                     >
                       <option value="alpha">Alfabética (A–Z)</option>
                       <option value="cadernos_desc">Mais cadernos primeiro</option>
@@ -2900,7 +2900,7 @@ export default function AdminManagerTab({
                     <select
                       value={cfgSortBooks}
                       onChange={(e) => setCfgSortBooks(e.target.value as SortBooksMode)}
-                      className="w-full bg-[#0d0f14] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-slate-200"
+                      className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-slate-200"
                     >
                       <option value="alpha">Alfabética (A–Z)</option>
                       <option value="year_desc">Mais recentes (Ano ↓)</option>
@@ -2932,7 +2932,7 @@ export default function AdminManagerTab({
                           className={`px-2.5 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 transition-colors ${
                             isHidden
                               ? "bg-rose-500/10 border-rose-500/30 text-rose-300"
-                              : "bg-[#0d0f14] border-white/[0.08] text-slate-300 hover:border-white/20"
+                              : "bg-[#141414] border-white/[0.08] text-slate-300 hover:border-white/20"
                           }`}
                         >
                           {isHidden ? <EyeOff size={12} /> : <Eye size={12} />}
@@ -2978,7 +2978,7 @@ export default function AdminManagerTab({
                   {cfgTypes.map((t) => (
                     <div
                       key={t.id}
-                      className="p-3 rounded-lg bg-[#0d0f14] border border-white/[0.07] flex items-start justify-between gap-3"
+                      className="p-3 rounded-lg bg-[#141414] border border-white/[0.07] flex items-start justify-between gap-3"
                     >
                       <div className="min-w-0 space-y-0.5">
                         <div className="text-xs font-normal text-slate-100">{t.label}</div>
@@ -3004,7 +3004,7 @@ export default function AdminManagerTab({
                   ))}
                 </div>
 
-                <div className="p-3 rounded-lg bg-[#0d0f14] border border-white/[0.07] space-y-2.5">
+                <div className="p-3 rounded-lg bg-[#141414] border border-white/[0.07] space-y-2.5">
                   <div className="text-xs font-normal text-slate-300">Adicionar novo tipo</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <input
@@ -3012,28 +3012,28 @@ export default function AdminManagerTab({
                       value={newTypeName}
                       onChange={(e) => setNewTypeName(e.target.value)}
                       placeholder="Nome (ex: Simulado Final)"
-                      className="bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                      className="bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                     />
                     <input
                       type="text"
                       value={newTypeDesc}
                       onChange={(e) => setNewTypeDesc(e.target.value)}
                       placeholder="Descrição breve..."
-                      className="bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                      className="bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
                     />
                     <input
                       type="number"
                       value={newTypeDuration}
                       onChange={(e) => setNewTypeDuration(e.target.value)}
                       placeholder="Duração padrão (min)"
-                      className="bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 tabular-nums"
+                      className="bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 tabular-nums"
                     />
                     <input
                       type="number"
                       value={newTypeMinQ}
                       onChange={(e) => setNewTypeMinQ(e.target.value)}
                       placeholder="Mín. questões (opcional)"
-                      className="bg-[#12141a] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 tabular-nums"
+                      className="bg-[#202020] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 tabular-nums"
                     />
                   </div>
                   <button
@@ -3096,7 +3096,7 @@ export default function AdminManagerTab({
               )}
 
               {/* Lista Mobile de Simulados Cronometrados */}
-              <div className="md:hidden divide-y divide-white/[0.05] border border-white/[0.06] rounded-xl overflow-hidden bg-[#0d0f14]">
+              <div className="md:hidden divide-y divide-white/[0.05] border border-white/[0.06] rounded-xl overflow-hidden bg-[#141414]">
                 {timedSimulados.length === 0 ? (
                   <div className="py-8 px-4 text-center text-sm text-slate-500">
                     {loadingTimed
@@ -3156,7 +3156,7 @@ export default function AdminManagerTab({
               </div>
 
               {/* Tabela Desktop de Simulados Cronometrados */}
-              <div className="hidden md:block border border-white/[0.06] rounded-xl overflow-x-auto bg-[#0d0f14]">
+              <div className="hidden md:block border border-white/[0.06] rounded-xl overflow-x-auto bg-[#141414]">
                 <table className="w-full text-left border-collapse min-w-[680px] text-xs">
                   <thead>
                     <tr className="border-b border-white/[0.06] text-[11px] font-normal text-slate-400">
@@ -3233,7 +3233,7 @@ export default function AdminManagerTab({
       {/* Modal Criar Novo Simulado (a partir de questões do banco) */}
       {showCreateSimModal && (
         <div className="fixed inset-0 z-[105] flex items-center justify-center p-3 sm:p-5 bg-black/80">
-          <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-[#0d1220] border border-white/[0.08] rounded-2xl overflow-hidden">
+          <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-[#202020] border border-white/[0.08] rounded-2xl overflow-hidden">
             <div className="px-4 py-3.5 border-b border-white/[0.06] flex items-center justify-between">
               <h3 className="text-sm font-normal text-white">
                 Criar Novo Simulado com Questões do Banco
@@ -3255,7 +3255,7 @@ export default function AdminManagerTab({
                     value={newSimProva}
                     onChange={(e) => setNewSimProva(e.target.value)}
                     placeholder="Ex: Simulado Revisão Final"
-                    className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
+                    className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
                   />
                 </div>
                 <div>
@@ -3265,7 +3265,7 @@ export default function AdminManagerTab({
                     value={newSimBanca}
                     onChange={(e) => setNewSimBanca(e.target.value)}
                     placeholder="Ex: CESGRANRIO"
-                    className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
+                    className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
                   />
                 </div>
                 <div>
@@ -3275,7 +3275,7 @@ export default function AdminManagerTab({
                     value={newSimAno}
                     onChange={(e) => setNewSimAno(e.target.value)}
                     placeholder="2026"
-                    className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
+                    className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
                   />
                 </div>
                 <div>
@@ -3283,7 +3283,7 @@ export default function AdminManagerTab({
                   <select
                     value={newSimTypeId}
                     onChange={(e) => setNewSimTypeId(e.target.value)}
-                    className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
+                    className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
                   >
                     {simuladosConfig.simuladoTypes.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -3304,7 +3304,7 @@ export default function AdminManagerTab({
                     value={newSimSourceFilter}
                     onChange={(e) => setNewSimSourceFilter(e.target.value)}
                     placeholder="Filtrar questões..."
-                    className="w-56 bg-[#111623] border border-white/[0.08] rounded-lg px-2.5 py-1 text-xs text-slate-200"
+                    className="w-56 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 py-1 text-xs text-slate-200"
                   />
                 </div>
                 <div className="max-h-60 overflow-y-auto custom-scrollbar border border-white/[0.06] rounded-lg divide-y divide-white/[0.05]">
@@ -3369,7 +3369,7 @@ export default function AdminManagerTab({
       {/* Modal Editar Simulado Cronometrado (/simulado) */}
       {editingTimed && (
         <div className="fixed inset-0 z-[105] flex items-center justify-center p-3 sm:p-5 bg-black/80">
-          <div className="w-full max-w-2xl max-h-[92vh] flex flex-col bg-[#0d1220] border border-white/[0.08] rounded-2xl overflow-hidden">
+          <div className="w-full max-w-2xl max-h-[92vh] flex flex-col bg-[#202020] border border-white/[0.08] rounded-2xl overflow-hidden">
             <div className="px-4 py-3.5 border-b border-white/[0.06] flex items-center justify-between">
               <h3 className="text-sm font-normal text-white">
                 {editingTimed.isNew
@@ -3395,7 +3395,7 @@ export default function AdminManagerTab({
                     onChange={(e) =>
                       setEditingTimed((prev) => (prev ? { ...prev, id: e.target.value } : null))
                     }
-                    className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono disabled:opacity-60"
+                    className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono disabled:opacity-60"
                   />
                 </div>
                 <div>
@@ -3406,7 +3406,7 @@ export default function AdminManagerTab({
                     onChange={(e) =>
                       setEditingTimed((prev) => (prev ? { ...prev, titulo: e.target.value } : null))
                     }
-                    className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
+                    className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
                   />
                 </div>
                 <div>
@@ -3417,7 +3417,7 @@ export default function AdminManagerTab({
                     onChange={(e) =>
                       setEditingTimed((prev) => (prev ? { ...prev, autor: e.target.value } : null))
                     }
-                    className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
+                    className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -3429,7 +3429,7 @@ export default function AdminManagerTab({
                       onChange={(e) =>
                         setEditingTimed((prev) => (prev ? { ...prev, ano: e.target.value } : null))
                       }
-                      className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
+                      className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200"
                     />
                   </div>
                   <div>
@@ -3442,7 +3442,7 @@ export default function AdminManagerTab({
                           prev ? { ...prev, duracao_minutos: e.target.value } : null
                         )
                       }
-                      className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 tabular-nums"
+                      className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 tabular-nums"
                     />
                   </div>
                 </div>
@@ -3457,7 +3457,7 @@ export default function AdminManagerTab({
                   onChange={(e) =>
                     setEditingTimed((prev) => (prev ? { ...prev, jsonText: e.target.value } : null))
                   }
-                  className="w-full bg-[#111623] border border-white/[0.08] rounded-lg p-3 text-[11px] font-mono text-slate-200 leading-relaxed"
+                  className="w-full bg-[#141414] border border-white/[0.08] rounded-lg p-3 text-[11px] font-mono text-slate-200 leading-relaxed"
                 />
               </div>
             </div>
@@ -3486,7 +3486,7 @@ export default function AdminManagerTab({
       {/* Modal Confirmação de Exclusão */}
       {deleteTarget && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80">
-          <div className="w-full max-w-md bg-[#0c1220] border border-rose-500/30 rounded-2xl p-5 space-y-4">
+          <div className="w-full max-w-md bg-[#202020] border border-rose-500/30 rounded-2xl p-5 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
                 <AlertTriangle size={18} />
@@ -3550,7 +3550,7 @@ export default function AdminManagerTab({
         <div
           className={`fixed bottom-6 right-6 z-[120] flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-normal shadow-lg ${
             toast.type === "success"
-              ? "bg-[#0b1628] border-emerald-500/40 text-emerald-300"
+              ? "bg-[#202020] border-emerald-500/40 text-emerald-300"
               : "bg-[#251016] border-rose-500/40 text-rose-300"
           }`}
         >

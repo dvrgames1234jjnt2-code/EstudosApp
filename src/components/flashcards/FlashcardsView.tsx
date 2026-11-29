@@ -554,7 +554,7 @@ export default function FlashcardsView() {
   return (
     <div className="space-y-3 text-slate-200">
       {/* Barra superior no mobile para abrir a árvore de decks */}
-      <div className="lg:hidden flex items-center justify-between gap-2 bg-[#12141a] border border-white/[0.06] rounded-xl px-3.5 py-2.5">
+      <div className="lg:hidden flex items-center justify-between gap-2 bg-[#202020] border border-white/[0.06] rounded-xl px-3.5 py-2.5">
         <button
           type="button"
           onClick={() => setMobileDrawerOpen(true)}
@@ -648,7 +648,7 @@ export default function FlashcardsView() {
             onClick={() => setMobileDrawerOpen(false)}
           >
             <div
-              className="w-[86vw] max-w-xs h-full p-2 bg-[#0b0d12]"
+              className="w-[86vw] max-w-xs h-full p-2 bg-[#191919]"
               onClick={(e) => e.stopPropagation()}
             >
               <DeckTreeSidebar

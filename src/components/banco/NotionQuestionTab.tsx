@@ -1613,9 +1613,9 @@ function ImagemLightbox({
 
   const getImageCardBgClass = () => {
     if (antiBrilho === 'noturno') {
-      return 'bg-[#0b101d] border border-white/10';
+      return 'bg-[#191919] border border-white/10';
     }
-    return 'bg-slate-900/95 border border-slate-700/60';
+    return 'bg-[#202020]/95 border border-white/10';
   };
 
   const handleWheel = (e: React.WheelEvent) => {
@@ -1835,7 +1835,7 @@ function ImagemLightbox({
             <button
               onClick={(e) => { e.stopPropagation(); onPrev(); }}
               title="Questão Anterior (←)"
-              className="hidden sm:flex absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-900/95 hover:bg-slate-800 text-slate-200 hover:text-white items-center justify-center border border-slate-700 transition-colors"
+              className="hidden sm:flex absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#242424]/95 hover:bg-[#2c2c2c] text-slate-200 hover:text-white items-center justify-center border border-white/10 transition-colors"
             >
               <ChevronLeft size={24} />
             </button>
@@ -1845,14 +1845,14 @@ function ImagemLightbox({
             <button
               onClick={(e) => { e.stopPropagation(); onNext(); }}
               title="Próxima Questão (→)"
-              className="hidden sm:flex absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-900/95 hover:bg-slate-800 text-slate-200 hover:text-white items-center justify-center border border-slate-700 transition-colors"
+              className="hidden sm:flex absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-[#242424]/95 hover:bg-[#2c2c2c] text-slate-200 hover:text-white items-center justify-center border border-white/10 transition-colors"
             >
               <ChevronRight size={24} />
             </button>
           )}
 
           {loading ? (
-            <div className="flex flex-col items-center justify-center gap-3 p-8 rounded-2xl bg-slate-900/95 border border-white/10">
+            <div className="flex flex-col items-center justify-center gap-3 p-8 rounded-2xl bg-[#202020]/95 border border-white/10">
               <Loader2 size={36} className="animate-spin text-indigo-400" />
               <span className="text-xs font-normal text-slate-300">Carregando questão...</span>
             </div>
@@ -1861,7 +1861,7 @@ function ImagemLightbox({
             const hasText = Boolean(enunciadoText && enunciadoText.trim() !== "");
             if (!hasText && allImgs.length === 0) {
               return (
-                <div className="text-slate-400 italic text-xs bg-slate-900/80 px-4 py-3 rounded-xl border border-white/10">
+                <div className="text-slate-400 italic text-xs bg-[#202020]/90 px-4 py-3 rounded-xl border border-white/10">
                   Sem enunciado ou imagem registrada para esta questão
                 </div>
               );
@@ -2606,14 +2606,14 @@ const QuestaoRow = memo(function QuestaoRow({
         <div
           onMouseEnter={handlePrefetchQuestao}
           onClick={() => { setOpen(v => !v); setShowResp(false); }}
-          className={`flex flex-nowrap items-center justify-between gap-2 px-3 py-1.5 min-h-[34px] rounded-lg border cursor-pointer transition-colors group min-w-0 ${
+          className={`flex flex-nowrap items-center justify-between gap-2 px-2.5 py-1 min-h-[32px] rounded-lg cursor-pointer transition-colors group min-w-0 ${
             isErro
-              ? "bg-[#23191b] hover:bg-[#2a1d20] border-rose-500/20 hover:border-rose-500/35 text-slate-200"
+              ? "bg-rose-500/[0.06] hover:bg-rose-500/[0.11] text-slate-200"
               : isAcerto
-              ? "bg-[#19221d] hover:bg-[#1e2923] border-emerald-500/20 hover:border-emerald-500/35 text-slate-200"
+              ? "bg-emerald-500/[0.05] hover:bg-emerald-500/[0.09] text-slate-200"
               : open
-              ? "bg-[#262626] border-white/[0.12] text-white"
-              : "bg-[#1d1d1d] hover:bg-[#242424] border-white/[0.06] hover:border-white/[0.11] text-slate-300 hover:text-white"
+              ? "bg-white/[0.06] text-white"
+              : "bg-white/[0.025] hover:bg-white/[0.055] text-slate-300 hover:text-white"
           }`}
         >
           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2748,7 +2748,7 @@ const QuestaoRow = memo(function QuestaoRow({
                 void updateClassification(questao.id, value || null);
               }}
               style={{ backgroundColor: "#262626" }}
-              className="hidden sm:block h-[22px] max-w-[82px] rounded-full border border-white/[0.09] bg-[#262626] px-2.5 py-0 text-[10.5px] font-normal text-slate-300 outline-none focus:border-white/25 hover:border-white/[0.16] transition-colors disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+              className="hidden sm:block h-[22px] max-w-[82px] rounded-full border-0 bg-white/[0.06] hover:bg-white/[0.10] px-2.5 py-0 text-[10.5px] font-normal text-slate-300 outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
             >
               <option value="" style={{ backgroundColor: "#191919" }}>Padrão</option>
               {CATEGORIES.map(category => (
@@ -2771,17 +2771,17 @@ const QuestaoRow = memo(function QuestaoRow({
             )}
 
             {isAcerto ? (
-              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-emerald-300 bg-emerald-500/[0.12] px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
                 Resolvida
               </span>
             ) : isErro ? (
-              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-rose-300 bg-rose-500/10 border border-rose-500/30 px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-rose-300 bg-rose-500/[0.12] px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
                 Errada
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-amber-300 bg-amber-500/[0.12] px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
                 Pendente
               </span>
@@ -4462,12 +4462,14 @@ const CasoCard = memo(function CasoCard({
       {treeMode ? (
         <div
           onClick={() => setOpenState({ open: !open, seq: expandSignal?.seq ?? openState.seq })}
-          className={`flex items-center justify-between gap-2.5 px-3.5 py-2 min-h-[42px] rounded-xl border cursor-pointer transition-colors group ${
+          className={`flex items-center justify-between gap-2.5 px-3 py-1.5 min-h-[38px] rounded-xl cursor-pointer transition-colors group ${
             isDraggingOver
-              ? "bg-indigo-600/20 border-indigo-500 text-white"
+              ? "bg-indigo-500/15 ring-1 ring-indigo-500/60 text-white"
               : hasErrosInCaso
-              ? "bg-[#281b1e] hover:bg-[#302024] border-rose-500/25 text-rose-100"
-              : "bg-[#242424] hover:bg-[#2a2a2a] border-white/[0.08] hover:border-white/[0.14] text-slate-100"
+              ? "bg-rose-500/[0.06] hover:bg-rose-500/[0.10] text-rose-100"
+              : open
+              ? "bg-white/[0.05] hover:bg-white/[0.07] text-slate-100"
+              : "bg-white/[0.025] hover:bg-white/[0.05] text-slate-100"
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -4582,13 +4584,11 @@ const CasoCard = memo(function CasoCard({
               </>
             )}
 
-            <div className="px-2.5 py-0.5 rounded-full bg-[#1a1a1a] border border-white/[0.08]">
-              <BlocoStatsBadge
-                blockId={caso.id}
-                resultadosMap={resultadosMap}
-                duvidasIds={duvidasIds}
-              />
-            </div>
+            <BlocoStatsBadge
+              blockId={caso.id}
+              resultadosMap={resultadosMap}
+              duvidasIds={duvidasIds}
+            />
 
             <MoreHorizontal size={14} className="hidden sm:inline text-slate-500 group-hover:text-slate-300 shrink-0" />
           </div>
@@ -4760,12 +4760,12 @@ const CasoCard = memo(function CasoCard({
           ) : treeMode ? (
             <>
               {subcasos.map((sub, idx) => (
-                <TreeBranchItem
-                  key={sub.id}
-                  isFirst={idx === 0}
-                  isLast={!hasDirectQuestoes && idx === subcasos.length - 1}
-                  elbowCenterPx={21}
-                >
+                  <TreeBranchItem
+                    key={sub.id}
+                    isFirst={idx === 0}
+                    isLast={!hasDirectQuestoes && idx === subcasos.length - 1}
+                    elbowCenterPx={19}
+                  >
                   <CasoCard 
                     caso={sub} 
                     depth={depth + 1} 
@@ -4820,9 +4820,9 @@ const CasoCard = memo(function CasoCard({
                       key={`emoji-group-${entry.key}`}
                       isFirst={isFirstItem}
                       isLast={isLastItem}
-                      elbowCenterPx={18}
+                      elbowCenterPx={17}
                     >
-                      <div className="rounded-lg border border-amber-500/[0.15] bg-[#211f1a] px-2.5 py-1.5">
+                      <div className="rounded-lg bg-amber-500/[0.06] px-2.5 py-1.5">
                         <button
                           type="button"
                           onClick={() => toggleEmojiGroup(entry.key)}
@@ -4894,7 +4894,7 @@ const CasoCard = memo(function CasoCard({
                     key={q.id}
                     isFirst={isFirstItem}
                     isLast={isLastItem}
-                    elbowCenterPx={17}
+                    elbowCenterPx={16}
                   >
                     <QuestaoRow 
                       questao={q} 
@@ -5609,7 +5609,7 @@ function BlockViewer({
             <button
               type="button"
               onClick={() => builder.openCreateCaso(block.block_id, block.nome, casos.map(c => ({ id: c.id, nome: c.nome })))}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-500/12 hover:bg-indigo-500/22 border border-indigo-400/20 text-indigo-200 text-[11px] font-normal transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 text-[11px] font-normal transition-colors whitespace-nowrap shrink-0"
             >
               <FolderPlus size={11} />
               <span>+ Caso</span>
@@ -5617,7 +5617,7 @@ function BlockViewer({
             <button
               type="button"
               onClick={() => builder.openCreateQuestao(block.block_id, casos[0]?.id)}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/22 border border-emerald-400/20 text-emerald-200 text-[11px] font-normal transition-colors whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-[11px] font-normal transition-colors whitespace-nowrap shrink-0"
             >
               <FilePlus2 size={11} />
               <span>+ Questão</span>
@@ -5633,7 +5633,7 @@ function BlockViewer({
                   value={casoSearch}
                   onChange={e => setCasoSearch(e.target.value)}
                   placeholder="Filtrar casos..."
-                  className="w-full bg-[#141414] border border-white/[0.08] focus:border-white/25 rounded-lg pl-7 pr-6 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:outline-none transition-colors"
+                  className="w-full bg-[#141414] rounded-lg pl-7 pr-6 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:outline-none focus:bg-[#161616] transition-colors"
                 />
                 {casoSearch && (
                   <button
@@ -5649,7 +5649,7 @@ function BlockViewer({
             )}
 
             {displayCasos.length > 1 && (
-              <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.07] bg-[#141414] p-0.5 shrink-0">
+              <div className="flex items-center gap-0.5 rounded-lg bg-[#141414] p-0.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setExpandSignal(prev => ({ mode: "expand", seq: (prev?.seq ?? 0) + 1 }))}
@@ -5758,34 +5758,48 @@ function BlockViewer({
           </button>
         </div>
       ) : (
-        <div className={treeMode ? "flex flex-col gap-0.5" : "flex flex-col gap-1.5"}>
-          {displayCasos.map((caso, idx) => (
-            <CasoCard 
-              key={caso.id} 
-              caso={caso} 
-              user={user} 
-              duvidasIds={duvidasIds}
-              onToggleDuvida={onToggleDuvida}
-              onAnswered={onAnswered}
-              resultadosMap={resultadosMap}
-              apenasComErros={apenasComErros}
-              statusFiltro={statusFiltro}
-              feitasHojeIds={feitasHojeIds}
-              isAdmin={isAdmin}
-              showQuestionMap={showQuestionMap}
-              expandSignal={expandSignal}
-              onMoveUp={(id) => handleMoveCaso(id, "up")}
-              onMoveDown={(id) => handleMoveCaso(id, "down")}
-              onDropCaso={handleDropCaso}
-              isFirst={idx === 0}
-              isLast={idx === displayCasos.length - 1}
-              refreshKey={refreshKey}
-              onPrintCaso={onPrintCaso}
-              rootBlockId={block.block_id}
-              parentBlockId={block.block_id}
-              treeMode={treeMode}
-            />
-          ))}
+        <div className={treeMode ? "flex flex-col gap-1.5 pt-1" : "flex flex-col gap-1.5"}>
+          {displayCasos.map((caso, idx) => {
+            const casoCardEl = (
+              <CasoCard 
+                key={treeMode ? undefined : caso.id}
+                caso={caso} 
+                user={user} 
+                duvidasIds={duvidasIds}
+                onToggleDuvida={onToggleDuvida}
+                onAnswered={onAnswered}
+                resultadosMap={resultadosMap}
+                apenasComErros={apenasComErros}
+                statusFiltro={statusFiltro}
+                feitasHojeIds={feitasHojeIds}
+                isAdmin={isAdmin}
+                showQuestionMap={showQuestionMap}
+                expandSignal={expandSignal}
+                onMoveUp={(id) => handleMoveCaso(id, "up")}
+                onMoveDown={(id) => handleMoveCaso(id, "down")}
+                onDropCaso={handleDropCaso}
+                isFirst={idx === 0}
+                isLast={idx === displayCasos.length - 1}
+                refreshKey={refreshKey}
+                onPrintCaso={onPrintCaso}
+                rootBlockId={block.block_id}
+                parentBlockId={block.block_id}
+                treeMode={treeMode}
+              />
+            );
+            return treeMode ? (
+              <TreeBranchItem
+                key={caso.id}
+                isFirst={idx === 0}
+                isLast={idx === displayCasos.length - 1}
+                elbowCenterPx={19}
+              >
+                {casoCardEl}
+              </TreeBranchItem>
+            ) : (
+              casoCardEl
+            );
+          })}
         </div>
       )}
     </div>
@@ -6923,7 +6937,7 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
       </div>
 
       {isOpen && (
-        <div className="flex flex-col gap-0.5 my-0.5 border-l border-white/[0.08] ml-3 sm:ml-3.5 pl-2.5 sm:pl-3">
+        <div className="flex flex-col gap-0.5 my-0.5 pl-1 sm:pl-2">
           <BlockViewer
             block={block}
             user={user}
@@ -7032,32 +7046,38 @@ const NotionTreeMateriaNode = memo(function NotionTreeMateriaNode({
       </div>
 
       {isOpen && (
-        <div className="flex flex-col gap-0.5 my-0.5 border-l border-white/[0.08] ml-3 sm:ml-3.5 pl-2.5 sm:pl-3">
+        <div className="flex flex-col gap-1 my-0.5 pt-1">
           {blocks.map((block, index) => (
-            <NotionTreeCadernoNode
+            <TreeBranchItem
               key={block.id}
-              block={block}
-              user={user}
-              onDelete={onDelete}
-              duvidasIds={duvidasIds}
-              onToggleDuvida={onToggleDuvida}
-              onAnswered={onAnswered}
-              resultadosMap={resultadosMap}
-              statusFiltro={statusFiltro}
-              feitasHojeIds={feitasHojeIds}
-              isAdmin={isAdmin}
-              onMoveUp={onMoveUp}
-              onMoveDown={onMoveDown}
-              onDropBlock={onDropBlock}
-              onUpdateOrdem={onUpdateOrdem}
               isFirst={index === 0}
               isLast={index === blocks.length - 1}
-              onSelect={onSelect}
-              onPrintCaderno={onPrintCaderno}
-              onPrintCaso={onPrintCaso}
-              expandSignal={expandSignal}
-              refreshKey={refreshKey}
-            />
+              elbowCenterPx={17}
+            >
+              <NotionTreeCadernoNode
+                block={block}
+                user={user}
+                onDelete={onDelete}
+                duvidasIds={duvidasIds}
+                onToggleDuvida={onToggleDuvida}
+                onAnswered={onAnswered}
+                resultadosMap={resultadosMap}
+                statusFiltro={statusFiltro}
+                feitasHojeIds={feitasHojeIds}
+                isAdmin={isAdmin}
+                onMoveUp={onMoveUp}
+                onMoveDown={onMoveDown}
+                onDropBlock={onDropBlock}
+                onUpdateOrdem={onUpdateOrdem}
+                isFirst={index === 0}
+                isLast={index === blocks.length - 1}
+                onSelect={onSelect}
+                onPrintCaderno={onPrintCaderno}
+                onPrintCaso={onPrintCaso}
+                expandSignal={expandSignal}
+                refreshKey={refreshKey}
+              />
+            </TreeBranchItem>
           ))}
         </div>
       )}

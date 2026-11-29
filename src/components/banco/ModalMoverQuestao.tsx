@@ -85,7 +85,7 @@ export function ModalMoverQuestao({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/80">
-      <div className="relative w-full max-w-md flex flex-col bg-[#0d1220] border border-white/[0.08] rounded-2xl overflow-hidden">
+      <div className="relative w-full max-w-md flex flex-col bg-[#202020] border border-white/[0.08] rounded-2xl overflow-hidden">
         
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.06] bg-white/[0.02]">
@@ -112,7 +112,7 @@ export function ModalMoverQuestao({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Pesquisar pasta ou caso..."
-              className="w-full bg-[#111623] border border-white/[0.08] rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-light"
+              className="w-full bg-[#141414] border border-white/[0.08] rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-light"
             />
           </div>
         </div>

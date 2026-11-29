@@ -76,7 +76,7 @@ export function ModalRenomearPasta({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/80">
-      <div className="relative w-full max-w-sm bg-[#0d1220] border border-white/[0.08] rounded-2xl p-5 flex flex-col gap-4">
+      <div className="relative w-full max-w-sm bg-[#202020] border border-white/[0.08] rounded-2xl p-5 flex flex-col gap-4">
         
         <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
           <div className="flex items-center gap-2">
@@ -110,7 +110,7 @@ export function ModalRenomearPasta({
               onChange={(e) => setNome(e.target.value)}
               placeholder="Digite o nome..."
               autoFocus
-              className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-light"
+              className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-light"
             />
           </div>
 

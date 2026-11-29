@@ -264,7 +264,7 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
 
           {isMenuOpen && (
             <div
-              className="absolute right-0 top-7 z-50 w-52 rounded-lg border border-white/[0.10] bg-[#181b22] py-1 shadow-xl text-xs text-slate-300"
+              className="absolute right-0 top-7 z-50 w-52 rounded-lg border border-white/[0.10] bg-[#242424] py-1 shadow-xl text-xs text-slate-300"
               onClick={(e) => e.stopPropagation()}
             >
               <button
@@ -461,7 +461,7 @@ export default function DeckTreeSidebar({
   return (
     <aside
       ref={sidebarRef}
-      className="flex flex-col h-full bg-[#12141a] border border-white/[0.06] rounded-xl overflow-hidden"
+      className="flex flex-col h-full bg-[#202020] border border-white/[0.06] rounded-xl overflow-hidden"
     >
       {/* Topo da Sidebar */}
       <div className="px-3.5 pt-3.5 pb-3 border-b border-white/[0.06] space-y-2.5">
@@ -534,7 +534,7 @@ export default function DeckTreeSidebar({
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Buscar decks, frente ou verso..."
-            className="w-full bg-[#0d0f14] border border-white/[0.07] rounded-lg py-1.5 pl-8 pr-7 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20 transition-colors"
+            className="w-full bg-[#141414] border border-white/[0.07] rounded-lg py-1.5 pl-8 pr-7 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20 transition-colors"
           />
           {searchQuery && (
             <button

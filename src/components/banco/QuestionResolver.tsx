@@ -369,7 +369,7 @@ export default function QuestionResolver({
   const isWrong = showFeedback && selectedOption !== gabarito;
 
   return (
-    <div className="flex flex-col w-full min-w-0 overflow-x-clip bg-[#0b0d12] rounded-xl border border-white/[0.08] p-2.5 sm:p-5 relative">
+    <div className="flex flex-col w-full min-w-0 overflow-x-clip bg-[#191919] rounded-xl border border-white/[0.08] p-2.5 sm:p-5 relative">
 
       <div className="w-full min-w-0 flex flex-col">
 
@@ -433,7 +433,7 @@ export default function QuestionResolver({
               </button>
               {showHistory && (
                 <div
-                  className="absolute top-full right-0 mt-2 w-60 max-w-[calc(100vw-2rem)] bg-[#181f2e] border border-white/[0.08] rounded-xl z-50 overflow-hidden"
+                  className="absolute top-full right-0 mt-2 w-60 max-w-[calc(100vw-2rem)] bg-[#242424] border border-white/[0.08] rounded-xl z-50 overflow-hidden"
                 >
                   <div className="px-4 py-2.5 border-b border-white/[0.06]">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Histórico desta questão</p>
@@ -489,7 +489,7 @@ export default function QuestionResolver({
 
           {/* Coluna Esquerda: Resolução da Questão */}
           <div className={`w-full min-w-0 ${splitView ? "lg:w-1/2" : ""}`}>
-            <div className={`${splitView ? "w-full" : "w-full max-w-4xl mx-auto"} min-w-0 rounded-2xl border border-white/[0.07] bg-[#101319] p-3.5 sm:p-7 shadow-xl`}>
+            <div className={`${splitView ? "w-full" : "w-full max-w-4xl mx-auto"} min-w-0 rounded-2xl border border-white/[0.07] bg-[#202020] p-3.5 sm:p-7 shadow-xl`}>
 
             {/* Barra de progresso fina */}
             <div className="h-0.5 bg-white/[0.06] rounded-full mb-2 overflow-hidden">
@@ -587,7 +587,7 @@ export default function QuestionResolver({
             {/* Texto de Apoio colapsável */}
             {textoApoio && showTextoApoio && (
               <div className="overflow-hidden mb-5">
-                <div className="p-3.5 sm:p-5 rounded-xl bg-[#111623] border-l-[3px] border-blue-500 border border-white/[0.06]">
+                <div className="p-3.5 sm:p-5 rounded-xl bg-[#242424] border-l-[3px] border-blue-500 border border-white/[0.06]">
                   <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-blue-400 mb-2">
                     <FileText size={12} /> Texto de Apoio
                   </div>
@@ -650,12 +650,12 @@ export default function QuestionResolver({
                 const isSelected = selectedOption === letter;
                 const isCorrectAnswer = gabarito === letter;
 
-                let cardCls = "bg-[#11161e] border-transparent hover:bg-[#1a2029] cursor-pointer";
+                let cardCls = "bg-[#242424] border-transparent hover:bg-[#2c2c2c] cursor-pointer";
                 let badgeCls = "border-white/[0.10] text-slate-400/80 bg-black/10";
                 let textCls = "text-slate-200/75";
 
                 if (isAnulada) {
-                  cardCls = "bg-[#11161e]/80 border-transparent opacity-65 cursor-not-allowed";
+                  cardCls = "bg-[#242424]/80 border-transparent opacity-65 cursor-not-allowed";
                   badgeCls = "border-amber-500/25 text-amber-300/80 bg-amber-500/[0.06]";
                   textCls = "text-slate-400";
                 } else if (showFeedback) {
@@ -798,7 +798,7 @@ export default function QuestionResolver({
             {/* ── Comentário ── */}
             {showComment && (
               <div className="overflow-hidden">
-                <div className="mt-4 p-4 sm:p-5 rounded-xl bg-[#111623] border-l-[3px] border-purple-500 border border-white/[0.06]">
+                <div className="mt-4 p-4 sm:p-5 rounded-xl bg-[#242424] border-l-[3px] border-purple-500 border border-white/[0.06]">
                   <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-purple-400 mb-3">
                     <BrainCircuit size={13} />
                     Comentário da questão
@@ -824,9 +824,9 @@ export default function QuestionResolver({
 
         {/* Coluna Direita: Qconcursos Lado a Lado */}
         {splitView && targetQconcursosUrl && (
-          <div className="w-full lg:w-1/2 flex flex-col h-[65vh] lg:h-full rounded-2xl border border-white/[0.08] bg-[#0c1220] overflow-hidden shrink-0">
+          <div className="w-full lg:w-1/2 flex flex-col h-[65vh] lg:h-full rounded-2xl border border-white/[0.08] bg-[#202020] overflow-hidden shrink-0">
             {/* Header da divisão */}
-            <div className="flex items-center justify-between px-3.5 py-2.5 bg-slate-900/90 border-b border-white/[0.08] shrink-0">
+            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#242424] border-b border-white/[0.08] shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                 <span className="text-[11px] font-semibold text-slate-300 truncate">

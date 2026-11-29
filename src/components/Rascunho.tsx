@@ -34,7 +34,7 @@ export function Rascunho() {
         className={`fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-[200] w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shadow-lg transition-colors ${
           open
             ? "bg-blue-600 text-white"
-            : "bg-[#0F172A] border border-white/10 text-slate-400 hover:text-blue-400 hover:border-blue-500/30"
+            : "bg-[#202020] border border-white/10 text-slate-400 hover:text-blue-400 hover:border-blue-500/30"
         }`}
       >
         {open ? <X className="w-5 h-5" /> : <PenLine className="w-5 h-5" />}
@@ -51,7 +51,7 @@ export function Rascunho() {
           style={{ background: "#1a1a1a" }}
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-5 py-3 bg-[#111827] border-b border-white/[0.06] shrink-0">
+          <div className="flex items-center justify-between px-5 py-3 bg-[#191919] border-b border-white/[0.06] shrink-0">
             <div className="flex items-center gap-2.5">
               <div className="w-7 h-7 rounded-lg bg-blue-600/20 border border-blue-500/20 flex items-center justify-center">
                 <PenLine className="w-3.5 h-3.5 text-blue-400" />

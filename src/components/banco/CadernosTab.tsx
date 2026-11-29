@@ -41,6 +41,7 @@ import {
   AlertTriangle,
   FileJson,
   Ban,
+  MoreHorizontal,
 } from "lucide-react";
 import type { BancoQuestion } from "./QuestionsTable";
 import QuestionResolver from "./QuestionResolver";
@@ -209,7 +210,7 @@ function PlatformIdsBadges({ questao, compact = false }: { questao: BancoQuestio
 
   if (!hasAny) {
     return (
-      <span className="inline-flex items-center text-[10px] font-mono font-medium text-slate-400 bg-white/[0.04] border border-white/[0.08] px-1.5 py-0.5 rounded shrink-0">
+      <span className="inline-flex items-center text-[10px] font-mono font-medium text-slate-400 bg-white/[0.04] px-1.5 py-0.5 rounded shrink-0">
         #{questao.id}
       </span>
     );
@@ -220,7 +221,7 @@ function PlatformIdsBadges({ questao, compact = false }: { questao: BancoQuestio
       {idq && (
         <span
           title={`Qconcursos: ${idq}`}
-          className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-amber-300 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 rounded shrink-0"
+          className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-amber-300 bg-amber-500/10 px-1.5 py-0.5 rounded shrink-0"
         >
           <span className="text-[8.5px] font-sans uppercase tracking-wider text-amber-400/80">QC</span>
           <span>{idq}</span>
@@ -229,7 +230,7 @@ function PlatformIdsBadges({ questao, compact = false }: { questao: BancoQuestio
       {idg && (
         <span
           title={`Gran: ${idg}`}
-          className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-cyan-300 bg-cyan-500/10 border border-cyan-500/25 px-1.5 py-0.5 rounded shrink-0"
+          className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-cyan-300 bg-cyan-500/10 px-1.5 py-0.5 rounded shrink-0"
         >
           <span className="text-[8.5px] font-sans uppercase tracking-wider text-cyan-400/80">Gran</span>
           <span>{compact && idg.length > 10 ? `${idg.slice(0, 10)}…` : idg}</span>
@@ -238,12 +239,48 @@ function PlatformIdsBadges({ questao, compact = false }: { questao: BancoQuestio
       {idtec && (
         <span
           title={`TEC Concursos: ${idtec}`}
-          className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-violet-300 bg-violet-500/10 border border-violet-500/25 px-1.5 py-0.5 rounded shrink-0"
+          className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-violet-300 bg-violet-500/10 px-1.5 py-0.5 rounded shrink-0"
         >
           <span className="text-[8.5px] font-sans uppercase tracking-wider text-violet-400/80">TEC</span>
           <span>{compact && idtec.length > 10 ? `${idtec.slice(0, 10)}…` : idtec}</span>
         </span>
       )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Helper de ramo em árvore com conector em L curvado e ponto de ancoragem fixo
+// ─────────────────────────────────────────────────────────────────────────────
+function CadernoTreeBranchItem({
+  isFirst = false,
+  isLast = false,
+  elbowCenterPx = 18,
+  children,
+}: {
+  isFirst?: boolean;
+  isLast?: boolean;
+  elbowCenterPx?: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="relative pl-5 sm:pl-6">
+      <span
+        aria-hidden="true"
+        style={{
+          top: isFirst ? "-6px" : "0px",
+          height: isFirst ? `${elbowCenterPx + 6}px` : `${elbowCenterPx}px`,
+        }}
+        className="pointer-events-none absolute left-2 sm:left-2.5 w-3 sm:w-3.5 border-l border-b border-white/[0.14] rounded-bl-lg"
+      />
+      {!isLast && (
+        <span
+          aria-hidden="true"
+          style={{ top: `${elbowCenterPx}px` }}
+          className="pointer-events-none absolute left-2 sm:left-2.5 -bottom-1.5 w-px bg-white/[0.14]"
+        />
+      )}
+      {children}
     </div>
   );
 }
@@ -337,10 +374,10 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
         if (onOpenQuestion && queue) onOpenQuestion(questao, queue);
         else onOpenResolver?.();
       }}
-      className={`flex flex-col md:grid md:grid-cols-[54px_minmax(130px,1.2fr)_minmax(115px,1fr)_minmax(90px,0.85fr)_110px_118px_auto] md:items-center gap-1.5 md:gap-2.5 py-2 md:py-1.5 px-2.5 transition-colors duration-150 rounded-lg group cursor-pointer select-none border ${
+      className={`flex flex-col md:grid md:grid-cols-[54px_minmax(130px,1.2fr)_minmax(115px,1fr)_minmax(90px,0.85fr)_110px_118px_auto] md:items-center gap-1.5 md:gap-2.5 py-1.5 px-2.5 transition-colors duration-150 rounded-lg group cursor-pointer select-none ${
         isErro
-          ? "bg-rose-500/[0.045] hover:bg-rose-500/[0.085] border-rose-500/20 hover:border-rose-500/35"
-          : "bg-white/[0.015] hover:bg-white/[0.045] border-white/[0.04] hover:border-white/[0.09]"
+          ? "bg-rose-500/[0.06] hover:bg-rose-500/[0.10]"
+          : "bg-white/[0.025] hover:bg-white/[0.055]"
       }`}
     >
       {/* Coluna 1: Handle + Ordem */}
@@ -438,7 +475,7 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
               <ChevronDown size={10} className={difficultyMenuOpen ? "rotate-180" : ""} />
             </button>
             {difficultyMenuOpen && (
-              <div className="absolute left-0 top-full z-50 mt-1 w-64 max-w-[calc(100vw-3rem)] rounded-xl border border-white/10 bg-[#111827] p-2 shadow-lg" onClick={(event) => event.stopPropagation()}>
+              <div className="absolute left-0 top-full z-50 mt-1 w-64 max-w-[calc(100vw-3rem)] rounded-xl border border-white/10 bg-[#202020] p-2 shadow-lg" onClick={(event) => event.stopPropagation()}>
                 <p className="px-1.5 pb-1.5 text-[9px] font-semibold uppercase tracking-wider text-slate-500">Progressão de dificuldade</p>
                 <div className="grid grid-cols-3 gap-1">
                   {difficultyLevels.map((level, index) => {
@@ -640,39 +677,41 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
             onDropQuestion(qId, node.id);
           }
         }}
-        className={`flex items-center justify-between gap-2 px-2 py-2 sm:py-1.5 rounded-lg cursor-pointer transition-colors group ${
+        className={`flex items-center justify-between gap-2.5 px-3 py-1.5 min-h-[38px] rounded-xl cursor-pointer transition-colors group ${
           isDragOver
-            ? "bg-indigo-600/20 border border-indigo-500 text-white"
-            : "hover:bg-white/[0.04] text-slate-300 hover:text-white"
+            ? "bg-indigo-500/20 ring-1 ring-indigo-500 text-white"
+            : isOpen
+            ? "bg-white/[0.05] hover:bg-white/[0.07] text-white"
+            : "bg-white/[0.025] hover:bg-white/[0.05] text-slate-200 hover:text-white"
         }`}
         onClick={() => setIsOpen(v => !v)}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             onClick={(e) => {
               e.stopPropagation();
               setIsOpen(v => !v);
             }}
-            className="w-4 h-4 flex items-center justify-center text-slate-500 hover:text-slate-300 shrink-0"
+            className="w-4 h-4 flex items-center justify-center text-slate-400 hover:text-white shrink-0"
           >
             {hasChildren ? (
               <ChevronDown
-                size={13}
-                className={isOpen ? "" : "-rotate-90"}
+                size={14}
+                className={`transition-transform duration-150 ${isOpen ? "" : "-rotate-90"}`}
               />
             ) : (
-              <span className="w-1.5 h-1.5 rounded-full bg-slate-700 inline-block" />
+              <span className="w-1.5 h-1.5 rounded-full bg-neutral-600 inline-block" />
             )}
           </button>
 
-          <span className="text-amber-400 text-sm shrink-0">📁</span>
+          <Folder size={15} className="text-amber-400 fill-amber-400/90 shrink-0" />
 
-          <span className="text-[12.5px] sm:text-[12px] font-normal tracking-wide truncate">
+          <span className="text-[13px] font-medium tracking-wide truncate">
             {node.nome}
           </span>
 
-          <span className="text-[10.5px] text-slate-500 font-mono tabular-nums shrink-0">
-            ({node.questoes.length + node.totalDescendentesQuestoes})
+          <span className="text-[11px] text-slate-400 font-normal tabular-nums shrink-0">
+            {node.questoes.length + node.totalDescendentesQuestoes}q
           </span>
         </div>
 
@@ -741,162 +780,188 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
               <Trash2 size={12} />
             </button>
           )}
+
+          <MoreHorizontal size={14} className="hidden sm:inline text-slate-500 group-hover:text-slate-300 shrink-0 ml-0.5" />
         </div>
       </div>
 
-      {/* Filhos e Questões — alinhados na mesma linha guia hierárquica */}
+      {/* Filhos e Questões — conectados por ramos curvos em L */}
       {isOpen && (
-        <div
-          className={`flex flex-col gap-0.5 my-0.5 border-l border-white/[0.08] ${
-            depth >= 3 ? "ml-2.5 sm:ml-3.5 pl-2 sm:pl-2.5" : "ml-3 sm:ml-3.5 pl-2.5 sm:pl-3"
-          }`}
-        >
+        <div className="flex flex-col gap-1.5 pt-1.5 pb-0.5">
           {/* Subpastas */}
-          {node.filhos.map(filho => (
-            <TreeNodeItem
+          {node.filhos.map((filho, idx) => (
+            <CadernoTreeBranchItem
               key={filho.id}
-              node={filho}
-              depth={depth + 1}
-              ancestors={nextAncestors}
-              userAnswers={userAnswers}
-              duvidas={duvidas}
-              onOpenQuestion={onOpenQuestion}
-              onDropQuestion={onDropQuestion}
-              onDropNodeToParent={onDropNodeToParent}
-              onAddSubfolder={onAddSubfolder}
-              onMoveNode={onMoveNode}
-              onRenameNode={onRenameNode}
-              onDeleteNode={onDeleteNode}
-              onPrintNode={onPrintNode}
-              isAdmin={isAdmin}
-              onChangeDifficulty={onChangeDifficulty}
-              getQuestionWithCurrentDifficulty={getQuestionWithCurrentDifficulty}
-            />
+              isFirst={idx === 0}
+              isLast={node.questoes.length === 0 && idx === node.filhos.length - 1}
+              elbowCenterPx={19}
+            >
+              <TreeNodeItem
+                node={filho}
+                depth={depth + 1}
+                ancestors={nextAncestors}
+                userAnswers={userAnswers}
+                duvidas={duvidas}
+                onOpenQuestion={onOpenQuestion}
+                onDropQuestion={onDropQuestion}
+                onDropNodeToParent={onDropNodeToParent}
+                onAddSubfolder={onAddSubfolder}
+                onMoveNode={onMoveNode}
+                onRenameNode={onRenameNode}
+                onDeleteNode={onDeleteNode}
+                onPrintNode={onPrintNode}
+                isAdmin={isAdmin}
+                onChangeDifficulty={onChangeDifficulty}
+                getQuestionWithCurrentDifficulty={getQuestionWithCurrentDifficulty}
+              />
+            </CadernoTreeBranchItem>
           ))}
 
           {/* Questões diretamente vinculadas a este nó */}
-          {node.questoes.length > 0 && (
-            <div
-              className={`flex flex-col gap-1 ${
-                node.filhos.length > 0 ? "mt-1 pt-1.5 border-t border-white/[0.05]" : ""
-              }`}
-            >
-              {node.questoes.slice(0, visibleQuestionsLimit).map((q) => {
-                q = getQuestionWithCurrentDifficulty(q);
-                const catKey = resolveCategory(q);
-                const catInfo = CATEGORIES.find(c => c.key === catKey);
-                const isAnulada = isQuestaoAnulada(q);
-                const st = userAnswers[String(q.id)];
-                const isAcerto = !isAnulada && st?.isCorrect === true;
-                const isErro = !isAnulada && st?.isCorrect === false;
-                const isDuvida = duvidas.has(String(q.id));
-                const ordemVal = q.Ordem ?? q.ordem;
+          {node.questoes.length > 0 && (() => {
+            const visibleQs = node.questoes.slice(0, visibleQuestionsLimit);
+            const hasMore = node.questoes.length > visibleQuestionsLimit;
+            return (
+              <div className={`flex flex-col gap-1.5 ${node.filhos.length > 0 ? "pt-0.5" : ""}`}>
+                {visibleQs.map((rawQ, qIdx) => {
+                  const q = getQuestionWithCurrentDifficulty(rawQ);
+                  const catKey = resolveCategory(q);
+                  const catInfo = CATEGORIES.find(c => c.key === catKey);
+                  const isAnulada = isQuestaoAnulada(q);
+                  const st = userAnswers[String(q.id)];
+                  const isAcerto = !isAnulada && st?.isCorrect === true;
+                  const isErro = !isAnulada && st?.isCorrect === false;
+                  const isDuvida = duvidas.has(String(q.id));
+                  const ordemVal = q.Ordem ?? q.ordem;
 
-                return (
-                  <div
-                    key={q.id}
-                    draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData("text/plain", String(q.id));
-                      e.dataTransfer.setData("questao_id", String(q.id));
-                      e.dataTransfer.effectAllowed = "move";
-                    }}
-                    onClick={() => onOpenQuestion(q, node.questoes)}
-                    className={`flex items-center justify-between gap-2 px-2.5 py-2 sm:py-1.5 rounded-lg border cursor-pointer transition-colors group min-w-0 ${
-                      isAnulada
-                        ? "bg-amber-500/[0.03] hover:bg-amber-500/[0.07] border-amber-500/15 hover:border-amber-500/30 text-slate-300"
-                        : isErro
-                        ? "bg-rose-500/[0.04] hover:bg-rose-500/[0.08] border-rose-500/20 hover:border-rose-500/35 text-slate-200"
-                        : isAcerto
-                        ? "bg-emerald-500/[0.025] hover:bg-emerald-500/[0.06] border-emerald-500/15 hover:border-emerald-500/30 text-slate-200"
-                        : "bg-white/[0.015] hover:bg-white/[0.045] border-white/[0.04] hover:border-white/[0.10] text-slate-300 hover:text-white"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span
-                        className={`w-4 h-4 flex items-center justify-center shrink-0 ${
+                  return (
+                    <CadernoTreeBranchItem
+                      key={q.id}
+                      isFirst={node.filhos.length === 0 && qIdx === 0}
+                      isLast={!hasMore && qIdx === visibleQs.length - 1}
+                      elbowCenterPx={16}
+                    >
+                      <div
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData("text/plain", String(q.id));
+                          e.dataTransfer.setData("questao_id", String(q.id));
+                          e.dataTransfer.effectAllowed = "move";
+                        }}
+                        onClick={() => onOpenQuestion(q, node.questoes)}
+                        className={`flex items-center justify-between gap-2 px-2.5 py-1 min-h-[32px] rounded-lg cursor-pointer transition-colors group min-w-0 ${
                           isAnulada
-                            ? "text-amber-400"
-                            : isAcerto
-                            ? "text-emerald-400"
+                            ? "bg-amber-500/[0.05] hover:bg-amber-500/[0.09] text-slate-300"
                             : isErro
-                            ? "text-rose-400"
-                            : "text-slate-500 group-hover:text-slate-300"
+                            ? "bg-rose-500/[0.06] hover:bg-rose-500/[0.11] text-slate-200"
+                            : isAcerto
+                            ? "bg-emerald-500/[0.05] hover:bg-emerald-500/[0.09] text-slate-200"
+                            : "bg-white/[0.025] hover:bg-white/[0.055] text-slate-300 hover:text-white"
                         }`}
                       >
-                        {isAnulada ? <Ban size={12} /> : <FileText size={12} />}
-                      </span>
-
-                      <span className="w-8 sm:w-9 text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
-                        {ordemVal !== undefined && ordemVal !== null && String(ordemVal).trim() !== ""
-                          ? `#${ordemVal}`
-                          : "—"}
-                      </span>
-
-                      <div className="min-w-0 flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                        <PlatformIdsBadges questao={q} compact />
-
-                        {(q.prova || q.Banca || q.banca) && (
-                          <span className="hidden md:inline text-[11px] text-slate-400 truncate max-w-[220px]">
-                            {[q.prova, q.Ano, q.Banca || q.banca].filter(Boolean).join(" · ")}
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span
+                            className={`w-4 h-4 flex items-center justify-center shrink-0 ${
+                              isAnulada
+                                ? "text-amber-400"
+                                : isAcerto
+                                ? "text-emerald-400"
+                                : isErro
+                                ? "text-rose-400"
+                                : "text-slate-400 group-hover:text-slate-200"
+                            }`}
+                          >
+                            {isAnulada ? <Ban size={12} /> : <FileText size={12.5} />}
                           </span>
-                        )}
+
+                          <span className="text-[12px] font-normal tabular-nums text-slate-200 group-hover:text-white shrink-0 whitespace-nowrap">
+                            {ordemVal !== undefined && ordemVal !== null && String(ordemVal).trim() !== ""
+                              ? `Questão ${ordemVal}`
+                              : "Questão"}
+                          </span>
+
+                          <div className="min-w-0 flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                            <PlatformIdsBadges questao={q} compact />
+
+                            {(q.prova || q.Banca || q.banca) && (
+                              <span className="hidden md:inline text-[11px] text-slate-400 truncate max-w-[220px]">
+                                {[q.prova, q.Ano, q.Banca || q.banca].filter(Boolean).join(" · ")}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isDuvida && (
+                            <Flag size={10} className="fill-amber-400/90 text-amber-400/90 shrink-0" />
+                          )}
+                          {catInfo && (
+                            <span
+                              className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] text-[10.5px] font-normal shrink-0"
+                              style={{ color: catInfo.textColor }}
+                              title={catInfo.label}
+                            >
+                              {catInfo.label}
+                            </span>
+                          )}
+                          {isAnulada ? (
+                            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-amber-300 bg-amber-500/[0.12] px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                              Anulada
+                            </span>
+                          ) : isAcerto ? (
+                            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-emerald-300 bg-emerald-500/[0.12] px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                              Resolvida
+                            </span>
+                          ) : isErro ? (
+                            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-rose-300 bg-rose-500/[0.12] px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+                              Errada
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-amber-300 bg-amber-500/[0.12] px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                              Pendente
+                            </span>
+                          )}
+
+                          <MoreHorizontal size={13} className="hidden sm:inline text-slate-500 group-hover:text-slate-300 shrink-0 ml-0.5" />
+                        </div>
                       </div>
-                    </div>
+                    </CadernoTreeBranchItem>
+                  );
+                })}
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {isDuvida && (
-                        <Flag size={10} className="fill-amber-400/90 text-amber-400/90 shrink-0" />
-                      )}
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: catInfo?.textColor || "#c69238" }}
-                        title={catInfo?.label}
-                      />
-                      {isAnulada ? (
-                        <span className="text-[10px] font-medium text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-md shrink-0">
-                          Anulada
-                        </span>
-                      ) : isAcerto ? (
-                        <span className="text-[10px] font-medium text-emerald-300 bg-emerald-950/50 border border-emerald-700/40 px-2 py-0.5 rounded-md shrink-0">
-                          Acertou
-                        </span>
-                      ) : isErro ? (
-                        <span className="text-[10px] font-medium text-rose-300 bg-rose-950/60 border border-rose-500/35 px-2 py-0.5 rounded-md shrink-0">
-                          Errou
-                        </span>
-                      ) : null}
+                {hasMore && (
+                  <CadernoTreeBranchItem isFirst={false} isLast elbowCenterPx={14}>
+                    <div className="flex flex-wrap items-center gap-2 pt-1 pb-0.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setVisibleQuestionsLimit(v => v + 80);
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-[11px] font-normal text-slate-300 transition-colors"
+                      >
+                        Mostrar mais (+{Math.min(80, node.questoes.length - visibleQuestionsLimit)} de {node.questoes.length - visibleQuestionsLimit})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setVisibleQuestionsLimit(node.questoes.length);
+                        }}
+                        className="px-2 py-1 rounded-md text-[11px] font-normal text-indigo-400 hover:text-indigo-300 transition-colors"
+                      >
+                        Exibir todas ({node.questoes.length})
+                      </button>
                     </div>
-                  </div>
-                );
-              })}
-
-              {node.questoes.length > visibleQuestionsLimit && (
-                <div className="flex flex-wrap items-center gap-2 pt-1.5 pb-0.5 pl-1">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setVisibleQuestionsLimit(v => v + 80);
-                    }}
-                    className="px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-[11px] font-normal text-slate-300 transition-colors"
-                  >
-                    Mostrar mais (+{Math.min(80, node.questoes.length - visibleQuestionsLimit)} de {node.questoes.length - visibleQuestionsLimit})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setVisibleQuestionsLimit(node.questoes.length);
-                    }}
-                    className="px-2 py-1 rounded-md text-[11px] font-normal text-indigo-400 hover:text-indigo-300 transition-colors"
-                  >
-                    Exibir todas ({node.questoes.length})
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+                  </CadernoTreeBranchItem>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>
@@ -1010,17 +1075,23 @@ const CasoAccordion = React.memo(function CasoAccordion({
             setIsOpen(v => !v);
           }
         }}
-        className={`relative z-10 w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 px-2.5 py-2 sm:py-1.5 rounded-lg border border-white/[0.04] bg-[#0d1220]/80 hover:bg-[#121829] hover:border-white/[0.08] transition-colors text-left cursor-pointer select-none group ${
-          isDragOver ? "border-indigo-500" : ""
+        className={`relative z-10 w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 px-3 py-1.5 min-h-[38px] rounded-xl transition-colors text-left cursor-pointer select-none group ${
+          isDragOver
+            ? "bg-indigo-500/15 ring-1 ring-indigo-500 text-white"
+            : isOpen
+            ? "bg-white/[0.05] hover:bg-white/[0.07]"
+            : "bg-white/[0.025] hover:bg-white/[0.05]"
         }`}
       >
         <div className="flex items-center justify-between gap-2 min-w-0 flex-1 w-full sm:w-auto">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <span className="text-[12px] opacity-75 shrink-0 select-none">
-              📁
-            </span>
-            <span className="text-[12px] sm:text-[11.5px] font-normal text-slate-300 tracking-wide truncate group-hover:text-slate-100 transition-colors">
-              <span className="text-slate-500 font-light mr-1.5">{index + 1}.</span>
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <ChevronDown
+              size={14}
+              className={`hidden sm:block text-slate-400 shrink-0 transition-transform duration-150 ${isOpen ? "" : "-rotate-90"}`}
+            />
+            <Folder size={15} className="text-amber-400 fill-amber-400/90 shrink-0" />
+            <span className="text-[13px] font-medium text-slate-100 tracking-wide truncate group-hover:text-white transition-colors">
+              <span className="text-slate-500 font-normal mr-1.5">{index + 1}.</span>
               {caso.nome || "Geral"}
             </span>
           </div>
@@ -1155,65 +1226,66 @@ const CasoAccordion = React.memo(function CasoAccordion({
 
       {/* Conteúdo do Caso expandido */}
       {isOpen && (
-        <div className="pl-2 sm:pl-4 pr-1 pb-1 flex flex-col gap-1 border-l border-white/[0.05] ml-2 sm:ml-3.5 my-0.5">
+        <div className="pt-1.5 pb-0.5 flex flex-col gap-1.5">
           {caso.questoes.length === 0 ? (
-            <div className="py-2 px-3 border border-dashed border-white/[0.05] rounded-md text-center text-slate-500 text-[11px] font-light">
+            <div className="py-2 px-3 ml-5 rounded-md text-center text-slate-500 text-[11px] font-light">
               Nenhuma questão neste caso. Arraste questões para cá.
             </div>
-          ) : (
-            <div className="flex flex-col gap-1">
-              {/* Cabeçalho das colunas no desktop */}
-              <div className="hidden md:grid md:grid-cols-[54px_minmax(130px,1.2fr)_minmax(115px,1fr)_minmax(90px,0.85fr)_110px_118px_auto] items-center gap-2.5 px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 border-b border-white/[0.05]">
-                <span>Ordem</span>
-                <span>Plataforma / IDs</span>
-                <span>Prova · Ano</span>
-                <span>Banca</span>
-                <span>Dificuldade</span>
-                <span className="text-right">Status / Erros</span>
-                <span className="text-right">Ações</span>
+          ) : (() => {
+            const visibleQs = caso.questoes.slice(0, visibleLimit);
+            const hasMore = caso.questoes.length > visibleLimit;
+            return (
+              <div className="flex flex-col gap-1.5">
+                {visibleQs.map((sourceQuestion, qIdx) => {
+                  const q = getQuestionWithCurrentDifficulty(sourceQuestion);
+                  return (
+                    <CadernoTreeBranchItem
+                      key={q.id}
+                      isFirst={qIdx === 0}
+                      isLast={!hasMore && qIdx === visibleQs.length - 1}
+                      elbowCenterPx={18}
+                    >
+                      <QuestaoRowItem
+                        questao={q}
+                        numero={qIdx + 1}
+                        casoNome={caso.nome}
+                        stats={userAnswers[String(q.id)]}
+                        isDuvida={duvidas.has(String(q.id))}
+                        onOpenQuestion={onOpenQuestion}
+                        queue={caso.questoes}
+                        isAdmin={isAdmin}
+                        onEdit={onEditQuestao}
+                        onMove={onMoveQuestao}
+                        onDelete={onDeleteQuestao}
+                        onChangeDifficulty={onChangeDifficulty}
+                      />
+                    </CadernoTreeBranchItem>
+                  );
+                })}
+
+                {hasMore && (
+                  <CadernoTreeBranchItem isFirst={false} isLast elbowCenterPx={14}>
+                    <div className="flex items-center justify-center gap-2 pt-1 pb-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit(v => v + 80)}
+                        className="px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[11px] font-normal text-slate-300 transition-colors"
+                      >
+                        Mostrar mais (+{Math.min(80, caso.questoes.length - visibleLimit)} de {caso.questoes.length - visibleLimit})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit(caso.questoes.length)}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-normal text-indigo-400 hover:text-indigo-300 transition-colors"
+                      >
+                        Exibir todas ({caso.questoes.length})
+                      </button>
+                    </div>
+                  </CadernoTreeBranchItem>
+                )}
               </div>
-
-              {caso.questoes.slice(0, visibleLimit).map((sourceQuestion, qIdx) => {
-                const q = getQuestionWithCurrentDifficulty(sourceQuestion);
-                return (
-                <QuestaoRowItem
-                  key={q.id}
-                  questao={q}
-                  numero={qIdx + 1}
-                  casoNome={caso.nome}
-                  stats={userAnswers[String(q.id)]}
-                  isDuvida={duvidas.has(String(q.id))}
-                  onOpenQuestion={onOpenQuestion}
-                  queue={caso.questoes}
-                  isAdmin={isAdmin}
-                  onEdit={onEditQuestao}
-                  onMove={onMoveQuestao}
-                  onDelete={onDeleteQuestao}
-                  onChangeDifficulty={onChangeDifficulty}
-                />
-                );
-              })}
-
-              {caso.questoes.length > visibleLimit && (
-                <div className="flex items-center justify-center gap-2 pt-2 pb-1">
-                  <button
-                    type="button"
-                    onClick={() => setVisibleLimit(v => v + 80)}
-                    className="px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-[11px] font-normal text-slate-300 transition-colors"
-                  >
-                    Mostrar mais (+{Math.min(80, caso.questoes.length - visibleLimit)} de {caso.questoes.length - visibleLimit})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVisibleLimit(caso.questoes.length)}
-                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-normal text-indigo-400 hover:text-indigo-300 transition-colors"
-                  >
-                    Exibir todas ({caso.questoes.length})
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
     </div>
@@ -1346,7 +1418,7 @@ function CadernoDedicatedView({
   return (
     <div className="flex flex-col gap-3 sm:gap-4">
       {/* Topo da Visão Dedicada */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-[#101526] p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-white/[0.08]">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-[#202020] p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-white/[0.07]">
         <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
           <button
             onClick={onBack}
@@ -1407,7 +1479,7 @@ function CadernoDedicatedView({
       </div>
 
       {/* Barra de Filtro de Casos + Filtro de Plataforma (Qconcursos / Gran / TEC) */}
-      <div className="flex flex-col gap-2.5 bg-[#101526] p-2.5 sm:p-3 rounded-xl sm:rounded-2xl border border-white/[0.06]">
+      <div className="flex flex-col gap-2.5 bg-[#202020] p-2.5 sm:p-3 rounded-xl sm:rounded-2xl border border-white/[0.06]">
         <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-2.5">
           <div className="flex items-center justify-between sm:justify-start gap-2.5 w-full lg:w-auto">
             <div className="flex items-center gap-2 text-[10px] sm:text-[11px] font-mono tabular-nums overflow-x-auto custom-scrollbar flex-nowrap py-0.5">
@@ -1437,13 +1509,13 @@ function CadernoDedicatedView({
                 aria-label="Mais ações do caderno"
                 aria-expanded={isActionsOpen}
                 title="Mais ações"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-[#0d1220] text-slate-300 hover:bg-white/[0.08] active:bg-white/[0.12] hover:text-white transition-colors"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-[#141414] text-slate-300 hover:bg-white/[0.08] active:bg-white/[0.12] hover:text-white transition-colors"
               >
                 <MoreVertical size={16} />
               </button>
 
               {isActionsOpen && (
-                <div className="absolute right-0 sm:left-0 sm:right-auto top-full z-30 mt-1 flex w-60 max-w-[calc(100vw-32px)] flex-col rounded-xl border border-white/[0.10] bg-[#111827] p-1 shadow-lg">
+                <div className="absolute right-0 sm:left-0 sm:right-auto top-full z-30 mt-1 flex w-60 max-w-[calc(100vw-32px)] flex-col rounded-xl border border-white/[0.10] bg-[#202020] p-1 shadow-lg">
                   <button
                     type="button"
                     onClick={() => {
@@ -1484,7 +1556,7 @@ function CadernoDedicatedView({
           </div>
 
           {/* Filtros de Status */}
-          <div className="w-full lg:w-auto flex items-center gap-1 bg-[#0d1220] p-1 rounded-xl border border-white/[0.08] overflow-x-auto custom-scrollbar flex-nowrap">
+          <div className="w-full lg:w-auto flex items-center gap-1 bg-[#141414] p-1 rounded-xl border border-white/[0.07] overflow-x-auto custom-scrollbar flex-nowrap">
             {[
               { id: "todas", label: "Todas" },
               { id: "erros", label: "Erros" },
@@ -1514,7 +1586,7 @@ function CadernoDedicatedView({
           <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Filtrar por ID da plataforma:
           </span>
-          <div className="flex items-center gap-1 bg-[#0d1220] p-1 rounded-xl border border-white/[0.08] overflow-x-auto custom-scrollbar flex-nowrap max-w-full">
+          <div className="flex items-center gap-1 bg-[#141414] p-1 rounded-xl border border-white/[0.07] overflow-x-auto custom-scrollbar flex-nowrap max-w-full">
             {[
               { id: "todas" as PlataformaFiltro, label: `Todas (${platformCounts.todas})`, activeCls: "bg-indigo-600 text-white" },
               { id: "qconcursos" as PlataformaFiltro, label: `Qconcursos (${platformCounts.qc})`, activeCls: "bg-amber-600 text-white" },
@@ -1537,7 +1609,7 @@ function CadernoDedicatedView({
       </div>
 
       {/* Lista de Casos do Caderno */}
-      <div className="flex flex-col gap-2 p-2.5 sm:p-3.5 bg-[#0a0e1a]/85 rounded-xl border border-white/[0.04]">
+      <div className="flex flex-col gap-2 p-2.5 sm:p-3.5 bg-[#202020] rounded-xl border border-white/[0.06]">
         <h4 className="text-[10px] font-normal text-slate-400 uppercase tracking-widest flex items-center gap-1.5 mb-0.5">
           <LayoutGrid size={11} className="text-indigo-400/70" /> Casos & Questões (Ordenados por Ordem)
         </h4>
@@ -1717,7 +1789,7 @@ function ModalCriarPasta({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4 overflow-y-auto">
-      <div className="relative w-full max-w-md bg-[#0d1220] border border-white/10 rounded-2xl shadow-lg p-4 sm:p-6 flex flex-col gap-4 my-auto">
+      <div className="relative w-full max-w-md bg-[#202020] border border-white/10 rounded-2xl shadow-lg p-4 sm:p-6 flex flex-col gap-4 my-auto">
         <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
           <div className="flex items-center gap-2">
             <span className="w-8 h-8 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
@@ -1750,7 +1822,7 @@ function ModalCriarPasta({
               placeholder="Ex: Mercado de Capitais, Underwriting, etc."
               value={nome}
               onChange={(e) => setNome(e.target.value)}
-              className="bg-[#111623] border border-white/[0.10] rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500 transition-colors"
+              className="bg-[#141414] border border-white/[0.10] rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500 transition-colors"
             />
           </div>
 
@@ -1761,7 +1833,7 @@ function ModalCriarPasta({
             <select
               value={parentId}
               onChange={(e) => setParentId(e.target.value)}
-              className="bg-[#111623] border border-white/[0.10] rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors"
+              className="bg-[#141414] border border-white/[0.10] rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors"
             >
               <option value="">(Raiz) Nova Matéria Principal</option>
               {parentNodes.map((n) => (
@@ -3147,7 +3219,7 @@ export default function CadernosTab({
   // ── Se estiver na visão dedicada de um Caderno Selecionado ──
   if (selectedCaderno) {
     return (
-      <div className="flex w-full max-w-[1200px] mx-auto flex-col gap-3 sm:gap-4 bg-[#080d1a] rounded-xl sm:rounded-2xl border border-white/[0.06] p-2.5 sm:p-5 relative overflow-hidden">
+      <div className="flex w-full max-w-[1200px] mx-auto flex-col gap-3 sm:gap-4 bg-[#191919] rounded-xl sm:rounded-2xl border border-white/[0.06] p-2.5 sm:p-5 relative overflow-hidden">
 
           <QuestionClassificationContext.Provider value={classificationContextValue}>
           <CadernoDedicatedView
@@ -3197,7 +3269,7 @@ export default function CadernosTab({
         {/* Modal QuestionResolver */}
         {modalQuestion && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-1.5 sm:p-4 md:p-6 overflow-y-auto">
-            <div className="relative w-full max-w-7xl min-h-[min(78vh,760px)] max-h-[98vh] sm:max-h-[96vh] bg-[#0c101c] border border-white/10 rounded-xl sm:rounded-2xl shadow-lg overflow-y-auto custom-scrollbar p-2.5 sm:p-6 md:p-8 flex flex-col my-auto">
+            <div className="relative w-full max-w-7xl min-h-[min(78vh,760px)] max-h-[98vh] sm:max-h-[96vh] bg-[#202020] border border-white/10 rounded-xl sm:rounded-2xl shadow-lg overflow-y-auto custom-scrollbar p-2.5 sm:p-6 md:p-8 flex flex-col my-auto">
               <QuestionResolver
                 question={modalQueue[modalIndex] || modalQuestion}
                 questionIndex={modalIndex}
@@ -3283,7 +3355,7 @@ export default function CadernosTab({
         {/* Modal Confirmação Excluir Questão Individual */}
         {questionToDelete && (
           <div className="fixed inset-0 z-[115] flex items-center justify-center p-4 bg-black/80">
-            <div className="w-full max-w-md bg-[#0c1220] border border-rose-500/30 rounded-2xl p-5 space-y-4">
+            <div className="w-full max-w-md bg-[#202020] border border-rose-500/30 rounded-2xl p-5 space-y-4">
               <div className="flex items-start gap-3">
                 <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
                   <AlertTriangle size={18} />
@@ -3325,8 +3397,8 @@ export default function CadernosTab({
           <div
             className={`fixed bottom-4 right-4 left-4 sm:left-auto sm:bottom-6 sm:right-6 z-[120] flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-lg border text-xs font-medium ${
               toastMsg.type === "success"
-                ? "bg-[#0d1627] border-emerald-500/40 text-emerald-300"
-                : "bg-[#251016] border-rose-500/40 text-rose-300"
+                ? "bg-[#1a2420] border-emerald-500/40 text-emerald-300"
+                : "bg-[#25181b] border-rose-500/40 text-rose-300"
             }`}
           >
             {toastMsg.type === "success" ? (
@@ -3343,7 +3415,7 @@ export default function CadernosTab({
 
   return (
     <QuestionClassificationContext.Provider value={classificationContextValue}>
-    <div className="flex w-full min-w-0 max-w-[1200px] mx-auto flex-col gap-3 sm:gap-4 bg-[#0a0e18] rounded-xl sm:rounded-2xl border border-white/[0.07] p-2.5 sm:p-4 relative overflow-x-clip">
+    <div className="flex w-full min-w-0 max-w-[1200px] mx-auto flex-col gap-3 sm:gap-4 bg-[#191919] rounded-xl sm:rounded-2xl border border-white/[0.06] p-2.5 sm:p-4 relative overflow-x-clip">
 
       {/* ── Toolbar Superior: Caderno de Erros ── */}
       <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 pb-3 border-b border-white/[0.07] relative z-10">
@@ -3451,7 +3523,7 @@ export default function CadernosTab({
       </div>
 
       {/* ── Barra Superior de Controles e Filtros ── */}
-      <div className="flex flex-col gap-2.5 sm:gap-3 bg-[#0d1220] p-2.5 sm:p-3 rounded-xl border border-white/[0.07] relative z-10">
+      <div className="flex flex-col gap-2.5 sm:gap-3 bg-[#202020] p-2.5 sm:p-3 rounded-xl border border-white/[0.06] relative z-10">
         {/* Linha 1: Controles de Busca, Caderno e Filtro de Status */}
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5 flex-1">
@@ -3463,7 +3535,7 @@ export default function CadernosTab({
                 placeholder="Buscar caderno, ID (QC/Gran/TEC) ou banca..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                className="w-full bg-[#070b14] border border-white/[0.08] hover:border-white/[0.16] rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/50 transition-colors font-normal"
+                className="w-full bg-[#141414] border border-white/[0.08] hover:border-white/[0.16] rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/50 transition-colors font-normal"
               />
               {search && (
                 <button
@@ -3476,7 +3548,7 @@ export default function CadernosTab({
             </div>
 
             {/* Select Dropdown de Cadernos */}
-            <div className="flex items-center gap-1.5 bg-[#070b14] border border-white/[0.08] hover:border-white/[0.16] px-2.5 py-1.5 rounded-xl transition-colors w-full sm:w-auto">
+            <div className="flex items-center gap-1.5 bg-[#141414] border border-white/[0.08] hover:border-white/[0.16] px-2.5 py-1.5 rounded-xl transition-colors w-full sm:w-auto">
               <BookMarked size={13} className="text-indigo-400 shrink-0" />
               <select
                 value={cadernoFiltro}
@@ -3489,13 +3561,13 @@ export default function CadernosTab({
                   }
                 }}
                 className="bg-transparent text-slate-200 text-xs font-medium focus:outline-none cursor-pointer border-none w-full sm:max-w-[200px] truncate"
-                style={{ backgroundColor: "#070b14", color: "#e2e8f0" }}
+                style={{ backgroundColor: "#141414", color: "#e2e8f0" }}
               >
-                <option value="Todos" className="bg-[#0d1222] text-slate-200">
+                <option value="Todos" className="bg-[#191919] text-slate-200">
                   Todos os Cadernos ({unfilteredCadernos.length})
                 </option>
                 {unfilteredCadernos.map(c => (
-                  <option key={c.id} value={c.nome} className="bg-[#0d1222] text-slate-200">
+                  <option key={c.id} value={c.nome} className="bg-[#191919] text-slate-200">
                     {c.nome} ({c.materia})
                   </option>
                 ))}
@@ -3504,7 +3576,7 @@ export default function CadernosTab({
           </div>
 
           {/* Segmented Control de Status com scroll horizontal touch no mobile */}
-          <div className="flex items-center gap-1 bg-[#070b14] p-1 rounded-xl border border-white/[0.08] overflow-x-auto custom-scrollbar flex-nowrap shrink-0">
+          <div className="flex items-center gap-1 bg-[#141414] p-1 rounded-xl border border-white/[0.07] overflow-x-auto custom-scrollbar flex-nowrap shrink-0">
             <button
               onClick={() => setStatusFiltro("todas")}
               className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
@@ -3559,7 +3631,7 @@ export default function CadernosTab({
             <span className="text-[10px] font-medium text-slate-500 uppercase tracking-wider shrink-0">
               Plataforma:
             </span>
-            <div className="flex items-center gap-1 bg-[#070b14] p-1 rounded-xl border border-white/[0.08] overflow-x-auto custom-scrollbar flex-nowrap max-w-full">
+            <div className="flex items-center gap-1 bg-[#141414] p-1 rounded-xl border border-white/[0.07] overflow-x-auto custom-scrollbar flex-nowrap max-w-full">
               {[
                 { id: "todas" as PlataformaFiltro, label: `Todas (${platformCounts.todas})`, activeCls: "bg-indigo-600 text-white" },
                 { id: "qconcursos" as PlataformaFiltro, label: `Qconcursos (${platformCounts.qc})`, activeCls: "bg-amber-600 text-white" },
@@ -3590,11 +3662,11 @@ export default function CadernosTab({
                 id="cadernos-materia-filtro"
                 value={materiaFiltro}
                 onChange={e => setMateriaFiltro(e.target.value)}
-                className="w-full sm:w-auto max-w-full bg-[#070b14] border border-white/[0.08] hover:border-white/[0.16] rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300 focus:outline-none focus:border-indigo-500/50 cursor-pointer"
-                style={{ backgroundColor: "#070b14", color: "#cbd5e1" }}
+                className="w-full sm:w-auto max-w-full bg-[#141414] border border-white/[0.08] hover:border-white/[0.16] rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300 focus:outline-none focus:border-indigo-500/50 cursor-pointer"
+                style={{ backgroundColor: "#141414", color: "#cbd5e1" }}
               >
                 {["Todas", ...materiasDisponiveis].map(m => (
-                  <option key={m} value={m} className="bg-[#0d1222] text-slate-200">
+                  <option key={m} value={m} className="bg-[#191919] text-slate-200">
                     {m === "Todas" ? "Todas as matérias" : m}
                   </option>
                 ))}
@@ -3610,11 +3682,11 @@ export default function CadernosTab({
                   id="cadernos-banca-filtro"
                   value={bancaFiltro}
                   onChange={e => setBancaFiltro(e.target.value)}
-                  className="w-full sm:w-auto max-w-full bg-[#070b14] border border-white/[0.08] hover:border-white/[0.16] rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300 focus:outline-none focus:border-indigo-500/50 cursor-pointer"
-                  style={{ backgroundColor: "#070b14", color: "#cbd5e1" }}
+                  className="w-full sm:w-auto max-w-full bg-[#141414] border border-white/[0.08] hover:border-white/[0.16] rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300 focus:outline-none focus:border-indigo-500/50 cursor-pointer"
+                  style={{ backgroundColor: "#141414", color: "#cbd5e1" }}
                 >
                   {["Todas", ...bancasDisponiveis].map(b => (
-                    <option key={b} value={b} className="bg-[#0d1222] text-slate-200">
+                    <option key={b} value={b} className="bg-[#191919] text-slate-200">
                       {b === "Todas" ? "Todas as bancas" : b}
                     </option>
                   ))}
@@ -3627,7 +3699,7 @@ export default function CadernosTab({
 
       {/* ── VISUALIZAÇÃO EXCLUSIVA EM ÁRVORE HIERÁRQUICA ── */}
       {treeRoots.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 gap-3 text-center bg-[#0d1220] border border-white/[0.06] rounded-2xl relative z-10">
+        <div className="flex flex-col items-center justify-center py-20 gap-3 text-center bg-[#202020] border border-white/[0.06] rounded-2xl relative z-10">
           <BookOpen size={32} className="text-slate-700" />
           <p className="text-xs font-medium text-slate-400">
             Nenhum caderno ou questão encontrada
@@ -3648,7 +3720,7 @@ export default function CadernosTab({
           </button>
         </div>
       ) : (
-        <div className="flex flex-col gap-2 p-3 sm:p-4 bg-[#0d1220] rounded-xl border border-white/[0.07] relative z-10 min-w-0">
+        <div className="flex flex-col gap-2 p-3 sm:p-4 bg-[#202020] rounded-xl border border-white/[0.06] relative z-10 min-w-0">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-white/[0.06] pb-2 mb-2">
             <span className="text-xs sm:text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
               <span>📁</span> Estrutura Hierárquica de Pastas
@@ -3738,7 +3810,7 @@ export default function CadernosTab({
       {/* ── MODAL DE RESOLUÇÃO FOCADA (IGUAL ABA QUESTÃO ATIVA) ── */}
       {modalQuestion && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-1.5 sm:p-4 md:p-6 overflow-y-auto">
-          <div className="relative w-full max-w-7xl max-h-[94dvh] sm:min-h-[min(78vh,760px)] sm:max-h-[96vh] bg-[#0c101c] border border-white/10 rounded-xl sm:rounded-2xl shadow-lg overflow-y-auto custom-scrollbar p-2 sm:p-6 md:p-8 flex flex-col my-auto">
+          <div className="relative w-full max-w-7xl max-h-[94dvh] sm:min-h-[min(78vh,760px)] sm:max-h-[96vh] bg-[#202020] border border-white/10 rounded-xl sm:rounded-2xl shadow-lg overflow-y-auto custom-scrollbar p-2 sm:p-6 md:p-8 flex flex-col my-auto">
             <QuestionResolver
               question={modalQueue[modalIndex] || modalQuestion}
               questionIndex={modalIndex}
@@ -3824,7 +3896,7 @@ export default function CadernosTab({
       {/* Modal Confirmação Excluir Questão Individual */}
       {questionToDelete && (
         <div className="fixed inset-0 z-[115] flex items-center justify-center p-4 bg-black/80">
-          <div className="w-full max-w-md bg-[#0c1220] border border-rose-500/30 rounded-2xl p-5 space-y-4">
+          <div className="w-full max-w-md bg-[#202020] border border-rose-500/30 rounded-2xl p-5 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
                 <AlertTriangle size={18} />
@@ -3866,8 +3938,8 @@ export default function CadernosTab({
         <div
           className={`fixed bottom-4 right-4 left-4 sm:left-auto sm:bottom-6 sm:right-6 z-[120] flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-lg border text-xs font-medium ${
             toastMsg.type === "success"
-              ? "bg-[#0d1627] border-emerald-500/40 text-emerald-300"
-              : "bg-[#251016] border-rose-500/40 text-rose-300"
+              ? "bg-[#202020] border-emerald-500/40 text-emerald-300"
+              : "bg-[#202020] border-rose-500/40 text-rose-300"
           }`}
         >
           {toastMsg.type === "success" ? (

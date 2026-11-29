@@ -120,7 +120,7 @@ function ModalMoverSubcasoContent({
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-lg flex flex-col bg-[#0d1220] border border-white/[0.10] rounded-2xl overflow-hidden shadow-2xl max-h-[90vh]"
+        className="relative w-full max-w-lg flex flex-col bg-[#202020] border border-white/[0.10] rounded-2xl overflow-hidden shadow-2xl max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -149,7 +149,7 @@ function ModalMoverSubcasoContent({
         </div>
 
         {/* Origem + Info */}
-        <div className="px-4 pt-3 pb-2 space-y-2 border-b border-white/[0.05] bg-[#090d18]/60 shrink-0">
+        <div className="px-4 pt-3 pb-2 space-y-2 border-b border-white/[0.05] bg-[#191919] shrink-0">
           <div className="flex items-center gap-2 text-[11px] text-slate-400">
             <span className="text-slate-500 shrink-0">Caderno atual:</span>
             <span className="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.07] text-slate-300 truncate">
@@ -174,7 +174,7 @@ function ModalMoverSubcasoContent({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar caderno ou matéria de destino..."
-              className="w-full bg-[#111623] border border-white/[0.09] rounded-xl pl-8 pr-8 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 font-normal"
+              className="w-full bg-[#141414] border border-white/[0.09] rounded-xl pl-8 pr-8 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 font-normal"
               autoFocus
             />
             {search && (
@@ -228,7 +228,7 @@ function ModalMoverSubcasoContent({
                             ? "bg-white/[0.015] border-white/[0.04] text-slate-500 cursor-not-allowed opacity-60"
                             : isSelected
                             ? "bg-indigo-600/20 border-indigo-500/50 text-indigo-100"
-                            : "bg-[#111625]/70 hover:bg-white/[0.05] border-white/[0.05] text-slate-300"
+                            : "bg-[#242424]/80 hover:bg-white/[0.05] border-white/[0.05] text-slate-300"
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">

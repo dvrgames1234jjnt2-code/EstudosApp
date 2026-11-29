@@ -98,10 +98,10 @@ export function AuthModal({ isOpen, onClose, onAuthSuccess }: AuthModalProps) {
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
       <div
         onClick={step === "loading" ? undefined : handleClose}
-        className="absolute inset-0 bg-[#020617]/90"
+        className="absolute inset-0 bg-black/80"
       />
 
-      <div className="relative w-full max-w-sm bg-[#0F172A] border border-white/10 rounded-[32px] p-10 shadow-lg overflow-hidden">
+      <div className="relative w-full max-w-sm bg-[#202020] border border-white/10 rounded-[32px] p-10 shadow-lg overflow-hidden">
         {step !== "loading" && (
           <button onClick={handleClose} className="absolute right-6 top-6 text-slate-600 hover:text-white transition-colors">
             <X className="w-5 h-5" />

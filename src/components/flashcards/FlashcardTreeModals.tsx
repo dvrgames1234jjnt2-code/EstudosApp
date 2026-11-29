@@ -83,7 +83,7 @@ export function DeckFormModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-xl bg-[#14171d] border border-white/[0.09] shadow-2xl overflow-hidden"
+        className="w-full max-w-md rounded-xl bg-[#202020] border border-white/[0.09] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between">
@@ -122,7 +122,7 @@ export function DeckFormModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ex.: Sistema Financeiro Nacional"
-              className="w-full bg-[#0e1015] border border-white/[0.09] rounded-lg px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-white/25"
+              className="w-full bg-[#141414] border border-white/[0.09] rounded-lg px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-white/25"
             />
           </div>
 
@@ -135,7 +135,7 @@ export function DeckFormModal({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Resumo do conteúdo ou foco de revisão..."
-              className="w-full bg-[#0e1015] border border-white/[0.09] rounded-lg px-3 py-2 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-white/25 resize-none"
+              className="w-full bg-[#141414] border border-white/[0.09] rounded-lg px-3 py-2 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-white/25 resize-none"
             />
           </div>
 
@@ -232,7 +232,7 @@ export function CardFormModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-xl bg-[#14171d] border border-white/[0.09] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-xl bg-[#202020] border border-white/[0.09] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between">
@@ -257,7 +257,7 @@ export function CardFormModal({
             <select
               value={deckId}
               onChange={(e) => setDeckId(e.target.value)}
-              className="w-full bg-[#0e1015] border border-white/[0.09] rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-white/25"
+              className="w-full bg-[#141414] border border-white/[0.09] rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-white/25"
             >
               {deckOptions.map((opt) => (
                 <option key={opt.id} value={opt.id}>
@@ -277,7 +277,7 @@ export function CardFormModal({
               value={front}
               onChange={(e) => setFront(e.target.value)}
               placeholder="Digite a pergunta ou conceito..."
-              className="w-full bg-[#0e1015] border border-white/[0.09] rounded-lg px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-white/25 resize-y"
+              className="w-full bg-[#141414] border border-white/[0.09] rounded-lg px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-white/25 resize-y"
             />
           </div>
 
@@ -290,7 +290,7 @@ export function CardFormModal({
               value={back}
               onChange={(e) => setBack(e.target.value)}
               placeholder="Digite a resposta objetiva..."
-              className="w-full bg-[#0e1015] border border-white/[0.09] rounded-lg px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-white/25 resize-y"
+              className="w-full bg-[#141414] border border-white/[0.09] rounded-lg px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-white/25 resize-y"
             />
           </div>
 
@@ -459,7 +459,7 @@ export function RecursivePickerModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-xl bg-[#14171d] border border-white/[0.09] shadow-2xl overflow-hidden flex flex-col max-h-[85dvh]"
+        className="w-full max-w-md rounded-xl bg-[#202020] border border-white/[0.09] shadow-2xl overflow-hidden flex flex-col max-h-[85dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between shrink-0">
@@ -564,7 +564,7 @@ export function DeleteDeckModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-xl bg-[#14171d] border border-white/[0.09] shadow-2xl overflow-hidden"
+        className="w-full max-w-md rounded-xl bg-[#202020] border border-white/[0.09] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between">
@@ -604,7 +604,7 @@ export function DeleteDeckModal({
                 type="button"
                 disabled={submitting || isRootWithOwnCards}
                 onClick={() => void runDelete('promote_children')}
-                className="w-full text-left px-3.5 py-2.5 rounded-lg border border-white/[0.09] bg-[#0e1015] hover:bg-white/[0.05] disabled:opacity-40 transition-colors"
+                className="w-full text-left px-3.5 py-2.5 rounded-lg border border-white/[0.09] bg-[#141414] hover:bg-white/[0.05] disabled:opacity-40 transition-colors"
               >
                 <div className="text-xs font-medium text-slate-100">
                   Manter descendentes (promover para o nível pai)
@@ -680,7 +680,7 @@ export function CardQuickPreviewModal({
             type="button"
             onClick={onClose}
             aria-label="Fechar pré-visualização"
-            className="w-8 h-8 rounded-lg bg-[#14171d] border border-white/[0.08] flex items-center justify-center text-slate-300 hover:text-white shrink-0"
+            className="w-8 h-8 rounded-lg bg-[#202020] border border-white/[0.08] flex items-center justify-center text-slate-300 hover:text-white shrink-0"
           >
             <X size={15} />
           </button>
@@ -782,7 +782,7 @@ export function ImportExportModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-xl bg-[#14171d] border border-white/[0.09] shadow-2xl overflow-hidden flex flex-col max-h-[88dvh]"
+        className="w-full max-w-xl rounded-xl bg-[#202020] border border-white/[0.09] shadow-2xl overflow-hidden flex flex-col max-h-[88dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between shrink-0">
@@ -809,7 +809,7 @@ export function ImportExportModal({
               <button
                 type="button"
                 onClick={() => void onExportJson(null)}
-                className="px-3.5 py-2 rounded-lg border border-white/[0.09] bg-[#0e1015] hover:bg-white/[0.05] text-xs text-slate-200 flex items-center gap-2 transition-colors"
+                className="px-3.5 py-2 rounded-lg border border-white/[0.09] bg-[#141414] hover:bg-white/[0.05] text-xs text-slate-200 flex items-center gap-2 transition-colors"
               >
                 <Download size={13} />
                 <span>Exportar árvore completa</span>
@@ -818,7 +818,7 @@ export function ImportExportModal({
                 <button
                   type="button"
                   onClick={() => void onExportJson(selectedDeckId)}
-                  className="px-3.5 py-2 rounded-lg border border-white/[0.09] bg-[#0e1015] hover:bg-white/[0.05] text-xs text-slate-200 flex items-center gap-2 transition-colors"
+                  className="px-3.5 py-2 rounded-lg border border-white/[0.09] bg-[#141414] hover:bg-white/[0.05] text-xs text-slate-200 flex items-center gap-2 transition-colors"
                 >
                   <Download size={13} />
                   <span>Exportar deck selecionado</span>
@@ -853,7 +853,7 @@ export function ImportExportModal({
               <select
                 value={targetParentId ?? ''}
                 onChange={(e) => setTargetParentId(e.target.value || null)}
-                className="w-full bg-[#0e1015] border border-white/[0.09] rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-white/25"
+                className="w-full bg-[#141414] border border-white/[0.09] rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-white/25"
               >
                 <option value="">Raiz (nível principal)</option>
                 {deckOptions.map((opt) => (
@@ -869,7 +869,7 @@ export function ImportExportModal({
               value={jsonText}
               onChange={(e) => setJsonText(e.target.value)}
               placeholder='Cole o JSON exportado aqui: { "version": 1, "decks": [...] }'
-              className="w-full bg-[#0e1015] border border-white/[0.09] rounded-lg px-3 py-2 text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-white/25"
+              className="w-full bg-[#141414] border border-white/[0.09] rounded-lg px-3 py-2 text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-white/25"
             />
 
             {error && (

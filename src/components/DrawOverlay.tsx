@@ -262,7 +262,7 @@ export function DrawOverlay({ questionKey }: Props) {
       />
 
       {/* Toolbar — always interactive */}
-      <div className="pointer-events-auto fixed lg:absolute bottom-6 left-1/2 -translate-x-1/2 lg:translate-x-0 lg:bottom-auto lg:top-0 lg:right-0 flex items-center gap-1.5 p-2 bg-[#0B1220]/95 border border-white/[0.08] rounded-2xl shadow-lg z-[70] max-w-[95vw] overflow-x-auto no-scrollbar">
+      <div className="pointer-events-auto fixed lg:absolute bottom-6 left-1/2 -translate-x-1/2 lg:translate-x-0 lg:bottom-auto lg:top-0 lg:right-0 flex items-center gap-1.5 p-2 bg-[#202020]/95 border border-white/[0.08] rounded-2xl shadow-lg z-[70] max-w-[95vw] overflow-x-auto no-scrollbar">
         {/* Tools */}
         <div className="flex items-center gap-1.5 shrink-0">
           {TOOLS.map((t) => {

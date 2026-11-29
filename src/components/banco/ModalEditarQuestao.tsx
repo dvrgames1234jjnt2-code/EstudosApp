@@ -232,7 +232,7 @@ function ModalEditarQuestaoInner({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-5 bg-black/80">
-      <div className="relative w-full max-w-3xl max-h-[94vh] flex flex-col bg-[#0d1220] border border-white/[0.08] rounded-2xl overflow-hidden">
+      <div className="relative w-full max-w-3xl max-h-[94vh] flex flex-col bg-[#202020] border border-white/[0.08] rounded-2xl overflow-hidden">
         {/* Top Header */}
         <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-white/[0.06] bg-white/[0.02]">
           <div className="flex items-center gap-2 min-w-0 flex-wrap">
@@ -285,7 +285,7 @@ function ModalEditarQuestaoInner({
             <select
               value={organizacaoId}
               onChange={(e) => setOrganizacaoId(e.target.value)}
-              className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors"
+              className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors"
             >
               <option value="">— Sem pasta associada (Geral) —</option>
               {orgOptions.map((opt) => (
@@ -307,7 +307,7 @@ function ModalEditarQuestaoInner({
                 value={materia}
                 onChange={(e) => setMateria(e.target.value)}
                 placeholder="Ex: Conhecimentos Bancários"
-                className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
               />
             </div>
             <div>
@@ -319,7 +319,7 @@ function ModalEditarQuestaoInner({
                 value={ordem}
                 onChange={(e) => setOrdem(e.target.value)}
                 placeholder="Ex: 1"
-                className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 tabular-nums focus:outline-none focus:border-indigo-500"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 tabular-nums focus:outline-none focus:border-indigo-500"
               />
             </div>
             <div>
@@ -329,7 +329,7 @@ function ModalEditarQuestaoInner({
               <select
                 value={dificuldade}
                 onChange={(e) => setDificuldade(e.target.value)}
-                className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
               >
                 <option value="">— Nenhuma —</option>
                 <option value="Fácil">Fácil</option>
@@ -348,7 +348,7 @@ function ModalEditarQuestaoInner({
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
               >
                 <option value="Ativa">Ativa</option>
                 <option value="Arquivada">Arquivada</option>
@@ -369,7 +369,7 @@ function ModalEditarQuestaoInner({
                 value={idq}
                 onChange={(e) => setIdq(e.target.value)}
                 placeholder="Ex: Q2408218"
-                className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-amber-500/50"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-amber-500/50"
               />
             </div>
             <div>
@@ -381,7 +381,7 @@ function ModalEditarQuestaoInner({
                 value={idg}
                 onChange={(e) => setIdg(e.target.value)}
                 placeholder="Ex: G123456"
-                className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-cyan-500/50"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-cyan-500/50"
               />
             </div>
             <div>
@@ -393,7 +393,7 @@ function ModalEditarQuestaoInner({
                 value={idtec}
                 onChange={(e) => setIdtec(e.target.value)}
                 placeholder="Ex: 2345678"
-                className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-violet-500/50"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-violet-500/50"
               />
             </div>
           </div>
@@ -409,7 +409,7 @@ function ModalEditarQuestaoInner({
                 value={prova}
                 onChange={(e) => setProva(e.target.value)}
                 placeholder="Ex: BB, CEF, BNB..."
-                className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
               />
             </div>
             <div>
@@ -422,7 +422,7 @@ function ModalEditarQuestaoInner({
                 value={banca}
                 onChange={(e) => setBanca(e.target.value)}
                 placeholder="Ex: CESGRANRIO, CLAUDE, GPT..."
-                className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
               />
               <datalist id="bancas-sugestoes">
                 <option value="CESGRANRIO" />
@@ -446,7 +446,7 @@ function ModalEditarQuestaoInner({
                 value={ano}
                 onChange={(e) => setAno(e.target.value)}
                 placeholder="Ex: 23/04/2023 ou 2024"
-                className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
               />
             </div>
           </div>
@@ -462,7 +462,7 @@ function ModalEditarQuestaoInner({
                   value={link}
                   onChange={(e) => setLink(e.target.value)}
                   placeholder="https://..."
-                  className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 pr-8 text-xs text-slate-200 font-mono focus:outline-none focus:border-indigo-500"
+                  className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 pr-8 text-xs text-slate-200 font-mono focus:outline-none focus:border-indigo-500"
                 />
                 {link && (
                   <a
@@ -486,7 +486,7 @@ function ModalEditarQuestaoInner({
                 value={imagemEnunciado}
                 onChange={(e) => setImagemEnunciado(e.target.value)}
                 placeholder="https://..."
-                className="w-full bg-[#111623] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-indigo-500"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-indigo-500"
               />
             </div>
           </div>
@@ -511,7 +511,7 @@ function ModalEditarQuestaoInner({
                 onChange={(e) => setTextoApoio(e.target.value)}
                 rows={3}
                 placeholder="Cole o texto de apoio da prova aqui..."
-                className="w-full bg-[#111623] border border-white/[0.08] rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
               />
             )}
           </div>
@@ -526,7 +526,7 @@ function ModalEditarQuestaoInner({
               onChange={(e) => setEnunciado(e.target.value)}
               rows={3}
               placeholder="Digite o contexto/enunciado da questão..."
-              className="w-full bg-[#111623] border border-white/[0.08] rounded-lg p-2.5 text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-indigo-500"
+              className="w-full bg-[#141414] border border-white/[0.08] rounded-lg p-2.5 text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-indigo-500"
             />
           </div>
 
@@ -540,7 +540,7 @@ function ModalEditarQuestaoInner({
               onChange={(e) => setPerguntaProblema(e.target.value)}
               rows={2}
               placeholder="Ex: Fazem parte do subsistema normativo e operacional, respectivamente:"
-              className="w-full bg-[#111623] border border-indigo-500/30 rounded-lg p-2.5 text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-indigo-500"
+              className="w-full bg-[#141414] border border-indigo-500/30 rounded-lg p-2.5 text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-indigo-500"
             />
           </div>
 
@@ -557,7 +557,7 @@ function ModalEditarQuestaoInner({
                 <select
                   value={gabarito}
                   onChange={(e) => setGabarito(e.target.value)}
-                  className="bg-[#111623] border border-emerald-500/40 text-emerald-300 rounded px-2 py-0.5 text-xs font-normal focus:outline-none"
+                  className="bg-[#141414] border border-emerald-500/40 text-emerald-300 rounded px-2 py-0.5 text-xs font-normal focus:outline-none"
                 >
                   <option value="">—</option>
                   <option value="A">A</option>
@@ -593,7 +593,7 @@ function ModalEditarQuestaoInner({
                     value={val}
                     onChange={(e) => set(e.target.value)}
                     placeholder={`Alternativa ${letra}...`}
-                    className={`flex-1 bg-[#111623] border rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none transition-colors ${
+                    className={`flex-1 bg-[#141414] border rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none transition-colors ${
                       isCorreta
                         ? "border-emerald-500/30"
                         : "border-white/[0.06] focus:border-indigo-500"
@@ -614,7 +614,7 @@ function ModalEditarQuestaoInner({
               onChange={(e) => setComentario(e.target.value)}
               rows={3}
               placeholder="Explicação detalhada da questão..."
-              className="w-full bg-[#111623] border border-white/[0.08] rounded-lg p-2.5 text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-indigo-500"
+              className="w-full bg-[#141414] border border-white/[0.08] rounded-lg p-2.5 text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-indigo-500"
             />
           </div>
         </div>

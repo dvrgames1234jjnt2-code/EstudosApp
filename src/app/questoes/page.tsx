@@ -80,9 +80,9 @@ export default function QuestoesPage() {
   const isWrong = isAnswered && question && selectedOption !== question.correctAnswer;
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#020617] text-slate-200">
+    <div className="flex flex-col min-h-screen bg-[#191919] text-slate-200">
       {/* Header */}
-      <header className="sticky top-0 z-50 w-full border-b border-white/5 bg-[#020617]/95">
+      <header className="sticky top-0 z-50 w-full border-b border-white/5 bg-[#191919]/95">
         <div className="max-w-[1400px] mx-auto px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <Link href="/" className="text-slate-400 hover:text-white transition-colors">
@@ -101,7 +101,7 @@ export default function QuestoesPage() {
         
         {/* Left Column - Form */}
         <aside className="w-full lg:w-96 shrink-0 flex flex-col gap-4">
-          <div className="bg-[#0F172A] rounded-2xl border border-white/10 p-6">
+          <div className="bg-[#202020] rounded-2xl border border-white/10 p-6">
             <h3 className="text-lg font-bold text-white mb-6">Criar Nova Questão</h3>
             
             <form onSubmit={generateQuestion} className="space-y-4">
@@ -111,7 +111,7 @@ export default function QuestoesPage() {
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
                   placeholder="Cole aqui o texto, artigo ou resumo sobre o qual a IA deve criar a questão..."
-                  className="w-full bg-[#020617] border border-white/10 rounded-xl p-4 text-sm text-slate-300 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/50 min-h-[200px] resize-y"
+                  className="w-full bg-[#141414] border border-white/10 rounded-xl p-4 text-sm text-slate-300 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/50 min-h-[200px] resize-y"
                   required
                 />
               </div>
@@ -123,7 +123,7 @@ export default function QuestoesPage() {
                   value={materia}
                   onChange={(e) => setMateria(e.target.value)}
                   placeholder="Ex: Conhecimentos Bancários"
-                  className="w-full bg-[#020617] border border-white/10 rounded-xl px-4 py-3 text-sm text-slate-300 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/50"
+                  className="w-full bg-[#141414] border border-white/10 rounded-xl px-4 py-3 text-sm text-slate-300 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/50"
                 />
               </div>
 
@@ -134,7 +134,7 @@ export default function QuestoesPage() {
                   value={topico}
                   onChange={(e) => setTopico(e.target.value)}
                   placeholder="Ex: Sistema Financeiro Nacional"
-                  className="w-full bg-[#020617] border border-white/10 rounded-xl px-4 py-3 text-sm text-slate-300 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/50"
+                  className="w-full bg-[#141414] border border-white/10 rounded-xl px-4 py-3 text-sm text-slate-300 placeholder:text-slate-600 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/50"
                 />
               </div>
 
@@ -166,7 +166,7 @@ export default function QuestoesPage() {
         </aside>
 
         {/* Right Column - Question View */}
-        <main className="flex-1 w-full bg-[#0F172A] border border-white/5 rounded-2xl text-slate-200 overflow-hidden min-h-[500px] flex flex-col">
+        <main className="flex-1 w-full bg-[#202020] border border-white/5 rounded-2xl text-slate-200 overflow-hidden min-h-[500px] flex flex-col">
           {!question && !isLoading && (
             <div className="flex-1 flex flex-col items-center justify-center text-slate-500 p-8 text-center space-y-4">
               <div className="w-16 h-16 rounded-2xl bg-indigo-500/5 flex items-center justify-center border border-white/5 mb-4">
@@ -240,7 +240,7 @@ export default function QuestoesPage() {
                 {!isAnswered && selectedOption && (
                   <button 
                     onClick={handleConfirmAnswer}
-                    className="mt-6 w-full md:w-auto px-8 py-3 rounded-xl bg-white text-[#020617] font-bold text-sm hover:bg-slate-200 transition-colors"
+                    className="mt-6 w-full md:w-auto px-8 py-3 rounded-xl bg-white text-[#191919] font-bold text-sm hover:bg-slate-200 transition-colors"
                   >
                     Confirmar Resposta
                   </button>

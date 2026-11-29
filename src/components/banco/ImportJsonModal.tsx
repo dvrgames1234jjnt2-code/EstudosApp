@@ -507,7 +507,7 @@ export function ImportJsonModal({ isOpen, onClose, onSuccess }: ImportJsonModalP
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2.5 sm:p-4 overflow-y-auto">
-      <div className="w-full max-w-4xl bg-[#0F172A] border border-white/10 rounded-2xl overflow-hidden flex flex-col my-auto max-h-[94vh]">
+      <div className="w-full max-w-4xl bg-[#202020] border border-white/10 rounded-2xl overflow-hidden flex flex-col my-auto max-h-[94vh]">
         {/* Header */}
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-white/10 flex items-center justify-between bg-white/[0.02] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -537,7 +537,7 @@ export function ImportJsonModal({ isOpen, onClose, onSuccess }: ImportJsonModalP
         {/* Body */}
         <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto custom-scrollbar flex-1 min-h-0">
           {/* Prompt banner */}
-          <div className="bg-[#111b33] border border-blue-500/20 rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="bg-[#242424] border border-blue-500/20 rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <Sparkles className="w-5 h-5 text-blue-400 shrink-0" />
               <div>
@@ -598,7 +598,7 @@ export function ImportJsonModal({ isOpen, onClose, onSuccess }: ImportJsonModalP
                 setSuccessCount(null);
               }}
               placeholder={'[\n  {\n    "Prova": "BB",\n    "Ano": "23/04/2023",\n    "Ordem": 1,\n    "Banca": "CESGRANRIO",\n    "Disciplina": "Matemática",\n    "Organização nó": "Matemática / Juros / Caso 1",\n    "Idq": "Q2408218",\n    "Idg": "",\n    "Idtec": "",\n    "Link": "https://www.qconcursos.com/questoes-de-concursos/questoes?q=Q2408218",\n    "Dificuldade": "Média",\n    "Texto de apoio": "",\n    "Enunciado": "Contexto da questão (opcional)...",\n    "Pergunta problema": "O que de fato pergunta...",\n    "Alternativa A": "...",\n    "Gabarito": "A"\n  }\n]'}
-              className="w-full p-3 bg-[#090D16] border border-white/10 rounded-xl text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-blue-500 custom-scrollbar"
+              className="w-full p-3 bg-[#141414] border border-white/10 rounded-xl text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-blue-500 custom-scrollbar"
             />
           </div>
 

@@ -186,7 +186,7 @@ export default function DeckContentPanel({
    * ────────────────────────────────────────────────────────── */
   if (!selectedNode) {
     return (
-      <section className="flex-1 min-w-0 bg-[#12141a] border border-white/[0.06] rounded-xl p-4 sm:p-6 space-y-6">
+      <section className="flex-1 min-w-0 bg-[#202020] border border-white/[0.06] rounded-xl p-4 sm:p-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-white/[0.06] pb-5">
           <div className="space-y-1.5">
             <h2 className="text-lg sm:text-xl font-light tracking-tight text-white">
@@ -209,7 +209,7 @@ export default function DeckContentPanel({
             <button
               type="button"
               onClick={() => onCreateDeck(null)}
-              className="px-3.5 py-2 rounded-lg border border-white/[0.09] bg-[#161922] hover:bg-white/[0.07] text-xs text-slate-200 flex items-center gap-1.5 transition-colors"
+              className="px-3.5 py-2 rounded-lg border border-white/[0.09] bg-[#242424] hover:bg-white/[0.07] text-xs text-slate-200 flex items-center gap-1.5 transition-colors"
             >
               <Plus size={13} />
               <span>Novo deck raiz</span>
@@ -217,7 +217,7 @@ export default function DeckContentPanel({
             <button
               type="button"
               onClick={onSeedExamples}
-              className="px-3.5 py-2 rounded-lg border border-white/[0.09] bg-[#161922] hover:bg-white/[0.07] text-xs text-slate-300 flex items-center gap-1.5 transition-colors"
+              className="px-3.5 py-2 rounded-lg border border-white/[0.09] bg-[#242424] hover:bg-white/[0.07] text-xs text-slate-300 flex items-center gap-1.5 transition-colors"
             >
               <Sparkles size={13} />
               <span>Exemplos Banco do Brasil</span>
@@ -246,7 +246,7 @@ export default function DeckContentPanel({
             <div className="text-[11px] uppercase tracking-[0.12em] text-slate-500 px-1">
               Decks principais
             </div>
-            <div className="divide-y divide-white/[0.06] border border-white/[0.06] rounded-lg overflow-hidden bg-[#0f1116]">
+            <div className="divide-y divide-white/[0.06] border border-white/[0.06] rounded-lg overflow-hidden bg-[#1c1c1c]">
               {tree.roots.map((root, idx) => (
                 <div
                   key={root.deck.id}
@@ -330,7 +330,7 @@ export default function DeckContentPanel({
   const { deck, stats, breadcrumb, children } = selectedNode;
 
   return (
-    <section className="flex-1 min-w-0 bg-[#12141a] border border-white/[0.06] rounded-xl p-4 sm:p-6 space-y-6">
+    <section className="flex-1 min-w-0 bg-[#202020] border border-white/[0.06] rounded-xl p-4 sm:p-6 space-y-6">
       {/* Breadcrumb clicável */}
       <nav
         aria-label="Caminho hierárquico"
@@ -428,7 +428,7 @@ export default function DeckContentPanel({
             <button
               type="button"
               onClick={() => onCreateCard(deck.id)}
-              className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#161922] hover:bg-white/[0.07] text-xs text-slate-200 flex items-center gap-1.5 transition-colors"
+              className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#242424] hover:bg-white/[0.07] text-xs text-slate-200 flex items-center gap-1.5 transition-colors"
             >
               <Plus size={13} />
               <span>Novo card</span>
@@ -437,7 +437,7 @@ export default function DeckContentPanel({
             <button
               type="button"
               onClick={() => onCreateDeck(deck.id)}
-              className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#161922] hover:bg-white/[0.07] text-xs text-slate-200 flex items-center gap-1.5 transition-colors"
+              className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#242424] hover:bg-white/[0.07] text-xs text-slate-200 flex items-center gap-1.5 transition-colors"
             >
               <Plus size={13} />
               <span>Novo subdeck</span>
@@ -447,7 +447,7 @@ export default function DeckContentPanel({
               <button
                 type="button"
                 onClick={() => onStudyCards(`${deck.name} (Próprios)`, ownCards)}
-                className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#161922] hover:bg-white/[0.07] text-xs text-slate-200 flex items-center gap-1.5 transition-colors"
+                className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#242424] hover:bg-white/[0.07] text-xs text-slate-200 flex items-center gap-1.5 transition-colors"
               >
                 <Play size={12} />
                 <span>Só próprios ({ownCards.length})</span>
@@ -504,7 +504,7 @@ export default function DeckContentPanel({
             </h3>
           </div>
 
-          <div className="divide-y divide-white/[0.06] border border-white/[0.06] rounded-lg overflow-hidden bg-[#0f1116]">
+          <div className="divide-y divide-white/[0.06] border border-white/[0.06] rounded-lg overflow-hidden bg-[#1c1c1c]">
             {children.map((child, idx) => (
               <div
                 key={child.deck.id}
@@ -579,7 +579,7 @@ export default function DeckContentPanel({
       <div className="space-y-3">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           {/* Distinção explícita: Próprios vs Consolidado */}
-          <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#0e1015] p-0.5 self-start">
+          <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#141414] p-0.5 self-start">
             <button
               type="button"
               onClick={() => onChangeCardScopeMode('own')}
@@ -615,7 +615,7 @@ export default function DeckContentPanel({
               value={contextualQuery}
               onChange={(e) => onContextualQueryChange(e.target.value)}
               placeholder="Filtrar neste deck e subdecks..."
-              className="w-full bg-[#0e1015] border border-white/[0.08] rounded-lg py-1.5 pl-8 pr-7 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20"
+              className="w-full bg-[#141414] border border-white/[0.08] rounded-lg py-1.5 pl-8 pr-7 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20"
             />
             {contextualQuery && (
               <button
@@ -632,7 +632,7 @@ export default function DeckContentPanel({
 
         {/* Subdecks correspondentes na busca contextual */}
         {matchingSubdecksInContext.length > 0 && (
-          <div className="rounded-lg border border-white/[0.06] bg-[#0f1116] p-3 space-y-1.5">
+          <div className="rounded-lg border border-white/[0.06] bg-[#1c1c1c] p-3 space-y-1.5">
             <p className="text-[11px] text-slate-500">
               Subdecks encontrados neste ramo ({matchingSubdecksInContext.length})
             </p>
@@ -642,7 +642,7 @@ export default function DeckContentPanel({
                   key={m.deck.id}
                   type="button"
                   onClick={() => onSelectDeck(m.deck.id)}
-                  className="text-left px-2.5 py-1 rounded border border-white/[0.08] bg-[#151821] hover:bg-white/[0.06] text-xs text-slate-200 transition-colors"
+                  className="text-left px-2.5 py-1 rounded border border-white/[0.08] bg-[#242424] hover:bg-white/[0.06] text-xs text-slate-200 transition-colors"
                 >
                   {m.fullPath}
                 </button>
@@ -653,7 +653,7 @@ export default function DeckContentPanel({
 
         {/* Barra de seleção múltipla em lote */}
         {selectedCardIds.size > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border border-white/[0.12] bg-[#171a22]">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border border-white/[0.12] bg-[#242424]">
             <span className="text-xs text-slate-200 tabular-nums">
               {selectedCardIds.size}{' '}
               {selectedCardIds.size === 1 ? 'card selecionado' : 'cards selecionados'}
@@ -729,7 +729,7 @@ export default function DeckContentPanel({
             </div>
           </div>
         ) : (
-          <div className="border border-white/[0.06] rounded-lg overflow-hidden bg-[#0f1116]">
+          <div className="border border-white/[0.06] rounded-lg overflow-hidden bg-[#1c1c1c]">
             {/* Cabeçalho de seleção */}
             <div className="px-3.5 py-2 border-b border-white/[0.06] flex items-center justify-between text-[11px] text-slate-500">
               <button
@@ -819,7 +819,7 @@ export default function DeckContentPanel({
                           className={`px-1.5 py-0.5 rounded font-normal ${
                             isOwn
                               ? 'bg-white/[0.08] text-slate-200'
-                              : 'bg-[#1a1f29] text-slate-400 border border-white/[0.07]'
+                              : 'bg-[#242424] text-slate-400 border border-white/[0.07]'
                           }`}
                         >
                           {isOwn ? 'Próprio' : 'Herdado de subdeck'}

@@ -440,9 +440,9 @@ export default function GeradorPage() {
   // RENDER
   // ─────────────────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen bg-[#020617] text-slate-200 font-sans">
+    <div className="min-h-screen bg-[#191919] text-slate-200 font-sans">
       {/* Navbar */}
-      <nav className="sticky top-0 z-50 h-16 border-b border-white/[0.05] bg-[#020617]/95 px-4 sm:px-8 flex items-center justify-between gap-4">
+      <nav className="sticky top-0 z-50 h-16 border-b border-white/[0.05] bg-[#191919]/95 px-4 sm:px-8 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <button
             onClick={() => router.push("/banco")}

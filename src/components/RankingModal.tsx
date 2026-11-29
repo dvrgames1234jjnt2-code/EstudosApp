@@ -184,10 +184,10 @@ export function RankingModal({ isOpen, onClose, simuladoId, simuladoTitle }: Ran
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
       <div
         onClick={onClose}
-        className="absolute inset-0 bg-[#020617]/90"
+        className="absolute inset-0 bg-black/80"
       />
 
-      <div className="relative w-full max-w-xl bg-[#0B1224] border border-white/10 rounded-3xl sm:rounded-[48px] shadow-lg overflow-hidden flex flex-col max-h-[85vh]">
+      <div className="relative w-full max-w-xl bg-[#202020] border border-white/10 rounded-3xl sm:rounded-[48px] shadow-lg overflow-hidden flex flex-col max-h-[85vh]">
         {/* Gradiente de Topo Dinâmico */}
         <div className="absolute top-0 left-0 w-full h-[200px] bg-gradient-to-b from-blue-600/10 to-transparent pointer-events-none" />
 
@@ -281,7 +281,7 @@ export function RankingModal({ isOpen, onClose, simuladoId, simuladoTitle }: Ran
                           const idx = questions.indexOf(q);
                           const userAns = userAnswers[idx] !== undefined ? userAnswers[idx] : userAnswers[String(idx)];
                           return (
-                            <div key={idx} className="rounded-2xl border border-white/[0.05] bg-[#020617]/60 overflow-hidden">
+                            <div key={idx} className="rounded-2xl border border-white/[0.05] bg-[#141414]/80 overflow-hidden">
                               <div className="flex items-center justify-between px-5 py-3 bg-white/[0.02] border-b border-white/[0.03]">
                                 <span className="text-[10px] font-black text-blue-500 uppercase tracking-widest">
                                   Questão {idx + 1}

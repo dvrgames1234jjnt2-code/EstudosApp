@@ -765,7 +765,7 @@ export default function VerificadorIDsTab({
       </div>
 
       {/* ── Área de Entrada de Texto ── */}
-      <div className="p-3.5 sm:p-5 rounded-2xl bg-[#0b0f19]/80 border border-white/[0.05] space-y-3">
+      <div className="p-3.5 sm:p-5 rounded-2xl bg-[#202020] border border-white/[0.06] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
             <FileText size={12} className="text-blue-400 shrink-0" />
@@ -824,7 +824,7 @@ export default function VerificadorIDsTab({
           placeholder={
             "Exemplos:\nQ2408218\nG1849201 (ou selecione Gran e cole apenas 1849201)\nTEC 2049182 (ou selecione TEC e cole apenas 2049182)\nhttps://www.tecconcursos.com.br/questoes/2049182\n\nNo modo Auto, números puros são confrontados em Qconcursos, Gran e TEC."
           }
-          className="w-full bg-[#070b14] border border-white/[0.08] rounded-xl px-3.5 py-3 text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-blue-500/50 custom-scrollbar resize-y"
+          className="w-full bg-[#141414] border border-white/[0.08] rounded-xl px-3.5 py-3 text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-blue-500/50 custom-scrollbar resize-y"
         />
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
@@ -970,7 +970,7 @@ export default function VerificadorIDsTab({
                   value={buscaResultado}
                   onChange={(e) => setBuscaResultado(e.target.value)}
                   placeholder="Filtrar por ID ou texto..."
-                  className="w-full min-h-[38px] sm:min-h-0 pl-8 pr-3 py-1.5 bg-[#070b14] border border-white/[0.08] rounded-lg text-xs sm:text-[11px] text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-blue-500/40"
+                  className="w-full min-h-[38px] sm:min-h-0 pl-8 pr-3 py-1.5 bg-[#141414] border border-white/[0.08] rounded-lg text-xs sm:text-[11px] text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-blue-500/40"
                 />
               </div>
 
@@ -1017,7 +1017,7 @@ export default function VerificadorIDsTab({
           </div>
 
           {/* Lista Mobile (Cards) */}
-          <div className="md:hidden divide-y divide-white/[0.05] rounded-2xl border border-white/[0.06] bg-[#0b0f19]/70 overflow-hidden">
+          <div className="md:hidden divide-y divide-white/[0.05] rounded-2xl border border-white/[0.06] bg-[#202020] overflow-hidden">
             {itensFiltrados.length === 0 ? (
               <div className="px-4 py-8 text-center text-xs text-slate-500">
                 Nenhum item corresponde ao filtro selecionado.
@@ -1117,7 +1117,7 @@ export default function VerificadorIDsTab({
           </div>
 
           {/* Tabela de Confrontação (Desktop) */}
-          <div className="hidden md:block rounded-2xl border border-white/[0.06] bg-[#0b0f19]/70 overflow-hidden">
+          <div className="hidden md:block rounded-2xl border border-white/[0.06] bg-[#202020] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>

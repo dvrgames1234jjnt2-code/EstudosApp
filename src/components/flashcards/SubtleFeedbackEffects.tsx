@@ -22,7 +22,7 @@ export default function SubtleFeedbackEffects({ event }: { event: FeedbackEvent 
 
   const lbl = (activeEvent.label || '').toLowerCase();
 
-  let badgeClass = 'border-slate-500/30 bg-slate-900/90 text-slate-200';
+  let badgeClass = 'border-white/15 bg-[#202020]/95 text-slate-200';
   let gameText = '';
 
   if (lbl.includes('err') || lbl.includes('branc') || lbl.includes('esqueci')) {

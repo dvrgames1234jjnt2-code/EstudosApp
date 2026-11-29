@@ -90,7 +90,7 @@ const Flashcard3D = memo(function Flashcard3D({
         {/* ── FACE FRONTAL (PERGUNTA) ── */}
         <div
           aria-hidden={flipped}
-          className={`absolute inset-0 rounded-2xl sm:rounded-3xl bg-[#161920] border border-white/[0.08] flex flex-col justify-between p-6 sm:p-10 overflow-hidden transition-colors duration-200 group-hover:border-white/[0.13] ${
+          className={`absolute inset-0 rounded-2xl sm:rounded-3xl bg-[#202020] border border-white/[0.08] flex flex-col justify-between p-6 sm:p-10 overflow-hidden transition-colors duration-200 group-hover:border-white/[0.13] ${
             flipped ? 'pointer-events-none' : 'pointer-events-auto'
           }`}
           style={{
@@ -139,7 +139,7 @@ const Flashcard3D = memo(function Flashcard3D({
         {/* ── FACE TRASEIRA (RESPOSTA) ── */}
         <div
           aria-hidden={!flipped}
-          className={`absolute inset-0 rounded-2xl sm:rounded-3xl bg-[#13161c] border border-white/[0.11] flex flex-col justify-between p-6 sm:p-10 overflow-hidden transition-colors duration-200 group-hover:border-white/[0.16] ${
+          className={`absolute inset-0 rounded-2xl sm:rounded-3xl bg-[#1c1c1c] border border-white/[0.11] flex flex-col justify-between p-6 sm:p-10 overflow-hidden transition-colors duration-200 group-hover:border-white/[0.16] ${
             flipped ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
           style={{

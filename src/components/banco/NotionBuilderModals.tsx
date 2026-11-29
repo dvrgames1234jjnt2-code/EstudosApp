@@ -148,7 +148,7 @@ function ImageAttachmentZone({
         }}
         onClick={() => fileInputRef.current?.click()}
         className={`flex flex-col items-center justify-center gap-1.5 px-4 py-4 rounded-xl border border-dashed cursor-pointer transition-colors outline-none ${borderAccent} ${
-          dragOver ? "bg-indigo-500/15" : "bg-[#090e1b] hover:bg-white/[0.02]"
+          dragOver ? "bg-indigo-500/15" : "bg-[#141414] hover:bg-white/[0.02]"
         }`}
       >
         <input
@@ -195,7 +195,7 @@ function ImageAttachmentZone({
               }
             }}
             placeholder="Ou cole a URL da imagem (https://...)"
-            className="w-full pl-8 pr-3 py-2 bg-[#090e1b] border border-white/[0.08] rounded-xl text-[12px] font-normal text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-400/40 font-mono"
+            className="w-full pl-8 pr-3 py-2 bg-[#141414] border border-white/[0.08] rounded-xl text-[12px] font-normal text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-400/40 font-mono"
           />
         </div>
         <button
@@ -216,7 +216,7 @@ function ImageAttachmentZone({
           {urls.map((u, idx) => (
             <div
               key={`${u}-${idx}`}
-              className="relative group rounded-xl overflow-hidden border border-white/[0.08] bg-[#080d18] aspect-video flex items-center justify-center"
+              className="relative group rounded-xl overflow-hidden border border-white/[0.08] bg-[#141414] aspect-video flex items-center justify-center"
             >
               <img src={u} alt={`Preview ${idx + 1}`} className="w-full h-full object-contain" />
               <button
@@ -304,7 +304,7 @@ export function CreateCasoModal({
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md bg-[#0c1220] border border-white/[0.09] rounded-2xl overflow-hidden flex flex-col"
+        className="w-full max-w-md bg-[#202020] border border-white/[0.09] rounded-2xl overflow-hidden flex flex-col"
       >
         <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-white/[0.07]">
           <div className="flex items-center gap-3 min-w-0">
@@ -343,7 +343,7 @@ export function CreateCasoModal({
                   ? "Ex: Subcaso 1 - Casos especiais"
                   : "Ex: Caso 5 - Taxa proporcional"
               }
-              className="px-3.5 py-2.5 bg-[#080d18] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50"
+              className="px-3.5 py-2.5 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50"
             />
           </div>
           {error && <p className="text-[12px] font-normal text-rose-400">{error}</p>}
@@ -660,7 +660,7 @@ export function QuestaoBuilderModal({
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-3xl max-h-[92vh] bg-[#0c1220] border border-white/[0.09] rounded-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-3xl max-h-[92vh] bg-[#202020] border border-white/[0.09] rounded-2xl flex flex-col overflow-hidden"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-white/[0.07] shrink-0">
@@ -689,7 +689,7 @@ export function QuestaoBuilderModal({
         {/* Body */}
         <div className="p-5 sm:p-6 overflow-y-auto custom-scrollbar flex flex-col gap-5">
           {/* Bloco 1: Onde salvar (Caderno -> Caso -> Subcaso) */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#101627]/85 border border-white/[0.06] flex flex-col gap-3.5">
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#242424] border border-white/[0.06] flex flex-col gap-3.5">
             <div className="flex items-center justify-between">
               <span className="text-[12.5px] font-normal text-indigo-300">
                 1. Onde guardar (Caderno / Caso / Subcaso)
@@ -712,7 +712,7 @@ export function QuestaoBuilderModal({
                     setSelectedSubcasoId("");
                     void loadTree(nextRoot);
                   }}
-                  className="px-3 py-2 bg-[#080d18] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-200 focus:outline-none focus:border-indigo-400/50"
+                  className="px-3 py-2 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-200 focus:outline-none focus:border-indigo-400/50"
                 >
                   {blocks.map((b) => (
                     <option key={b.id} value={b.block_id}>
@@ -742,7 +742,7 @@ export function QuestaoBuilderModal({
                     setSelectedCasoId(e.target.value);
                     setSelectedSubcasoId("");
                   }}
-                  className="px-3 py-2 bg-[#080d18] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-200 focus:outline-none focus:border-indigo-400/50"
+                  className="px-3 py-2 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-200 focus:outline-none focus:border-indigo-400/50"
                 >
                   {tree.length === 0 ? (
                     <option value="">Nenhum caso ainda</option>
@@ -766,7 +766,7 @@ export function QuestaoBuilderModal({
                         }
                       }}
                       placeholder="Nome do novo caso..."
-                      className="flex-1 min-w-0 px-3 py-1.5 bg-[#080d18] border border-indigo-400/35 rounded-lg text-[12px] font-normal text-slate-100 focus:outline-none"
+                      className="flex-1 min-w-0 px-3 py-1.5 bg-[#141414] border border-indigo-400/35 rounded-lg text-[12px] font-normal text-slate-100 focus:outline-none"
                     />
                     <button
                       type="button"
@@ -800,7 +800,7 @@ export function QuestaoBuilderModal({
                   value={selectedSubcasoId}
                   disabled={!selectedCasoId}
                   onChange={(e) => setSelectedSubcasoId(e.target.value)}
-                  className="px-3 py-2 bg-[#080d18] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-200 focus:outline-none focus:border-indigo-400/50 disabled:opacity-40"
+                  className="px-3 py-2 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-200 focus:outline-none focus:border-indigo-400/50 disabled:opacity-40"
                 >
                   <option value="">Direto no Caso (sem subcaso)</option>
                   {flatSubcasos.map((s) => (
@@ -822,7 +822,7 @@ export function QuestaoBuilderModal({
                         }
                       }}
                       placeholder="Nome do novo subcaso..."
-                      className="flex-1 min-w-0 px-3 py-1.5 bg-[#080d18] border border-indigo-400/35 rounded-lg text-[12px] font-normal text-slate-100 focus:outline-none"
+                      className="flex-1 min-w-0 px-3 py-1.5 bg-[#141414] border border-indigo-400/35 rounded-lg text-[12px] font-normal text-slate-100 focus:outline-none"
                     />
                     <button
                       type="button"
@@ -849,7 +849,7 @@ export function QuestaoBuilderModal({
                   value={numero}
                   onChange={(e) => setNumero(e.target.value)}
                   placeholder="Ex: 1"
-                  className="px-3.5 py-2 bg-[#080d18] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 focus:outline-none focus:border-indigo-400/50 tabular-nums"
+                  className="px-3.5 py-2 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 focus:outline-none focus:border-indigo-400/50 tabular-nums"
                 />
               </div>
               <div className="flex flex-col gap-1.5 sm:col-span-3">
@@ -860,7 +860,7 @@ export function QuestaoBuilderModal({
                   value={topico}
                   onChange={(e) => setTopico(e.target.value)}
                   placeholder="Ex: Banca CESGRANRIO — Juros simples"
-                  className="px-3.5 py-2 bg-[#080d18] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50"
+                  className="px-3.5 py-2 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50"
                 />
               </div>
             </div>
@@ -879,7 +879,7 @@ export function QuestaoBuilderModal({
                       onClick={() => setCategoria(cat.key)}
                       style={{
                         borderColor: active ? `${cat.color}88` : "rgba(255,255,255,0.08)",
-                        backgroundColor: active ? `${cat.color}22` : "#080d18",
+                        backgroundColor: active ? `${cat.color}22` : "#141414",
                         color: active ? "#f1f5f9" : "#94a3b8",
                       }}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[12px] font-normal transition-colors"
@@ -894,7 +894,7 @@ export function QuestaoBuilderModal({
           </div>
 
           {/* Bloco 3: Pergunta (Texto + Imagens) */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#101627]/85 border border-white/[0.06] flex flex-col gap-3.5">
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#242424] border border-white/[0.06] flex flex-col gap-3.5">
             <span className="text-[12.5px] font-normal text-indigo-300">
               2. Pergunta (Escreva e/ou anexe imagem)
             </span>
@@ -908,7 +908,7 @@ export function QuestaoBuilderModal({
                 onChange={(e) => setEnunciadoTexto(e.target.value)}
                 rows={4}
                 placeholder="Digite o enunciado da questão, alternativas A–E ou anotações..."
-                className="w-full px-3.5 py-2.5 bg-[#080d18] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50 leading-relaxed resize-y"
+                className="w-full px-3.5 py-2.5 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50 leading-relaxed resize-y"
               />
             </div>
 
@@ -922,7 +922,7 @@ export function QuestaoBuilderModal({
           </div>
 
           {/* Bloco 4: Resposta / Gabarito */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#0d1722]/85 border border-emerald-400/18 flex flex-col gap-3.5">
+          <div className="p-4 sm:p-5 rounded-2xl bg-[#1d2320] border border-emerald-400/18 flex flex-col gap-3.5">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <span className="text-[12.5px] font-normal text-emerald-300 flex items-center gap-1.5">
                 <Sparkles size={13} /> 3. Resposta e Gabarito
@@ -950,7 +950,7 @@ export function QuestaoBuilderModal({
                 onChange={(e) => setGabaritoTexto(e.target.value)}
                 rows={3}
                 placeholder="Ex: Letra B — Fórmula J = C · i · t..."
-                className="w-full px-3.5 py-2.5 bg-[#080d18] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-emerald-400/50 leading-relaxed resize-y"
+                className="w-full px-3.5 py-2.5 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-emerald-400/50 leading-relaxed resize-y"
               />
             </div>
 
@@ -1126,7 +1126,7 @@ export function MoveQuestaoModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg bg-[#0c1220] border border-white/[0.09] rounded-2xl overflow-hidden flex flex-col">
+      <div className="w-full max-w-lg bg-[#202020] border border-white/[0.09] rounded-2xl overflow-hidden flex flex-col">
         <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-white/[0.07]">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-indigo-500/12 border border-indigo-400/20 flex items-center justify-center shrink-0">
@@ -1208,7 +1208,7 @@ export function MoveQuestaoModal({
                   }
                 }}
                 placeholder="Nome do novo subcaso..."
-                className="flex-1 px-3 py-2 bg-[#080d18] border border-white/[0.09] rounded-xl text-[12px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50"
+                className="flex-1 px-3 py-2 bg-[#141414] border border-white/[0.09] rounded-xl text-[12px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50"
               />
               <button
                 type="button"

@@ -270,13 +270,13 @@ export default function FixationGame({
   if (isExhausted) {
     const pct = Math.min((currentCognitiveLoad / maxCognitiveLoad) * 100, 100);
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-zinc-950">
+      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-[#191919]">
         <div className="w-20 h-20 bg-red-500/10 border border-red-500/50 rounded-full flex items-center justify-center mb-6">
           <Brain size={40} className="text-red-500" />
         </div>
         <h2 className="text-3xl font-black text-white mb-2 uppercase italic tracking-tighter">Sessão Encerrada</h2>
         <p className="text-red-400 font-bold uppercase tracking-widest text-xs mb-6">Limite de Carga Cognitiva Atingido</p>
-        <div className="max-w-md w-full bg-zinc-900/50 border border-zinc-800 p-6 rounded-[2.5rem] mb-8">
+        <div className="max-w-md w-full bg-[#202020] border border-white/10 p-6 rounded-[2.5rem] mb-8">
           <p className="text-zinc-400 text-sm mb-4 leading-relaxed">
             Forçar o estudo com a mente saturada não gera aprendizado — apenas frustração. Descanse e volte depois.
           </p>
@@ -303,7 +303,7 @@ export default function FixationGame({
     const total = Object.keys(sessionFeedback).length;
 
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-zinc-950">
+      <div className="flex-1 flex flex-col items-center justify-center p-6 text-center bg-[#191919]">
         <div className="w-16 h-16 bg-emerald-500 rounded-full flex items-center justify-center mb-4">
           <Trophy size={32} className="text-white" />
         </div>
@@ -355,9 +355,9 @@ export default function FixationGame({
   const loadColor = loadPct > 75 ? '#ef4444' : loadPct > 40 ? '#f97316' : '#3b82f6';
 
   return (
-    <div className="flex-1 flex flex-col bg-zinc-950 text-white min-h-0 overflow-hidden">
+    <div className="flex-1 flex flex-col bg-[#191919] text-white min-h-0 overflow-hidden">
       {/* ── Header ── */}
-      <div className="p-3 md:p-4 flex flex-wrap items-center gap-2 md:gap-3 border-b border-white/5 bg-zinc-950 sticky top-0 z-50 shrink-0">
+      <div className="p-3 md:p-4 flex flex-wrap items-center gap-2 md:gap-3 border-b border-white/5 bg-[#191919] sticky top-0 z-50 shrink-0">
         <button onClick={onBack} className="p-2 hover:bg-white/5 rounded-xl transition-colors shrink-0">
           <ChevronLeft size={20} />
         </button>
@@ -384,7 +384,7 @@ export default function FixationGame({
         </div>
 
         {/* Toggle de modo */}
-        <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 bg-zinc-900 rounded-full border border-white/5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 bg-[#141414] rounded-full border border-white/5 shrink-0">
           <span className={`text-[8px] font-black uppercase tracking-widest ${!isTypingMode ? 'text-indigo-400' : 'text-zinc-500'}`}>Revelar</span>
           <button
             onClick={() => { setIsTypingMode(v => !v); setRevealed(false); setUserInput(''); }}
@@ -406,7 +406,7 @@ export default function FixationGame({
               {Math.round(loadPct)}%
             </span>
           </div>
-          <div className="h-1.5 w-full bg-zinc-900 rounded-full overflow-hidden border border-white/5">
+          <div className="h-1.5 w-full bg-[#141414] rounded-full overflow-hidden border border-white/5">
             <div
               style={{ width: `${loadPct}%`, backgroundColor: loadColor }}
               className="h-full"
@@ -421,7 +421,7 @@ export default function FixationGame({
           <button
             onClick={() => { setIsInverted(v => !v); setCurrentIndex(0); setRevealed(false); }}
             className={`px-2.5 py-1 rounded-full text-[8px] font-black transition-colors border ${
-              isInverted ? 'bg-indigo-600 border-indigo-400 text-white' : 'bg-zinc-900 border-zinc-800 text-zinc-500'
+              isInverted ? 'bg-indigo-600 border-indigo-400 text-white' : 'bg-[#202020] border-white/10 text-zinc-400'
             }`}
           >
             {isInverted ? 'MODO: CONCEITO' : 'MODO: TERMO'}
@@ -438,7 +438,7 @@ export default function FixationGame({
       >
         <div className="max-w-xl mx-auto relative">
           {/* Linha de conexão */}
-          <div className="absolute left-[27px] md:left-[31px] top-6 bottom-6 w-0.5 bg-zinc-900/50 z-0" />
+          <div className="absolute left-[27px] md:left-[31px] top-6 bottom-6 w-0.5 bg-white/[0.06] z-0" />
 
           <div className="space-y-3 md:space-y-4 relative z-10">
             {studyQueue.map((item, idx) => {
@@ -451,7 +451,7 @@ export default function FixationGame({
                   data-active={isCurrent}
                   className={`flex gap-3 md:gap-4 rounded-xl md:rounded-[1.5rem] p-3 md:p-5 border-2 ${
                     isCurrent
-                      ? `bg-zinc-900 border-indigo-500/40 ring-2 ring-indigo-500/15 opacity-100 ${shake ? 'animate-shake' : ''}`
+                      ? `bg-[#202020] border-indigo-500/40 ring-2 ring-indigo-500/15 opacity-100 ${shake ? 'animate-shake' : ''}`
                       : isPast
                       ? 'bg-emerald-500/5 border-emerald-500/10 opacity-40'
                       : 'bg-transparent border-transparent opacity-25'
@@ -503,7 +503,7 @@ export default function FixationGame({
                                     onChange={e => setUserInput(e.target.value)}
                                     onKeyDown={e => e.key === 'Enter' && handleTypeSubmit()}
                                     placeholder="Digite sua resposta..."
-                                    className="w-full bg-zinc-950 border-2 border-zinc-800 rounded-xl px-4 py-3 pr-14 text-white text-sm focus:outline-none focus:border-indigo-500/50 transition-colors font-bold placeholder:text-zinc-700"
+                                    className="w-full bg-[#141414] border-2 border-white/10 rounded-xl px-4 py-3 pr-14 text-white text-sm focus:outline-none focus:border-indigo-500/50 transition-colors font-bold placeholder:text-zinc-600"
                                     autoFocus
                                   />
                                   <button
@@ -532,7 +532,7 @@ export default function FixationGame({
                         ) : (
                           /* ── Depois de revelar ── */
                           <div className="space-y-3">
-                            <div className="p-3 md:p-5 bg-zinc-950 border border-indigo-500/20 rounded-xl text-center space-y-2">
+                            <div className="p-3 md:p-5 bg-[#141414] border border-indigo-500/20 rounded-xl text-center space-y-2">
                               <span
                                 className="text-xs md:text-lg font-black text-indigo-100 leading-relaxed block"
                                 dangerouslySetInnerHTML={{ __html: isInverted ? item.term : item.description }}

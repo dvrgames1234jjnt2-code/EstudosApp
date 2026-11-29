@@ -60,7 +60,7 @@ export default function FlashcardDashboard({
     <div className="w-full min-w-0 overflow-x-clip space-y-6 sm:space-y-8">
       {/* Stats Summary */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-5">
-        <div className="bg-[#14171d] border border-white/[0.07] rounded-2xl p-4 sm:p-6">
+        <div className="bg-[#202020] border border-white/[0.07] rounded-2xl p-4 sm:p-6">
           <p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider mb-1">
             Total de Cards
           </p>
@@ -68,7 +68,7 @@ export default function FlashcardDashboard({
             {flashcards.length}
           </p>
         </div>
-        <div className="bg-[#14171d] border border-white/[0.07] rounded-2xl p-4 sm:p-6">
+        <div className="bg-[#202020] border border-white/[0.07] rounded-2xl p-4 sm:p-6">
           <p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider mb-1">
             Prontos para Revisão
           </p>
@@ -76,7 +76,7 @@ export default function FlashcardDashboard({
             {dueCards.length}
           </p>
         </div>
-        <div className="bg-[#14171d] border border-white/[0.07] rounded-2xl p-4 sm:p-6">
+        <div className="bg-[#202020] border border-white/[0.07] rounded-2xl p-4 sm:p-6">
           <p className="text-[11px] font-medium text-slate-400 uppercase tracking-wider mb-1">
             Aprendidos
           </p>
@@ -103,12 +103,12 @@ export default function FlashcardDashboard({
               placeholder="Buscar cards..."
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
-              className="w-full sm:w-64 min-h-[42px] bg-[#14171d] border border-white/[0.08] rounded-xl py-2 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-white/25 transition-colors"
+              className="w-full sm:w-64 min-h-[42px] bg-[#202020] border border-white/[0.08] rounded-xl py-2 pl-10 pr-4 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-white/25 transition-colors"
             />
           </div>
 
           <div className="flex items-center gap-2.5">
-            <div className="bg-[#14171d] p-1 rounded-xl border border-white/[0.08] flex shrink-0">
+            <div className="bg-[#202020] p-1 rounded-xl border border-white/[0.08] flex shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode('decks')}
@@ -155,7 +155,7 @@ export default function FlashcardDashboard({
               key={materia}
               type="button"
               onClick={() => onStartStudy(cards)}
-              className="group text-left h-36 sm:h-44 bg-[#14171d] rounded-2xl sm:rounded-3xl border border-white/[0.08] p-5 flex flex-col justify-between transition-colors hover:border-white/[0.18]"
+              className="group text-left h-36 sm:h-44 bg-[#202020] rounded-2xl sm:rounded-3xl border border-white/[0.08] p-5 flex flex-col justify-between transition-colors hover:border-white/[0.18]"
             >
               <div className="flex justify-between items-start w-full">
                 <span className="w-9 h-9 rounded-xl bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-slate-300">
@@ -173,7 +173,7 @@ export default function FlashcardDashboard({
           ))}
         </div>
       ) : (
-        <div className="bg-[#14171d] border border-white/[0.08] rounded-2xl overflow-hidden">
+        <div className="bg-[#202020] border border-white/[0.08] rounded-2xl overflow-hidden">
           <div className="sm:hidden divide-y divide-white/[0.06] max-h-[540px] overflow-y-auto">
             {filteredFlashcards.map(card => (
               <button
@@ -207,7 +207,7 @@ export default function FlashcardDashboard({
 
           <div className="hidden sm:block max-h-[500px] overflow-auto">
             <table className="w-full text-left min-w-[520px]">
-              <thead className="sticky top-0 bg-[#101319] border-b border-white/[0.08] z-10">
+              <thead className="sticky top-0 bg-[#141414] border-b border-white/[0.08] z-10">
                 <tr>
                   <th className="px-4 sm:px-6 py-3.5 text-xs font-medium text-slate-400 uppercase tracking-wider">
                     Pergunta

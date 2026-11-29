@@ -144,7 +144,7 @@ export function SyncBancoModal({ blocos, onClose }: SyncBancoModalProps) {
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
       onClick={e => { if (e.target === e.currentTarget && !syncing) onClose(); }}
     >
-      <div className="relative w-full max-w-xl mx-4 bg-[#0d1220] border border-white/[0.10] rounded-2xl flex flex-col overflow-hidden">
+      <div className="relative w-full max-w-xl mx-4 bg-[#202020] border border-white/[0.10] rounded-2xl flex flex-col overflow-hidden">
 
         {/* Header */}
         <div className="flex items-center gap-3 px-5 py-4 border-b border-white/[0.08]">
@@ -315,7 +315,7 @@ export function SyncBancoModal({ blocos, onClose }: SyncBancoModalProps) {
                 {showLogs ? "Ocultar" : "Ver"} log detalhado ({logs.length} linhas)
               </button>
               {showLogs && (
-                <div className="bg-[#080d18] border border-white/[0.06] rounded-xl p-3 max-h-48 overflow-y-auto">
+                <div className="bg-[#141414] border border-white/[0.06] rounded-xl p-3 max-h-48 overflow-y-auto">
                   {logs.map((line, i) => (
                     <p key={i} className="text-[10px] text-slate-400 font-mono leading-relaxed whitespace-pre-wrap">
                       {line}

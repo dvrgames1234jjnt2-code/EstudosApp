@@ -106,11 +106,11 @@ export function DialogOverlay({ state }: Props) {
       {/* Backdrop */}
       <div
         onClick={state.onCancel ?? state.onConfirm}
-        className="absolute inset-0 bg-[#020617]/85"
+        className="absolute inset-0 bg-black/80"
       />
 
       {/* Panel */}
-      <div className="relative w-full max-w-md bg-[#0B1220] border border-white/10 rounded-[28px] p-8 shadow-lg">
+      <div className="relative w-full max-w-md bg-[#202020] border border-white/10 rounded-[28px] p-8 shadow-lg">
         {/* Top accent bar */}
         <div className={`absolute top-0 left-0 right-0 h-[2px] rounded-t-[28px] bg-gradient-to-r from-transparent ${
           state.type === "success" ? "via-emerald-500" : 

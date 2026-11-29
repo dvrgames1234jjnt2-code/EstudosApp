@@ -602,10 +602,10 @@ export function PrintNotionModal({
       className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80"
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="relative w-full max-w-3xl mx-3 sm:mx-4 bg-[#0d1220] border border-white/[0.12] rounded-2xl flex flex-col max-h-[90vh] overflow-hidden text-slate-200">
+      <div className="relative w-full max-w-3xl mx-3 sm:mx-4 bg-[#202020] border border-white/[0.12] rounded-2xl flex flex-col max-h-[90vh] overflow-hidden text-slate-200">
 
         {/* ── Header ── */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-white/[0.08] bg-[#111627] shrink-0">
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-white/[0.08] bg-[#242424] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center shrink-0">
               <Printer size={16} className="text-indigo-400" />
@@ -636,11 +636,11 @@ export function PrintNotionModal({
         </div>
 
         {/* ── Barra de Configurações de Impressão ── */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 sm:px-5 bg-[#0a0f1d] border-b border-white/[0.06] shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 sm:px-5 bg-[#191919] border-b border-white/[0.06] shrink-0">
           <div className="flex items-center gap-3 flex-wrap">
 
             {/* Layout de Colunas */}
-            <div className="flex items-center gap-1 bg-[#101526] p-0.5 rounded-lg border border-white/[0.08]">
+            <div className="flex items-center gap-1 bg-[#141414] p-0.5 rounded-lg border border-white/[0.08]">
               <button
                 type="button"
                 onClick={() => setColumns('2')}
@@ -670,7 +670,7 @@ export function PrintNotionModal({
             </div>
 
             {/* Densidade */}
-            <div className="flex items-center gap-1 bg-[#101526] p-0.5 rounded-lg border border-white/[0.08]">
+            <div className="flex items-center gap-1 bg-[#141414] p-0.5 rounded-lg border border-white/[0.08]">
               <button
                 type="button"
                 onClick={() => setImageDensity('ultra')}
@@ -701,7 +701,7 @@ export function PrintNotionModal({
             </div>
 
             {/* Gabarito no final */}
-            <div className="flex items-center gap-1 bg-[#101526] p-0.5 rounded-lg border border-white/[0.08]">
+            <div className="flex items-center gap-1 bg-[#141414] p-0.5 rounded-lg border border-white/[0.08]">
               <button
                 type="button"
                 onClick={() => setGabaritoMode('tabela')}
@@ -726,7 +726,7 @@ export function PrintNotionModal({
                 type="button"
                 onClick={() => setGabaritoMode('nenhum')}
                 className={`px-2 py-1 rounded-md text-[11px] font-normal transition-colors ${
-                  gabaritoMode === 'nenhum' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'
+                  gabaritoMode === 'nenhum' ? 'bg-white/[0.14] text-white' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 Sem
@@ -740,7 +740,7 @@ export function PrintNotionModal({
                 className={`px-2 py-1 rounded-lg border text-[11px] font-normal transition-colors ${
                   gabaritoNewPage
                     ? 'bg-white/[0.08] border-white/[0.15] text-slate-200'
-                    : 'bg-[#101526] border-white/[0.08] text-slate-400 hover:text-slate-200'
+                    : 'bg-[#141414] border-white/[0.08] text-slate-400 hover:text-slate-200'
                 }`}
                 title="Alternar entre imprimir gabarito na mesma folha ou em página separada"
               >
@@ -807,7 +807,7 @@ export function PrintNotionModal({
                   return (
                     <div
                       key={q.id || idx}
-                      className="bg-[#111627] border border-white/[0.06] rounded-xl p-3 flex flex-col gap-2 relative group hover:border-white/[0.12] transition-colors"
+                      className="bg-[#242424] border border-white/[0.06] rounded-xl p-3 flex flex-col gap-2 relative group hover:border-white/[0.12] transition-colors"
                     >
                       <div className="flex items-center justify-between gap-1.5">
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -830,7 +830,7 @@ export function PrintNotionModal({
                       )}
 
                       {firstImg ? (
-                        <div className="h-28 bg-[#080d1a] border border-white/[0.04] rounded-lg overflow-hidden flex items-center justify-center p-1">
+                        <div className="h-28 bg-[#141414] border border-white/[0.04] rounded-lg overflow-hidden flex items-center justify-center p-1">
                           <img
                             src={firstImg}
                             alt={`Preview Q.${idx + 1}`}
@@ -838,7 +838,7 @@ export function PrintNotionModal({
                           />
                         </div>
                       ) : (
-                        <div className="h-16 bg-[#080d1a] border border-white/[0.04] rounded-lg flex items-center justify-center text-[10px] text-slate-600 italic">
+                        <div className="h-16 bg-[#141414] border border-white/[0.04] rounded-lg flex items-center justify-center text-[10px] text-slate-600 italic">
                           Sem imagem
                         </div>
                       )}
@@ -851,7 +851,7 @@ export function PrintNotionModal({
         </div>
 
         {/* ── Footer ── */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-white/[0.08] bg-[#111627] shrink-0">
+        <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-white/[0.08] bg-[#242424] shrink-0">
           <span className="text-[10.5px] text-slate-400">
             Dica: No diálogo de impressão do navegador, marque <em>&ldquo;Gráficos de segundo plano&rdquo;</em> para preservar linhas divisórias.
           </span>

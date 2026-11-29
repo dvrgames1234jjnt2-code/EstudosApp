@@ -121,8 +121,8 @@ export default function DeckStudySession({
   if (isCompleted || !currentItem) {
     const totalRated = Object.values(ratedCounts).reduce((a, b) => a + b, 0);
     return (
-      <div className="fixed inset-0 z-[110] bg-[#0b0d12] text-slate-100 flex flex-col items-center justify-center p-5 text-center">
-        <div className="w-full max-w-md rounded-2xl bg-[#14171d] border border-white/[0.08] p-6 sm:p-8 space-y-5">
+      <div className="fixed inset-0 z-[110] bg-[#191919] text-slate-100 flex flex-col items-center justify-center p-5 text-center">
+        <div className="w-full max-w-md rounded-2xl bg-[#202020] border border-white/[0.08] p-6 sm:p-8 space-y-5">
           <div className="w-11 h-11 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mx-auto text-emerald-400">
             <CheckCircle2 className="w-5 h-5" />
           </div>
@@ -161,9 +161,9 @@ export default function DeckStudySession({
   }
 
   return (
-    <div className="fixed inset-0 z-[110] bg-[#0b0d12] text-slate-100 flex flex-col font-sans overflow-hidden">
+    <div className="fixed inset-0 z-[110] bg-[#191919] text-slate-100 flex flex-col font-sans overflow-hidden">
       {/* Header minimalista */}
-      <header className="shrink-0 px-3 sm:px-6 py-3 border-b border-white/[0.06] bg-[#0f1116] flex items-center justify-between gap-3">
+      <header className="shrink-0 px-3 sm:px-6 py-3 border-b border-white/[0.06] bg-[#191919] flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-xs sm:text-sm font-normal text-slate-100 truncate">
             {title}
@@ -216,7 +216,7 @@ export default function DeckStudySession({
       </main>
 
       {/* Rodapé com navegação e registro em CARD_REVIEWS */}
-      <footer className="shrink-0 px-3 sm:px-8 py-3 sm:py-4 border-t border-white/[0.06] bg-[#0f1116]">
+      <footer className="shrink-0 px-3 sm:px-8 py-3 sm:py-4 border-t border-white/[0.06] bg-[#191919]">
         <div className="w-full max-w-4xl mx-auto flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 sm:gap-4">
           <div className="flex items-center gap-2">
             <button

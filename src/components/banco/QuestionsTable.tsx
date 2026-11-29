@@ -122,13 +122,13 @@ const CustomDropdown = ({ value, onChange, options }: any) => {
     <div className="relative w-full sm:w-auto" ref={ref}>
       <button 
         onClick={() => setOpen(!open)}
-        className="w-full sm:w-auto px-3 py-2 sm:py-1.5 bg-[#0F172A] border border-white/[0.08] rounded-xl text-[11px] font-bold text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors flex items-center justify-between gap-2 min-w-0 sm:min-w-[120px]"
+        className="w-full sm:w-auto px-3 py-2 sm:py-1.5 bg-[#141414] border border-white/[0.08] rounded-xl text-[11px] font-bold text-slate-300 hover:bg-white/[0.06] hover:text-white transition-colors flex items-center justify-between gap-2 min-w-0 sm:min-w-[120px]"
       >
         <span className="truncate max-w-full sm:max-w-[150px] text-left">{selectedOption.label}</span> 
         <ChevronDown size={12} className={`opacity-50 shrink-0 ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div className="absolute top-full mt-1 left-0 sm:left-auto sm:right-0 w-72 max-w-[calc(100vw-2rem)] bg-[#1e2436] border border-white/[0.08] rounded-xl overflow-hidden z-50 max-h-64 overflow-y-auto custom-scrollbar">
+        <div className="absolute top-full mt-1 left-0 sm:left-auto sm:right-0 w-72 max-w-[calc(100vw-2rem)] bg-[#242424] border border-white/[0.08] rounded-xl overflow-hidden z-50 max-h-64 overflow-y-auto custom-scrollbar">
           <div className="p-1.5 space-y-0.5">
             {options.map((o: any) => (
               <button 
@@ -575,7 +575,7 @@ export default function QuestionsTable({
                       checked={isAllPageSelected}
                       onChange={toggleSelectAllPage}
                       title={isAllPageSelected ? "Desmarcar página" : "Selecionar todas as 40 questões desta página"}
-                      className="w-3.5 h-3.5 rounded bg-slate-900 border-white/20 text-blue-500 focus:ring-0 focus:ring-offset-0 cursor-pointer accent-blue-600"
+                      className="w-3.5 h-3.5 rounded bg-[#141414] border-white/20 text-blue-500 focus:ring-0 focus:ring-offset-0 cursor-pointer accent-blue-600"
                     />
                     <span>#</span>
                   </div>
@@ -739,7 +739,7 @@ export default function QuestionsTable({
       {/* ── BARRA FLUTUANTE DE AÇÕES EM LOTE (SELEÇÃO MÚLTIPLA) ── */}
       {selectedIds.size > 0 && (
         <div
-          className="fixed bottom-3 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#0c1220] border border-blue-500/30 rounded-2xl px-3 sm:px-4 py-2 sm:py-2.5 flex items-center justify-center gap-2 flex-wrap w-[calc(100vw-1.5rem)] sm:w-auto max-w-[95vw]"
+          className="fixed bottom-3 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#202020] border border-blue-500/30 rounded-2xl px-3 sm:px-4 py-2 sm:py-2.5 flex items-center justify-center gap-2 flex-wrap w-[calc(100vw-1.5rem)] sm:w-auto max-w-[95vw]"
         >
           <div className="flex items-center gap-2 pr-2 sm:pr-3 border-r border-white/10 text-xs font-bold text-white shrink-0">
             <span className="w-2 h-2 rounded-full bg-blue-400" />
@@ -792,7 +792,7 @@ export default function QuestionsTable({
       {showDeleteModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4">
           <div
-            className="relative w-full max-w-md bg-[#0c1220] border border-rose-500/30 rounded-2xl p-6 flex flex-col gap-4 text-left"
+            className="relative w-full max-w-md bg-[#202020] border border-rose-500/30 rounded-2xl p-6 flex flex-col gap-4 text-left"
           >
             <div className="flex items-start gap-3.5">
               <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
@@ -855,8 +855,8 @@ export default function QuestionsTable({
         <div
           className={`fixed bottom-6 right-6 z-[110] flex items-center gap-2.5 px-4 py-2.5 rounded-xl border text-xs font-medium ${
             toastMsg.type === 'success'
-              ? 'bg-[#0b1628] border-emerald-500/40 text-emerald-300'
-              : 'bg-[#251016] border-rose-500/40 text-rose-300'
+              ? 'bg-[#202020] border-emerald-500/40 text-emerald-300'
+              : 'bg-[#202020] border-rose-500/40 text-rose-300'
           }`}
         >
           {toastMsg.type === 'success' ? (
@@ -917,7 +917,7 @@ const QuestionRow = memo(function QuestionRow({
             type="checkbox"
             checked={!!isSelected}
             onChange={() => onToggleSelect?.(q.id)}
-            className="w-3.5 h-3.5 rounded bg-slate-900 border-white/20 text-blue-500 focus:ring-0 focus:ring-offset-0 cursor-pointer accent-blue-600"
+            className="w-3.5 h-3.5 rounded bg-[#141414] border-white/20 text-blue-500 focus:ring-0 focus:ring-offset-0 cursor-pointer accent-blue-600"
           />
           <span className="tabular-nums text-slate-500 font-normal">{idx + 1}</span>
         </div>
@@ -1054,7 +1054,7 @@ const MobileQuestionRow = memo(function MobileQuestionRow({
             type="checkbox"
             checked={!!isSelected}
             onChange={() => onToggleSelect?.(q.id)}
-            className="w-4 h-4 rounded bg-slate-900 border-white/20 text-blue-500 focus:ring-0 cursor-pointer accent-blue-600"
+            className="w-4 h-4 rounded bg-[#141414] border-white/20 text-blue-500 focus:ring-0 cursor-pointer accent-blue-600"
           />
         </div>
         <div className="flex-1 min-w-0">

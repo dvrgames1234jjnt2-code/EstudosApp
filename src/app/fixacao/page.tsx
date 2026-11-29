@@ -152,7 +152,7 @@ export default function FixacaoPage() {
   // ── Tela de jogo ──────────────────────────────────────────────────────────
   if (screen === 'game' && activeDeck) {
     return (
-      <div className="fixed inset-0 z-[100] bg-zinc-950 flex flex-col">
+      <div className="fixed inset-0 z-[100] bg-[#191919] flex flex-col">
         <FixationGame
           title={activeDeck.title}
           items={activeItems}
@@ -168,9 +168,9 @@ export default function FixacaoPage() {
 
   // ── Dashboard ─────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen bg-[#060912] text-white">
+    <div className="min-h-screen bg-[#191919] text-white">
       {/* Header */}
-      <div className="sticky top-0 z-40 border-b border-white/[0.04] bg-[#060912]/95">
+      <div className="sticky top-0 z-40 border-b border-white/[0.04] bg-[#191919]/95">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center">
@@ -228,7 +228,7 @@ export default function FixacaoPage() {
                   <div
                     key={deck.id}
                     onClick={() => !isLocked && !loadingItems && handleOpenDeck(deck)}
-                    className={`group relative bg-[#0b0f19] border border-white/[0.06] rounded-2xl p-5 flex flex-col gap-4 transition-colors ${
+                    className={`group relative bg-[#202020] border border-white/[0.06] rounded-2xl p-5 flex flex-col gap-4 transition-colors ${
                       isLocked
                         ? 'opacity-50 cursor-not-allowed'
                         : 'cursor-pointer hover:border-indigo-500/40'
@@ -293,7 +293,7 @@ export default function FixacaoPage() {
         {/* Login CTA */}
         {!loadingUser && !user && (
           <div className="flex items-center justify-center py-6">
-            <div className="bg-[#0b0f19] border border-indigo-500/20 rounded-2xl p-6 max-w-sm w-full text-center space-y-3">
+            <div className="bg-[#202020] border border-indigo-500/20 rounded-2xl p-6 max-w-sm w-full text-center space-y-3">
               <Lock size={28} className="text-indigo-400 mx-auto" />
               <h3 className="text-sm font-black text-white">Login necessário</h3>
               <p className="text-zinc-500 text-xs leading-relaxed">

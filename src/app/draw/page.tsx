@@ -16,7 +16,7 @@ import {
 const DrawCanvas = dynamic(() => import("./DrawComponent"), {
   ssr: false,
   loading: () => (
-    <div style={{ position: "fixed", inset: 0, top: "3.5rem", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: "#020617" }}>
+    <div style={{ position: "fixed", inset: 0, top: "3.5rem", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: "#191919" }}>
       <p style={{ color: "#475569", fontSize: "11px", fontWeight: "bold", textTransform: "uppercase", letterSpacing: "0.3em" }}>
         Carregando Área de Desenho...
       </p>
@@ -150,7 +150,7 @@ function CalcBtn({
 }) {
   const base = "flex items-center justify-center rounded-xl font-bold text-sm select-none transition-colors cursor-pointer h-12";
   const variants: Record<string, string> = {
-    default: "bg-[#1a2035] border border-white/[0.06] text-slate-200 hover:bg-[#1e2840] hover:border-white/10",
+    default: "bg-[#242424] border border-white/[0.06] text-slate-200 hover:bg-[#2c2c2c] hover:border-white/10",
     op: "bg-blue-600/20 border border-blue-500/30 text-blue-400 hover:bg-blue-600/30",
     equals: "bg-blue-600 border border-blue-500 text-white hover:bg-blue-500",
     clear: "bg-red-600/20 border border-red-500/30 text-red-400 hover:bg-red-600/30",
@@ -198,7 +198,7 @@ function FloatingCalculator({ onClose }: { onClose: () => void }) {
         touchAction: "none",
         transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
       }}
-      className="w-72 bg-[#0B1220] border border-white/10 rounded-[28px] shadow-lg overflow-hidden"
+      className="w-72 bg-[#202020] border border-white/10 rounded-[28px] shadow-lg overflow-hidden"
     >
       <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-blue-500/60 to-transparent" />
 
@@ -275,9 +275,9 @@ export default function DrawPage() {
   const [showCalc, setShowCalc] = useState(false);
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-[#020617] overflow-hidden" suppressHydrationWarning>
+    <div className="fixed inset-0 flex flex-col bg-[#191919] overflow-hidden" suppressHydrationWarning>
       {/* Top bar */}
-      <div className="h-14 flex items-center justify-between px-4 sm:px-6 shrink-0 bg-[#0B1220] border-b border-white/[0.06] z-50" suppressHydrationWarning>
+      <div className="h-14 flex items-center justify-between px-4 sm:px-6 shrink-0 bg-[#202020] border-b border-white/[0.06] z-50" suppressHydrationWarning>
         <div className="flex items-center gap-3" suppressHydrationWarning>
           <button onClick={() => { window.location.href = '/'; }} className="w-9 h-9 rounded-xl bg-white/[0.03] border border-white/[0.06] flex items-center justify-center text-slate-500 hover:text-white transition-colors" suppressHydrationWarning><ArrowLeft className="w-4 h-4" suppressHydrationWarning /></button>
           <div className="flex items-center gap-2" suppressHydrationWarning>

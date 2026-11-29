@@ -15,9 +15,9 @@ export default function EditalPage() {
   ];
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#020617]">
+    <div className="flex flex-col min-h-screen bg-[#191919]">
       {/* Header */}
-      <header className="sticky top-0 z-50 w-full border-b border-white/5 bg-[#020617]/95">
+      <header className="sticky top-0 z-50 w-full border-b border-white/5 bg-[#191919]/95">
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <Link 
@@ -89,7 +89,7 @@ export default function EditalPage() {
         </aside>
 
         {/* Main Content Area */}
-        <main className="flex-1 flex flex-col min-w-0 bg-[#0F172A] rounded-3xl border border-white/5 overflow-hidden relative">
+        <main className="flex-1 flex flex-col min-w-0 bg-[#202020] rounded-3xl border border-white/5 overflow-hidden relative">
           
           {activeSection === "documento" && (
             <div className="flex-1 w-full h-[calc(100vh-12rem)] relative">
@@ -106,13 +106,13 @@ export default function EditalPage() {
               <h2 className="text-3xl font-bold text-white mb-8">Resumo do Edital</h2>
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-12">
-                <div className="bg-[#020617]/50 p-6 rounded-2xl border border-white/5">
+                <div className="bg-[#141414]/70 p-6 rounded-2xl border border-white/5">
                   <p className="text-sm text-slate-400 mb-1">Cargo</p>
                   <p className="text-lg font-semibold text-white">{editalData.cargo}</p>
                   <p className="text-sm text-indigo-400 mt-2">{editalData.nomes_relacionamento.join(" e ")}</p>
                 </div>
                 
-                <div className="bg-[#020617]/50 p-6 rounded-2xl border border-white/5">
+                <div className="bg-[#141414]/70 p-6 rounded-2xl border border-white/5">
                   <p className="text-sm text-slate-400 mb-1">Remuneração Inicial</p>
                   <p className="text-lg font-semibold text-emerald-400">{editalData.remuneracao_inicial}</p>
                   <p className="text-sm text-slate-500 mt-2">{editalData.jornada_trabalho}</p>
@@ -142,7 +142,7 @@ export default function EditalPage() {
               
               <div className="grid grid-cols-1 gap-6 mb-12">
                 {editalData.conteudo_programatico.conhecimentos_basicos.map((disciplina, index) => (
-                  <div key={index} className="bg-[#020617]/50 p-6 rounded-2xl border border-white/5">
+                  <div key={index} className="bg-[#141414]/70 p-6 rounded-2xl border border-white/5">
                     <h4 className="text-lg font-semibold text-white mb-4">{disciplina.materia}</h4>
                     <div className="flex flex-wrap gap-2">
                       {disciplina.topicos.map((topico, i) => (

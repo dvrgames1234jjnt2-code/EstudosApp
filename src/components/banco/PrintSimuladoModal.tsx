@@ -684,9 +684,9 @@ export function PrintSimuladoModal({
       : 'text-[12.5px] leading-[1.48]';
 
   return (
-    <div className="fixed inset-0 z-[200] flex flex-col bg-slate-950/95 overflow-hidden text-slate-900">
+    <div className="fixed inset-0 z-[200] flex flex-col bg-[#141414]/95 overflow-hidden text-slate-900">
       {/* ── Topbar de Controles ── */}
-      <div className="bg-[#0d1220] border-b border-white/[0.08] px-3 sm:px-5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0 text-white">
+      <div className="bg-[#202020] border-b border-white/[0.08] px-3 sm:px-5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0 text-white">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0">
@@ -714,7 +714,7 @@ export function PrintSimuladoModal({
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
           {/* Colunas */}
-          <div className="flex items-center gap-1 bg-[#141a2b] p-0.5 rounded-lg border border-white/[0.08]">
+          <div className="flex items-center gap-1 bg-[#141414] p-0.5 rounded-lg border border-white/[0.08]">
             <button
               type="button"
               onClick={() => setColumns('2')}
@@ -739,7 +739,7 @@ export function PrintSimuladoModal({
           </div>
 
           {/* Densidade */}
-          <div className="flex items-center gap-1 bg-[#141a2b] p-0.5 rounded-lg border border-white/[0.08]">
+          <div className="flex items-center gap-1 bg-[#141414] p-0.5 rounded-lg border border-white/[0.08]">
             <button
               type="button"
               onClick={() => setDensity('ultra')}
@@ -771,7 +771,7 @@ export function PrintSimuladoModal({
           </div>
 
           {/* Gabarito */}
-          <div className="flex items-center gap-1 bg-[#141a2b] p-0.5 rounded-lg border border-white/[0.08]">
+          <div className="flex items-center gap-1 bg-[#141414] p-0.5 rounded-lg border border-white/[0.08]">
             <button
               type="button"
               onClick={() => setGabaritoPlacement('mesma_folha')}
@@ -815,7 +815,7 @@ export function PrintSimuladoModal({
             className={`px-2.5 py-1.5 rounded-lg text-[11px] font-normal transition-colors flex items-center gap-1.5 border ${
               includeComments
                 ? 'bg-indigo-500/15 border-indigo-500/35 text-indigo-300'
-                : 'bg-[#141a2b] border-white/[0.08] text-slate-400 hover:text-slate-200'
+                : 'bg-[#141414] border-white/[0.08] text-slate-400 hover:text-slate-200'
             }`}
           >
             {includeComments ? <Eye size={13} /> : <EyeOff size={13} />}
@@ -845,7 +845,7 @@ export function PrintSimuladoModal({
       </div>
 
       {/* ── Preview Visual Clean da Folha A4 ── */}
-      <div className="flex-1 overflow-y-auto p-3 sm:p-6 bg-slate-900">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-6 bg-[#191919]">
         <div className="max-w-4xl mx-auto bg-white text-slate-900 p-4 sm:p-6 rounded-lg border border-slate-200 font-sans">
           {/* Cabeçalho compacto */}
           <div className="border-b border-slate-900 pb-2 mb-3">

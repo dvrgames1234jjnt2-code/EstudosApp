@@ -454,7 +454,7 @@ function SimuladoContent() {
     const displayName = user?.user_metadata?.display_name || user?.user_metadata?.full_name || (user?.email ? user.email.split('@')[0] : 'Candidato');
 
     return (
-      <div className="min-h-screen bg-[#020617] relative overflow-hidden selection:bg-blue-500/30">
+      <div className="min-h-screen bg-[#191919] relative overflow-hidden selection:bg-blue-500/30">
         <div className="max-w-6xl mx-auto py-8 lg:py-12 px-4 sm:px-8 relative z-10">
           {/* Barra Superior */}
           <div className="flex items-center justify-between mb-20">
@@ -543,7 +543,7 @@ function SimuladoContent() {
 
             {/* Conteúdo Direito: Card de Identificação */}
             <div className="lg:col-span-5 relative">
-              <div className="relative p-10 bg-[#0F172A]/95 border border-white/[0.05] rounded-[40px] space-y-10">
+              <div className="relative p-10 bg-[#202020] border border-white/[0.05] rounded-[40px] space-y-10">
                 <div className="flex items-start justify-between">
                   <div className="space-y-1">
                     <p className="text-[9px] font-black text-blue-500 uppercase tracking-[0.2em] mb-3">Identificação do Candidato</p>
@@ -630,8 +630,8 @@ function SimuladoContent() {
     if (!q) return null;
 
     return (
-      <div className="min-h-screen bg-[#020617] flex flex-col">
-        <header className="h-20 border-b border-white/[0.05] bg-[#020617]/95 sticky top-0 z-[60] px-4 sm:px-8 flex items-center justify-between gap-4">
+      <div className="min-h-screen bg-[#191919] flex flex-col">
+        <header className="h-20 border-b border-white/[0.05] bg-[#191919]/95 sticky top-0 z-[60] px-4 sm:px-8 flex items-center justify-between gap-4">
            <div className="flex items-center gap-4 sm:gap-6 flex-1 min-w-0">
               <div className="flex flex-col shrink-0">
                 <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">Progresso</span>
@@ -700,7 +700,7 @@ function SimuladoContent() {
         </header>
 
         {isPaused && (
-          <div className="fixed inset-0 z-[60] bg-[#020617]/95 flex items-center justify-center p-6">
+          <div className="fixed inset-0 z-[60] bg-[#191919]/95 flex items-center justify-center p-6">
             <div className="max-w-sm w-full text-center space-y-8">
               <div className="w-20 h-20 bg-blue-600/10 rounded-full flex items-center justify-center mx-auto border border-blue-600/20">
                 <Lock className="w-8 h-8 text-blue-500" />
@@ -880,7 +880,7 @@ function SimuladoContent() {
            </div>
 
            <div className={`
-              fixed lg:relative inset-y-0 right-0 w-80 sm:w-96 border-l border-white/5 p-6 sm:p-8 bg-[#020617] overflow-y-auto custom-scrollbar z-50
+              fixed lg:relative inset-y-0 right-0 w-80 sm:w-96 border-l border-white/5 p-6 sm:p-8 bg-[#191919] overflow-y-auto custom-scrollbar z-50
               ${showMobileGabarito ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}
             `}>
               <div className="flex items-center justify-between mb-8">
@@ -1006,7 +1006,7 @@ function SimuladoContent() {
     const strokeDashoffset = circumference - (circumference * aproveitamentoGeral / 100);
 
     return (
-      <div className="min-h-screen bg-[#020617] text-slate-200 relative overflow-x-hidden">
+      <div className="min-h-screen bg-[#191919] text-slate-200 relative overflow-x-hidden">
         {/* Background glows */}
         <div className="absolute -top-60 -left-60 w-[700px] h-[700px] rounded-full pointer-events-none opacity-60"
           style={{ background: isGood ? 'radial-gradient(circle, rgba(16,185,129,0.07) 0%, transparent 70%)' : 'radial-gradient(circle, rgba(59,130,246,0.07) 0%, transparent 70%)' }} />
@@ -1077,22 +1077,22 @@ function SimuladoContent() {
 
               {/* Quick stats */}
               <div className="grid grid-cols-2 gap-3">
-                <div className="p-4 bg-[#0B1224] border border-white/[0.05] rounded-2xl">
+                <div className="p-4 bg-[#202020] border border-white/[0.05] rounded-2xl">
                   <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-1">Nota Final</p>
                   <p className="text-2xl font-black text-blue-400 tracking-tighter">{pontuacaoTotal.toFixed(1)}</p>
                   <p className="text-[9px] text-slate-600 font-bold">/ {pontuacaoMaxima.toFixed(1)} pts</p>
                 </div>
-                <div className="p-4 bg-[#0B1224] border border-white/[0.05] rounded-2xl">
+                <div className="p-4 bg-[#202020] border border-white/[0.05] rounded-2xl">
                   <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-1">Erros</p>
                   <p className="text-2xl font-black text-red-400/80 tracking-tighter">{questoesProcessadas.length - totalAcertos}</p>
                   <p className="text-[9px] text-slate-600 font-bold">questões</p>
                 </div>
-                <div className="p-4 bg-[#0B1224] border border-white/[0.05] rounded-2xl">
+                <div className="p-4 bg-[#202020] border border-white/[0.05] rounded-2xl">
                   <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-1">Acertos</p>
                   <p className="text-2xl font-black text-emerald-400/80 tracking-tighter">{totalAcertos}</p>
                   <p className="text-[9px] text-slate-600 font-bold">questões</p>
                 </div>
-                <div className="p-4 bg-[#0B1224] border border-white/[0.05] rounded-2xl">
+                <div className="p-4 bg-[#202020] border border-white/[0.05] rounded-2xl">
                   <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-1">Aproveit.</p>
                   <p className={`text-2xl font-black tracking-tighter ${isGood ? 'text-emerald-400' : 'text-yellow-400'}`}>{Math.round(aproveitamentoGeral)}%</p>
                   <p className="text-[9px] text-slate-600 font-bold">geral</p>
@@ -1102,7 +1102,7 @@ function SimuladoContent() {
 
             {/* RIGHT — Disciplines table */}
             <div className="lg:col-span-3">
-              <div className="bg-[#0B1224] border border-white/[0.05] rounded-[28px] overflow-hidden h-full flex flex-col">
+              <div className="bg-[#202020] border border-white/[0.05] rounded-[28px] overflow-hidden h-full flex flex-col">
                 <div className="px-6 py-5 border-b border-white/[0.04] flex items-center justify-between shrink-0">
                   <h3 className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Desempenho por Disciplina</h3>
                   <span className="text-[9px] font-black text-slate-700 uppercase tracking-widest">{stats.length} matérias</span>
@@ -1138,7 +1138,7 @@ function SimuladoContent() {
                 </div>
 
                 {/* Footer with final score */}
-                <div className="px-6 py-5 border-t border-white/[0.06] bg-[#020617]/30 flex items-center justify-between shrink-0">
+                <div className="px-6 py-5 border-t border-white/[0.06] bg-[#141414]/60 flex items-center justify-between shrink-0">
                   <div>
                     <p className="text-[9px] font-black text-slate-600 uppercase tracking-widest">Nota Final · Pesos Oficiais</p>
                     <p className="text-[9px] text-slate-700 mt-0.5">Critérios Cesgranrio · Banco do Brasil</p>
@@ -1186,7 +1186,7 @@ function SimuladoContent() {
             <div className="pt-8 border-t border-white/[0.05]">
               <div className="flex items-center justify-between mb-6">
                 <h3 className="text-sm font-bold text-white">Análise de Questões</h3>
-                <div className="flex p-1 bg-[#0B1224] rounded-xl border border-white/[0.06]">
+                <div className="flex p-1 bg-[#141414] rounded-xl border border-white/[0.06]">
                   <button
                     onClick={() => setReviewFilter('all')}
                     className={`px-5 py-2 text-[9px] font-black uppercase tracking-widest rounded-lg transition-colors ${reviewFilter === 'all' ? 'bg-blue-600 text-white' : 'text-slate-500 hover:text-slate-300'}`}
@@ -1216,7 +1216,7 @@ function SimuladoContent() {
                         </div>
                         {isCorrect ? <CheckCircle2 className="w-4 h-4 text-emerald-500" /> : <X className="w-4 h-4 text-red-500" />}
                       </div>
-                      <div className="px-5 py-4 bg-[#0B1224]">
+                      <div className="px-5 py-4 bg-[#202020]">
                         <p className="text-sm text-slate-300 leading-relaxed mb-4">{q.texto}</p>
                         <div className="space-y-2">
                           {Object.entries(q.alternativas).map(([letter, text]: any) => {
@@ -1252,7 +1252,7 @@ function SimuladoContent() {
 
   if (loadingSimulado) {
     return (
-      <div className="min-h-screen bg-[#020617] flex flex-col items-center justify-center p-6 text-center">
+      <div className="min-h-screen bg-[#191919] flex flex-col items-center justify-center p-6 text-center">
         <div className="w-20 h-20 bg-blue-600/10 rounded-3xl flex items-center justify-center mb-8 border border-blue-600/20">
           <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
         </div>
@@ -1264,7 +1264,7 @@ function SimuladoContent() {
 
   if (!simuladoDb) {
     return (
-      <div className="min-h-screen bg-[#020617] flex flex-col items-center justify-center p-6 text-center">
+      <div className="min-h-screen bg-[#191919] flex flex-col items-center justify-center p-6 text-center">
         <div className="w-20 h-20 bg-red-500/10 rounded-3xl flex items-center justify-center mb-8 border border-red-500/20">
           <AlertCircle className="w-8 h-8 text-red-500" />
         </div>
@@ -1276,15 +1276,15 @@ function SimuladoContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[#020617] text-slate-200 font-sans selection:bg-blue-500/20">
+    <div className="min-h-screen bg-[#191919] text-slate-200 font-sans selection:bg-blue-500/20">
       {gameState === 'prep' && renderPrep()}
       {gameState === 'playing' && renderPlaying()}
       {gameState === 'finished' && renderFinished()}
 
       {showAuthModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
-          <div onClick={() => setShowAuthModal(false)} className="absolute inset-0 bg-[#020617]/95"/>
-          <div className="relative w-full max-w-sm bg-[#020617] border border-white/10 rounded-[32px] p-10 shadow-lg flex flex-col">
+          <div onClick={() => setShowAuthModal(false)} className="absolute inset-0 bg-black/80"/>
+          <div className="relative w-full max-w-sm bg-[#202020] border border-white/10 rounded-[32px] p-10 shadow-lg flex flex-col">
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-blue-500 to-transparent" />
             <button onClick={() => {setShowAuthModal(false); setAuthStep('input');}} className="absolute right-6 top-6 text-slate-600 hover:text-white"><X className="w-5 h-5"/></button>
             
@@ -1343,7 +1343,7 @@ function SimuladoContent() {
 export default function SimuladoPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen bg-[#020617] flex items-center justify-center">
+      <div className="min-h-screen bg-[#191919] flex items-center justify-center">
         <Loader2 className="w-10 h-10 text-blue-600 animate-spin" />
       </div>
     }>

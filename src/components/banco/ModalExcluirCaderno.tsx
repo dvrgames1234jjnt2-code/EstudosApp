@@ -108,7 +108,7 @@ function ModalExcluirCadernoContent({
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-md flex flex-col bg-[#0d1220] border border-rose-500/30 rounded-2xl overflow-hidden shadow-2xl"
+        className="relative w-full max-w-md flex flex-col bg-[#202020] border border-rose-500/30 rounded-2xl overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

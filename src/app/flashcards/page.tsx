@@ -60,8 +60,8 @@ export default function FlashcardsPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#0b0d12] text-slate-100">
-      <header className="sticky top-0 z-40 h-14 border-b border-white/[0.06] bg-[#0e1015] px-4 sm:px-8 flex items-center justify-between">
+    <div className="min-h-screen bg-[#191919] text-slate-100">
+      <header className="sticky top-0 z-40 h-14 border-b border-white/[0.06] bg-[#191919] px-4 sm:px-8 flex items-center justify-between">
         <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/banco"
@@ -82,7 +82,7 @@ export default function FlashcardsPage() {
             <span className="text-xs">Verificando acesso...</span>
           </div>
         ) : !isAdmin ? (
-          <div className="max-w-md mx-auto my-16 p-6 rounded-2xl bg-[#11141c] border border-white/[0.08] text-center space-y-4">
+          <div className="max-w-md mx-auto my-16 p-6 rounded-2xl bg-[#202020] border border-white/[0.08] text-center space-y-4">
             <div className="w-11 h-11 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center mx-auto text-slate-400">
               <Lock className="w-5 h-5" />
             </div>

@@ -313,7 +313,7 @@ export default function Biblioteca3DPage() {
   };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#080a0f] text-white font-sans select-none">
+    <div className="relative w-screen h-screen overflow-hidden bg-[#191919] text-white font-sans select-none">
       {/* ── AMBIÊNCIA DE FUNDO: SALA DE ESTUDOS HISTÓRICA / BIBLIOTECA NOBRE ──── */}
       <div
         className="absolute inset-0 pointer-events-none -z-20 opacity-40 bg-cover bg-center"

@@ -230,7 +230,7 @@ export function LinuxMemorization() {
           <div className="w-24 h-24 sm:w-32 sm:h-32 bg-blue-600 rounded-[32px] sm:rounded-[40px] rotate-12 flex items-center justify-center mx-auto shadow-lg">
             <Trophy className="w-12 h-12 sm:w-16 sm:h-16 text-white -rotate-12" />
           </div>
-          <div className="absolute -top-3 -right-3 sm:-top-4 sm:-right-4 w-10 h-10 sm:w-12 sm:h-12 bg-emerald-500 rounded-full flex items-center justify-center text-white border-4 border-[#020617] text-xs sm:text-sm font-bold">
+          <div className="absolute -top-3 -right-3 sm:-top-4 sm:-right-4 w-10 h-10 sm:w-12 sm:h-12 bg-emerald-500 rounded-full flex items-center justify-center text-white border-4 border-[#191919] text-xs sm:text-sm font-bold">
             100%
           </div>
         </div>
