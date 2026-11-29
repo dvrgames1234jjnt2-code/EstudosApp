@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { PrintSimuladoModal } from "./PrintSimuladoModal";
 import type { BancoQuestion } from "./QuestionsTable";
+import { UserDifficultyPicker } from "./DifficultyPicker";
 import { getQuestionIds, isQuestaoAnulada } from "../../lib/questionService";
 
 interface QuestionResolverProps {
@@ -57,6 +58,8 @@ interface QuestionResolverProps {
   onSelectProva?: (prova: string) => void;
   isAdmin?: boolean;
   onEditQuestion?: (q: BancoQuestion) => void;
+  userDifficulty?: string | null;
+  onChangeDifficulty?: (question: BancoQuestion, difficulty: string | null) => Promise<void> | void;
 }
 
 export interface QuestionStats {
@@ -267,6 +270,8 @@ export default function QuestionResolver({
   onSelectProva,
   isAdmin,
   onEditQuestion,
+  userDifficulty,
+  onChangeDifficulty,
 }: QuestionResolverProps) {
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [showFeedback, setShowFeedback] = useState<boolean>(false);
@@ -520,11 +525,19 @@ export default function QuestionResolver({
                   {question.tema}
                 </span>
               )}
-              {question.dificuldade && (
+              {onChangeDifficulty ? (
+                <UserDifficultyPicker
+                  question={question}
+                  userDifficulty={userDifficulty}
+                  onChangeDifficulty={onChangeDifficulty}
+                  variant="resolver"
+                  align="left"
+                />
+              ) : question.dificuldade ? (
                 <span className="text-[11px] text-slate-400 bg-white/[0.03] border border-white/[0.06] px-2.5 py-1 rounded-md">
                   {question.dificuldade}
                 </span>
-              )}
+              ) : null}
               {(() => {
                 const { idq, idg, idtec } = getQuestionIds(question);
                 return (

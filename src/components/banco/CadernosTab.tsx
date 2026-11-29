@@ -51,9 +51,12 @@ import {
   getQuestionIds,
   isQuestaoAnulada,
   matchesPlataforma,
+  normalizeDifficultyLabel,
   sortQuestoesByOrdem,
+  USER_DIFFICULTY_LEVELS,
   type PlataformaFiltro,
 } from "../../lib/questionService";
+import { UserDifficultyPicker } from "./DifficultyPicker";
 import { ModalEditarQuestao } from "./ModalEditarQuestao";
 import { ModalMoverQuestao } from "./ModalMoverQuestao";
 import { ModalMoverSubcaso, type SubcasoToMove } from "./ModalMoverSubcaso";
@@ -80,7 +83,7 @@ export type CategoryKey = typeof CATEGORIES[number]["key"];
 
 interface QuestionClassificationContextValue {
   difficultyOverrides: Map<string, string>;
-  onChangeDifficulty?: (question: BancoQuestion, difficulty: string) => Promise<void>;
+  onChangeDifficulty?: (question: BancoQuestion, difficulty: string | null) => Promise<void> | void;
 }
 
 const QuestionClassificationContext = createContext<QuestionClassificationContextValue>({ difficultyOverrides: new Map() });
@@ -124,6 +127,8 @@ interface CadernosTabProps {
   onRemoveQuestionsLocal?: (ids: (string | number)[]) => void;
   isAdmin?: boolean;
   userId?: string;
+  userDifficulties?: Map<string, string>;
+  onChangeUserDifficulty?: (question: BancoQuestion, difficulty: string | null) => Promise<void> | void;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -315,32 +320,10 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
   onEdit?: (q: BancoQuestion) => void;
   onMove?: (q: BancoQuestion) => void;
   onDelete?: (q: BancoQuestion) => void;
-  onChangeDifficulty?: (q: BancoQuestion, difficulty: string) => Promise<void>;
+  onChangeDifficulty?: (q: BancoQuestion, difficulty: string | null) => Promise<void> | void;
 }) {
   const { difficultyOverrides: personalClassifications, onChangeDifficulty: savePersonalClassification } = useContext(QuestionClassificationContext);
   const questionClassification = personalClassifications.get(String(questao.id));
-  const displayedQuestion = questionClassification ? { ...questao, dificuldade: questionClassification } : questao;
-  const [difficultyMenuOpen, setDifficultyMenuOpen] = useState(false);
-  const [savingDifficulty, setSavingDifficulty] = useState(false);
-  const difficultyLevels = [
-    { label: "Fácil", value: "Fácil", emoji: "🟢" },
-    { label: "Média", value: "Média", emoji: "🟡" },
-    { label: "Difícil", value: "Difícil", emoji: "🔴" },
-    { label: "Ultrahard", value: "Ultrahard", emoji: "🟣" },
-    { label: "Atenção", value: "Atenção", emoji: "🔵" },
-    { label: "Lacuna", value: "Lacuna", emoji: "⛳" },
-    { label: "Treinar", value: "Treinar", emoji: "🧠" },
-    { label: "Dominada", value: "Dominada", emoji: "🏆" },
-    { label: "Bônus", value: "Bônus", emoji: "🎉" },
-  ];
-  const currentDifficultyIndex = difficultyLevels.findIndex(
-    level => level.value.toLowerCase() === (displayedQuestion.dificuldade || "").toLowerCase()
-  );
-  const currentDifficulty = currentDifficultyIndex >= 0 ? difficultyLevels[currentDifficultyIndex] : null;
-  const catKey = resolveCategory(displayedQuestion);
-  const categoryInfo = CATEGORIES.find(c => c.key === catKey);
-  const catLabel = displayedQuestion.dificuldade || categoryInfo?.label || "Média";
-  const catColor = categoryInfo?.textColor || "#c69238";
   const isAnulada = isQuestaoAnulada(questao);
   const isErro = !isAnulada && stats?.isCorrect === false;
   const isAcerto = !isAnulada && stats?.isCorrect === true;
@@ -349,18 +332,6 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
   const bancaVal = (questao.Banca || questao.banca || "").trim();
   const provaVal = (questao.prova || "").trim();
   const anoVal = questao.Ano !== undefined && questao.Ano !== null ? String(questao.Ano).trim() : "";
-
-  const changeDifficulty = async (nextIndex: number) => {
-    const next = difficultyLevels[nextIndex];
-    if (!next || savingDifficulty || next.value === displayedQuestion.dificuldade) return;
-    setSavingDifficulty(true);
-    try {
-      await savePersonalClassification?.(questao, next.value);
-      setDifficultyMenuOpen(false);
-    } finally {
-      setSavingDifficulty(false);
-    }
-  };
 
   return (
     <div
@@ -459,50 +430,14 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
       </div>
 
       {/* Coluna 5: Dificuldade / Classificação */}
-      <div className="flex items-center justify-between md:justify-start gap-2 min-w-0">
-        {savePersonalClassification ? (
-          <div className="relative shrink-0" onClick={(event) => event.stopPropagation()}>
-            <button
-              type="button"
-              aria-expanded={difficultyMenuOpen}
-              disabled={savingDifficulty}
-              onClick={() => setDifficultyMenuOpen(open => !open)}
-              className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-black/30 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 transition-colors hover:border-indigo-400/40 hover:bg-indigo-500/10"
-              title="Alterar dificuldade"
-            >
-              <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: catColor }} />
-              <span className="truncate max-w-[78px]">{savingDifficulty ? "Salvando…" : currentDifficulty?.label ?? catLabel}</span>
-              <ChevronDown size={10} className={difficultyMenuOpen ? "rotate-180" : ""} />
-            </button>
-            {difficultyMenuOpen && (
-              <div className="absolute left-0 top-full z-50 mt-1 w-64 max-w-[calc(100vw-3rem)] rounded-xl border border-white/10 bg-[#202020] p-2 shadow-lg" onClick={(event) => event.stopPropagation()}>
-                <p className="px-1.5 pb-1.5 text-[9px] font-semibold uppercase tracking-wider text-slate-500">Progressão de dificuldade</p>
-                <div className="grid grid-cols-3 gap-1">
-                  {difficultyLevels.map((level, index) => {
-                    const relation = currentDifficultyIndex < 0 ? "" : index < currentDifficultyIndex ? "anterior" : index > currentDifficultyIndex ? "próximo" : "atual";
-                    return (
-                      <button
-                        key={level.value}
-                        type="button"
-                        disabled={savingDifficulty || index === currentDifficultyIndex}
-                        onClick={() => void changeDifficulty(index)}
-                        className={`flex flex-col items-center gap-1 rounded-lg border px-1 py-2 text-[9px] transition-colors ${index === currentDifficultyIndex ? "border-indigo-400/40 bg-indigo-500/15 text-indigo-200" : "border-white/[0.06] bg-white/[0.02] text-slate-400 hover:border-white/15 hover:bg-white/[0.06] hover:text-white"} disabled:cursor-default`}
-                      >
-                        <span className="text-sm">{level.emoji}</span>
-                        <span>{level.label}</span>
-                        {relation && <span className="text-[8px] text-slate-500">{relation}</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-black/25 border border-white/[0.05] shrink-0" style={{ color: catColor }}>
-            {catLabel}
-          </span>
-        )}
+      <div className="flex items-center justify-between md:justify-start gap-2 min-w-0" onClick={(e) => e.stopPropagation()}>
+        <UserDifficultyPicker
+          question={questao}
+          userDifficulty={questionClassification}
+          onChangeDifficulty={savePersonalClassification}
+          variant="table"
+          align="left"
+        />
 
         {/* Mobile Admin Actions */}
         {isAdmin && (
@@ -629,9 +564,10 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
   onDeleteNode?: (node: HierarchyTreeNode) => void;
   onPrintNode?: (node: HierarchyTreeNode) => void;
   isAdmin?: boolean;
-  onChangeDifficulty?: (q: BancoQuestion, difficulty: string) => Promise<void>;
+  onChangeDifficulty?: (q: BancoQuestion, difficulty: string | null) => Promise<void> | void;
   getQuestionWithCurrentDifficulty: (q: BancoQuestion) => BancoQuestion;
 }) {
+  const { difficultyOverrides: personalClassifications, onChangeDifficulty: savePersonalClassification } = useContext(QuestionClassificationContext);
   const [isOpen, setIsOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [visibleQuestionsLimit, setVisibleQuestionsLimit] = useState(60);
@@ -895,15 +831,13 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                           {isDuvida && (
                             <Flag size={10} className="fill-amber-400/90 text-amber-400/90 shrink-0" />
                           )}
-                          {catInfo && (
-                            <span
-                              className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] text-[10.5px] font-normal shrink-0"
-                              style={{ color: catInfo.textColor }}
-                              title={catInfo.label}
-                            >
-                              {catInfo.label}
-                            </span>
-                          )}
+                          <UserDifficultyPicker
+                            question={rawQ}
+                            userDifficulty={personalClassifications.get(String(rawQ.id))}
+                            onChangeDifficulty={savePersonalClassification || onChangeDifficulty}
+                            variant="tree"
+                            align="right"
+                          />
                           {isAnulada ? (
                             <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-amber-300 bg-amber-500/[0.12] px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
                               <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
@@ -1002,7 +936,7 @@ const CasoAccordion = React.memo(function CasoAccordion({
   onEditQuestao?: (q: BancoQuestion) => void;
   onMoveQuestao?: (q: BancoQuestion) => void;
   onDeleteQuestao?: (q: BancoQuestion) => void;
-  onChangeDifficulty?: (q: BancoQuestion, difficulty: string) => Promise<void>;
+  onChangeDifficulty?: (q: BancoQuestion, difficulty: string | null) => Promise<void> | void;
   getQuestionWithCurrentDifficulty: (q: BancoQuestion) => BancoQuestion;
   onRenameCaso?: (casoId: string, currentNome: string) => void;
   onAddSubfolder?: (casoId: string) => void;
@@ -1331,7 +1265,7 @@ function CadernoDedicatedView({
   onEditQuestao?: (q: BancoQuestion) => void;
   onMoveQuestao?: (q: BancoQuestion) => void;
   onDeleteQuestao?: (q: BancoQuestion) => void;
-  onChangeDifficulty?: (q: BancoQuestion, difficulty: string) => Promise<void>;
+  onChangeDifficulty?: (q: BancoQuestion, difficulty: string | null) => Promise<void> | void;
   getQuestionWithCurrentDifficulty: (q: BancoQuestion) => BancoQuestion;
   onRenameCaso?: (casoId: string, currentNome: string) => void;
   onDeleteCaso?: (casoId: string, casoNome: string, questoes?: BancoQuestion[]) => void;
@@ -1880,6 +1814,8 @@ export default function CadernosTab({
   onToggleDuvida,
   user,
   userId,
+  userDifficulties,
+  onChangeUserDifficulty,
   onShowAuth,
   onRefreshQuestions,
   onPatchQuestionsLocal,
@@ -1891,6 +1827,7 @@ export default function CadernosTab({
   const [materiaFiltro, setMateriaFiltro] = useState("Todas");
   const [plataformaFiltro, setPlataformaFiltro] = useState<PlataformaFiltro>("todas");
   const [bancaFiltro, setBancaFiltro] = useState<string>("Todas");
+  const [dificuldadeFiltro, setDificuldadeFiltro] = useState<string>("Todas");
   const [statusFiltro, setStatusFiltro] = useState<"todas" | "erros" | "mais_erros" | "nao_feitas" | "duvidas">("todas");
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
@@ -2080,26 +2017,67 @@ export default function CadernosTab({
     }
   }, [onPatchQuestionsLocal, onRefreshQuestions]);
 
-  const handleChangeDifficulty = useCallback(async (question: BancoQuestion, difficulty: string) => {
+  const effectiveDifficultyOverrides = userDifficulties ?? difficultyOverrides;
+
+  const handleChangeDifficulty = useCallback(async (question: BancoQuestion, difficulty: string | null) => {
     if (!userId) {
       onShowAuth();
       return;
     }
-    const previous = question.dificuldade;
     const questionId = String(question.id);
-    setDifficultyOverrides(current => new Map(current).set(questionId, difficulty));
+
+    if (onChangeUserDifficulty) {
+      try {
+        await onChangeUserDifficulty(question, difficulty);
+        const nextDifficulty = difficulty ?? question.dificuldade;
+        const updatedQuestion = { ...question, dificuldade: nextDifficulty };
+        setModalQueue(queue => queue.map(item => String(item.id) === questionId ? updatedQuestion : item));
+        setModalQuestion(current => current && String(current.id) === questionId ? updatedQuestion : current);
+        showToast(
+          difficulty
+            ? `Sua dificuldade foi definida como ${difficulty}.`
+            : "Marcação pessoal removida (usando padrão)."
+        );
+      } catch (error: any) {
+        showToast(error?.message || "Não foi possível alterar a dificuldade.", "error");
+        throw error;
+      }
+      return;
+    }
+
+    const previous = difficultyOverrides.get(questionId);
+    setDifficultyOverrides(current => {
+      const next = new Map(current);
+      if (difficulty) next.set(questionId, difficulty);
+      else next.delete(questionId);
+      return next;
+    });
     try {
-      const result = await supabase.from("questao_classificacoes").upsert({
-        user_id: userId,
-        questao_id: questionId,
-        classificacao: difficulty,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: "user_id,questao_id" });
-      if (result.error) throw result.error;
-      const updatedQuestion = { ...question, dificuldade: difficulty };
+      if (!difficulty) {
+        const result = await supabase
+          .from("questao_classificacoes")
+          .delete()
+          .eq("user_id", userId)
+          .eq("questao_id", questionId);
+        if (result.error) throw result.error;
+      } else {
+        const result = await supabase.from("questao_classificacoes").upsert({
+          user_id: userId,
+          questao_id: questionId,
+          classificacao: difficulty,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: "user_id,questao_id" });
+        if (result.error) throw result.error;
+      }
+      const nextDifficulty = difficulty ?? question.dificuldade;
+      const updatedQuestion = { ...question, dificuldade: nextDifficulty };
       setModalQueue(queue => queue.map(item => String(item.id) === questionId ? updatedQuestion : item));
       setModalQuestion(current => current && String(current.id) === questionId ? updatedQuestion : current);
-      showToast(`Sua classificação foi alterada para ${difficulty}.`);
+      showToast(
+        difficulty
+          ? `Sua dificuldade foi definida como ${difficulty}.`
+          : "Marcação pessoal removida (usando padrão)."
+      );
     } catch (error: any) {
       setDifficultyOverrides(current => {
         const next = new Map(current);
@@ -2110,9 +2088,10 @@ export default function CadernosTab({
       showToast(error?.message || "Não foi possível alterar a dificuldade.", "error");
       throw error;
     }
-  }, [userId, onShowAuth]);
+  }, [userId, onShowAuth, onChangeUserDifficulty, difficultyOverrides]);
 
   useEffect(() => {
+    if (userDifficulties) return;
     let active = true;
     if (!userId) {
       setDifficultyOverrides(new Map());
@@ -2129,12 +2108,12 @@ export default function CadernosTab({
       setDifficultyOverrides(new Map((data ?? []).map(row => [String(row.questao_id), String(row.classificacao)])));
     })();
     return () => { active = false; };
-  }, [userId]);
+  }, [userId, userDifficulties]);
 
   const getQuestionWithCurrentDifficulty = useCallback((question: BancoQuestion) => {
-    const override = difficultyOverrides.get(String(question.id));
+    const override = effectiveDifficultyOverrides.get(String(question.id));
     return override ? { ...question, dificuldade: override } : question;
-  }, [difficultyOverrides]);
+  }, [effectiveDifficultyOverrides]);
 
   const handleOpenMoveModal = useCallback((q: BancoQuestion) => {
     if (!isAdminState) return;
@@ -2600,9 +2579,21 @@ export default function CadernosTab({
         if (!duvidas.has(String(q.id))) return false;
       }
 
+      if (dificuldadeFiltro !== "Todas") {
+        const personal = effectiveDifficultyOverrides.get(String(q.id));
+        if (dificuldadeFiltro === "personalizadas") {
+          if (!personal) return false;
+        } else {
+          const effective = normalizeDifficultyLabel(personal || q.dificuldade);
+          if (!effective || effective.toLowerCase() !== dificuldadeFiltro.toLowerCase()) {
+            return false;
+          }
+        }
+      }
+
       return true;
     },
-    [plataformaFiltro, bancaFiltro, statusFiltro, userAnswers, duvidas]
+    [plataformaFiltro, bancaFiltro, statusFiltro, dificuldadeFiltro, effectiveDifficultyOverrides, userAnswers, duvidas]
   );
 
   // ── 2. Montar Estrutura Hierárquica em Árvore Completa (com proteção anti-ciclo e cache separado) ──
@@ -2851,7 +2842,13 @@ export default function CadernosTab({
             });
           }
 
-          casosList.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+          casosList.sort((a, b) => {
+            const nodeA = nodeMap.get(a.id);
+            const nodeB = nodeMap.get(b.id);
+            const orderA = nodeA?.ordem && nodeA.ordem > 0 ? nodeA.ordem : Number.MAX_SAFE_INTEGER;
+            const orderB = nodeB?.ordem && nodeB.ordem > 0 ? nodeB.ordem : Number.MAX_SAFE_INTEGER;
+            return orderA - orderB || a.nome.localeCompare(b.nome, "pt-BR");
+          });
 
           const cadItem: CadernoItem = {
             id: cadNode.id,
@@ -2928,13 +2925,16 @@ export default function CadernosTab({
 
   const filteredTree = useMemo(() => {
     const hasActiveQuestionFilter =
-      plataformaFiltro !== "todas" || bancaFiltro !== "Todas" || statusFiltro !== "todas";
+      plataformaFiltro !== "todas" ||
+      bancaFiltro !== "Todas" ||
+      statusFiltro !== "todas" ||
+      dificuldadeFiltro !== "Todas";
     if (!hasActiveQuestionFilter) {
       return rawTreeData.rawTree;
     }
     const matched = questions.filter(questionMatchesFilters);
     return buildHierarchyFromQuestions(matched, statusFiltro === "mais_erros", userAnswers);
-  }, [rawTreeData.rawTree, plataformaFiltro, bancaFiltro, statusFiltro, questions, questionMatchesFilters, buildHierarchyFromQuestions, userAnswers]);
+  }, [rawTreeData.rawTree, plataformaFiltro, bancaFiltro, statusFiltro, dificuldadeFiltro, questions, questionMatchesFilters, buildHierarchyFromQuestions, userAnswers]);
 
   const treeRoots = filteredTree.finalRoots;
   const unfilteredTreeRoots = rawTreeData.rawTree.finalRoots;
@@ -3158,8 +3158,8 @@ export default function CadernosTab({
   };
 
   const classificationContextValue = useMemo(
-    () => ({ difficultyOverrides, onChangeDifficulty: handleChangeDifficulty }),
-    [difficultyOverrides, handleChangeDifficulty]
+    () => ({ difficultyOverrides: effectiveDifficultyOverrides, onChangeDifficulty: handleChangeDifficulty }),
+    [effectiveDifficultyOverrides, handleChangeDifficulty]
   );
 
   // Índice de busca pré-computado para evitar recalcular IDs/lowercase a cada tecla digitada
@@ -3283,6 +3283,8 @@ export default function CadernosTab({
                 stats={userAnswers[String((modalQueue[modalIndex] || modalQuestion).id)]}
                 isDuvida={duvidas.has(String((modalQueue[modalIndex] || modalQuestion).id))}
                 onToggleDuvida={onToggleDuvida}
+                userDifficulty={effectiveDifficultyOverrides.get(String((modalQueue[modalIndex] || modalQuestion).id))}
+                onChangeDifficulty={handleChangeDifficulty}
                 onAnswer={handleModalAnswer}
                 onNext={handleModalNext}
                 onPrev={handleModalPrev}
@@ -3693,6 +3695,27 @@ export default function CadernosTab({
                 </select>
               </div>
             )}
+
+            <div className="flex items-center gap-1.5 flex-1 sm:flex-initial">
+              <label htmlFor="cadernos-dificuldade-filtro" className="text-[10px] font-medium text-slate-500 uppercase tracking-wider shrink-0">
+                Dificuldade:
+              </label>
+              <select
+                id="cadernos-dificuldade-filtro"
+                value={dificuldadeFiltro}
+                onChange={e => setDificuldadeFiltro(e.target.value)}
+                className="w-full sm:w-auto max-w-full bg-[#141414] border border-white/[0.08] hover:border-white/[0.16] rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300 focus:outline-none focus:border-indigo-500/50 cursor-pointer"
+                style={{ backgroundColor: "#141414", color: "#cbd5e1" }}
+              >
+                <option value="Todas" className="bg-[#191919] text-slate-200">Todas</option>
+                <option value="personalizadas" className="bg-[#191919] text-slate-200">Minhas marcações</option>
+                {USER_DIFFICULTY_LEVELS.map(lvl => (
+                  <option key={lvl.value} value={lvl.value} className="bg-[#191919] text-slate-200">
+                    {lvl.emoji} {lvl.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
       </div>
@@ -3712,6 +3735,7 @@ export default function CadernosTab({
               setCadernoFiltro("Todos");
               setPlataformaFiltro("todas");
               setBancaFiltro("Todas");
+              setDificuldadeFiltro("Todas");
               setStatusFiltro("todas");
             }}
             className="text-[11px] text-indigo-400 hover:text-indigo-300 font-medium"
@@ -3824,6 +3848,8 @@ export default function CadernosTab({
               stats={userAnswers[String((modalQueue[modalIndex] || modalQuestion).id)]}
               isDuvida={duvidas.has(String((modalQueue[modalIndex] || modalQuestion).id))}
               onToggleDuvida={onToggleDuvida}
+              userDifficulty={effectiveDifficultyOverrides.get(String((modalQueue[modalIndex] || modalQuestion).id))}
+              onChangeDifficulty={handleChangeDifficulty}
               onAnswer={handleModalAnswer}
               onNext={handleModalNext}
               onPrev={handleModalPrev}

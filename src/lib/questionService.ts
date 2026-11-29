@@ -119,18 +119,43 @@ FROM public.questoes q
 LEFT JOIN public.organizacao_nos on2 ON q.organizacao_id = on2.id
 LEFT JOIN hierarquia_path hp ON on2.id = hp.id;`;
 
+export const USER_DIFFICULTY_LEVELS = [
+  { value: 'Fácil',     label: 'Fácil',     emoji: '🟢', textColor: '#479e78', dotColor: '#16a34a' },
+  { value: 'Média',     label: 'Média',     emoji: '🟡', textColor: '#c69238', dotColor: '#ea580c' },
+  { value: 'Difícil',   label: 'Difícil',   emoji: '🔴', textColor: '#c45454', dotColor: '#dc2626' },
+  { value: 'Ultrahard', label: 'Ultrahard', emoji: '🟣', textColor: '#8e66ab', dotColor: '#9333ea' },
+  { value: 'Atenção',   label: 'Atenção',   emoji: '🔵', textColor: '#4a88b5', dotColor: '#2563eb' },
+  { value: 'Lacuna',    label: 'Lacuna',    emoji: '⛳', textColor: '#6b9e44', dotColor: '#65a30d' },
+  { value: 'Treinar',   label: 'Treinar',   emoji: '🧠', textColor: '#38bdf8', dotColor: '#0284c7' },
+  { value: 'Dominada',  label: 'Dominada',  emoji: '🏆', textColor: '#34d399', dotColor: '#10b981' },
+  { value: 'Bônus',     label: 'Bônus',     emoji: '🎉', textColor: '#d4a348', dotColor: '#d97706' },
+] as const;
+
+export type UserDifficultyValue = typeof USER_DIFFICULTY_LEVELS[number]['value'];
+
 export function normalizeDifficultyLabel(raw?: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined;
   const val = String(raw).trim();
   if (!val) return undefined;
   const lower = val.toLowerCase();
-  if (lower === 'facil' || lower === 'fácil') return 'Fácil';
+  if (lower === 'facil' || lower === 'fácil' || lower === 'fáceis' || lower === 'faceis' || lower === 'baixa') return 'Fácil';
   if (lower === 'media' || lower === 'média') return 'Média';
-  if (lower === 'dificil' || lower === 'difícil' || lower === 'díficil') return 'Difícil';
-  if (lower === 'ultrahard' || lower === 'ultra hard' || lower === 'ultra-hard') return 'Ultrahard';
+  if (lower === 'dificil' || lower === 'difícil' || lower === 'díficil' || lower === 'alta') return 'Difícil';
+  if (lower === 'ultrahard' || lower === 'ultra hard' || lower === 'ultra-hard' || lower === 'extra difícil' || lower === 'extra dificil') return 'Ultrahard';
   if (lower === 'atencao' || lower === 'atenção') return 'Atenção';
+  if (lower === 'lacuna') return 'Lacuna';
+  if (lower === 'treinar') return 'Treinar';
+  if (lower === 'dominada') return 'Dominada';
   if (lower === 'bonus' || lower === 'bônus') return 'Bônus';
   return val;
+}
+
+export function getDifficultyMeta(raw?: unknown) {
+  const normalized = normalizeDifficultyLabel(raw);
+  if (!normalized) return null;
+  return USER_DIFFICULTY_LEVELS.find(
+    (item) => item.value.toLowerCase() === normalized.toLowerCase()
+  ) || null;
 }
 
 export function getQuestionIds(q: Partial<BancoQuestion> & Record<string, any>) {

@@ -133,6 +133,7 @@ export default function BancoPage() {
   const [loadingQuestions, setLoadingQuestions] = useState(false);
   const [userAnswers, setUserAnswers] = useState<UserAnswers>({});
   const [duvidas, setDuvidas] = useState<Set<string>>(new Set());
+  const [userDifficulties, setUserDifficulties] = useState<Map<string, string>>(new Map());
 
   // UI
   const [activeTab, setActiveTab]   = useState<ActiveTab>("simulados");
@@ -347,14 +348,90 @@ export default function BancoPage() {
     }
   }, [user, duvidas]);
 
+  // ── Fetch dificuldades pessoais do usuário (questao_classificacoes) ─────────
+  const fetchUserDifficulties = useCallback(async (userId: string) => {
+    try {
+      const { data, error } = await supabase
+        .from("questao_classificacoes")
+        .select("questao_id, classificacao")
+        .eq("user_id", userId);
+      if (error) throw error;
+      setUserDifficulties(
+        new Map((data || []).map((r: any) => [String(r.questao_id), String(r.classificacao)]))
+      );
+    } catch (err: any) {
+      console.error("Erro ao carregar dificuldades do usuário:", err?.message || err);
+    }
+  }, []);
+
+  // ── Definir/limpar dificuldade exclusivamente para o usuário logado ──────────
+  const handleChangeUserDifficulty = useCallback(
+    async (question: BancoQuestion, difficulty: string | null) => {
+      if (!user?.id) {
+        setShowAuthModal(true);
+        return;
+      }
+      const qid = String(question.id);
+      const prevValue = userDifficulties.get(qid);
+
+      setUserDifficulties((prev) => {
+        const next = new Map(prev);
+        if (difficulty) next.set(qid, difficulty);
+        else next.delete(qid);
+        return next;
+      });
+
+      try {
+        if (!difficulty) {
+          const { error } = await supabase
+            .from("questao_classificacoes")
+            .delete()
+            .eq("user_id", user.id)
+            .eq("questao_id", qid);
+          if (error) throw error;
+        } else {
+          const { error } = await supabase
+            .from("questao_classificacoes")
+            .upsert(
+              {
+                user_id: user.id,
+                questao_id: qid,
+                classificacao: difficulty,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: "user_id,questao_id" }
+            );
+          if (error) throw error;
+        }
+      } catch (err: any) {
+        console.error("Erro ao salvar dificuldade do usuário:", err?.message || err);
+        setUserDifficulties((prev) => {
+          const next = new Map(prev);
+          if (prevValue) next.set(qid, prevValue);
+          else next.delete(qid);
+          return next;
+        });
+        throw err;
+      }
+    },
+    [user?.id, userDifficulties]
+  );
+
   // Carrega questões no mount
   useEffect(() => { fetchQuestions(); }, [fetchQuestions]);
 
-  // Carrega histórico e dúvidas sempre que o usuário mudar
+  // Carrega histórico, dúvidas e dificuldades pessoais sempre que o usuário mudar
   useEffect(() => {
-    if (user) { fetchUserAnswers(user.id); fetchDuvidas(user.id); }
-    else { setUserAnswers({}); setDuvidas(new Set()); }
-  }, [user, fetchUserAnswers, fetchDuvidas]);
+    if (user) {
+      fetchUserAnswers(user.id);
+      fetchDuvidas(user.id);
+      fetchUserDifficulties(user.id);
+    } else {
+      setUserAnswers({});
+      setDuvidas(new Set());
+      setUserDifficulties(new Map());
+    }
+  }, [user, fetchUserAnswers, fetchDuvidas, fetchUserDifficulties]);
 
   // ── Selecionar questão ────────────────────
   const handleFilteredQuestionsChange = useCallback((filtered: BancoQuestion[]) => {
@@ -569,6 +646,15 @@ export default function BancoPage() {
       [userAnswers]
     );
 
+  const personalizedQuestions = useMemo(
+    () =>
+      questions.map((q) => {
+        const personal = userDifficulties.get(String(q.id));
+        return personal ? { ...q, dificuldade: personal } : q;
+      }),
+    [questions, userDifficulties]
+  );
+
   const provasDisponiveis = useMemo(
     () => Array.from(new Set(questions.map(q => q.prova).filter(Boolean))).sort() as string[],
     [questions]
@@ -638,7 +724,7 @@ export default function BancoPage() {
           </button>
 
           <button
-            onClick={() => { fetchQuestions(); if (user) fetchUserAnswers(user.id); }}
+            onClick={() => { fetchQuestions(); if (user) { fetchUserAnswers(user.id); fetchUserDifficulties(user.id); } }}
             className="w-8 h-8 flex items-center justify-center rounded-lg bg-white/[0.03] border border-white/[0.06] text-slate-500 hover:text-blue-400 transition-colors shrink-0"
             title="Atualizar"
           >
@@ -851,9 +937,11 @@ export default function BancoPage() {
                     </div>
                   )}
                   <QuestionsTable
-                    questions={questions}
+                    questions={personalizedQuestions}
                     userAnswers={tableAnswers}
                     duvidas={duvidas}
+                    userDifficulties={userDifficulties}
+                    onChangeUserDifficulty={handleChangeUserDifficulty}
                     onToggleDuvida={handleToggleDuvida}
                     onSelect={handleSelectQuestion}
                     onGenerateTest={handleGenerateTest}
@@ -872,7 +960,14 @@ export default function BancoPage() {
             <div className="w-full max-w-[1750px] min-w-0 mx-auto px-0 sm:px-4">
               <div className="w-full min-w-0 flex flex-col">
                 <QuestionResolver
-                  question={resolverQueue[resolverIndex]}
+                  question={
+                    (() => {
+                      const active = resolverQueue[resolverIndex];
+                      if (!active) return active;
+                      const personal = userDifficulties.get(String(active.id));
+                      return personal ? { ...active, dificuldade: personal } : active;
+                    })()
+                  }
                   questionIndex={resolverIndex}
                   totalQuestions={resolverQueue.length}
                   resolverQueue={resolverQueue}
@@ -881,6 +976,8 @@ export default function BancoPage() {
                   stats={userAnswers[String(resolverQueue[resolverIndex]?.id)]}
                   isDuvida={duvidas.has(String(resolverQueue[resolverIndex]?.id))}
                   onToggleDuvida={handleToggleDuvida}
+                  userDifficulty={userDifficulties.get(String(resolverQueue[resolverIndex]?.id))}
+                  onChangeDifficulty={handleChangeUserDifficulty}
                   onAnswer={handleAnswer}
                   onNext={handleNext}
                   onPrev={handlePrev}
@@ -890,7 +987,7 @@ export default function BancoPage() {
                   isAdmin={isAdmin}
                   onEditQuestion={(q) => setEditingQuestion(q)}
                   onSelectProva={(provaName) => {
-                    const newQueue = sortQuestoesByOrdem(questions.filter(q => q.prova === provaName));
+                    const newQueue = sortQuestoesByOrdem(personalizedQuestions.filter(q => q.prova === provaName));
                     if (newQueue.length > 0) {
                       setResolverQueue(newQueue);
                       setResolverIndex(0);
@@ -907,7 +1004,7 @@ export default function BancoPage() {
           {/* ── SIMULADOS ── */}
           {effectiveTab === "simulados" && (
             <SimuladosTab
-              questions={questions}
+              questions={personalizedQuestions}
               userAnswers={userAnswers}
               selectedSimuladoKey={selectedSimulado}
               onSelectSimuladoKey={setSelectedSimulado}
@@ -976,6 +1073,8 @@ export default function BancoPage() {
                   onToggleDuvida={handleToggleDuvida}
                   user={user}
                   userId={user?.id}
+                  userDifficulties={userDifficulties}
+                  onChangeUserDifficulty={handleChangeUserDifficulty}
                   onShowAuth={handleShowAuthModal}
                   onRefreshQuestions={handleRefreshQuestionsSilent}
                   onPatchQuestionsLocal={handlePatchQuestionsLocal}

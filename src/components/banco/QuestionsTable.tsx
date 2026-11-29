@@ -33,9 +33,10 @@ import {
   Eye,
 } from 'lucide-react';
 import { supabase, supabasePublic } from '../../lib/supabase';
-import { getQuestionIds, isQuestaoAnulada, matchesPlataforma, type PlataformaFiltro } from '../../lib/questionService';
+import { getQuestionIds, isQuestaoAnulada, matchesPlataforma, normalizeDifficultyLabel, USER_DIFFICULTY_LEVELS, type PlataformaFiltro } from '../../lib/questionService';
 import { PrintSimuladoModal } from './PrintSimuladoModal';
 import { ImportJsonModal } from './ImportJsonModal';
+import { UserDifficultyPicker } from './DifficultyPicker';
 
 export interface BancoQuestion {
   id: any;
@@ -101,6 +102,8 @@ interface QuestionsTableProps {
   isAdmin?: boolean;
   onRefresh?: () => void;
   onEdit?: (q: BancoQuestion) => void;
+  userDifficulties?: Map<string, string>;
+  onChangeUserDifficulty?: (q: BancoQuestion, difficulty: string | null) => Promise<void> | void;
 }
 
 const CustomDropdown = ({ value, onChange, options }: any) => {
@@ -158,6 +161,8 @@ export default function QuestionsTable({
   isAdmin,
   onRefresh,
   onEdit,
+  userDifficulties,
+  onChangeUserDifficulty,
 }: QuestionsTableProps) {
   // searchTerm tem input imediato (para UX responsiva) + valor debounced (para filtro pesado)
   const [searchInput, setSearchInput] = useState('');
@@ -165,6 +170,7 @@ export default function QuestionsTable({
   const [materiaFilter, setMateriaFilter] = useState('Todas');
   const [provaFilter, setProvaFilter] = useState('Todas');
   const [statusFilter, setStatusFilter] = useState('Todos');
+  const [difficultyFilter, setDifficultyFilter] = useState('Todas');
   const [plataformaFilter, setPlataformaFilter] = useState<PlataformaFiltro>('todas');
   const [viewMode, setViewMode] = useState<'list' | 'category'>('list');
   const [showPrintModal, setShowPrintModal] = useState(false);
@@ -195,7 +201,7 @@ export default function QuestionsTable({
   // Resetar página ao mudar filtros
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, materiaFilter, provaFilter, statusFilter, plataformaFilter]);
+  }, [searchTerm, materiaFilter, provaFilter, statusFilter, difficultyFilter, plataformaFilter]);
 
   const getStatus = useCallback((id: any) => {
     const answer = userAnswers[String(id)];
@@ -236,9 +242,15 @@ export default function QuestionsTable({
         (statusFilter === 'Erradas' && !isAnulada && status === 'Errei') ||
         (statusFilter === 'Pendente' && !isAnulada && status === 'Pendente');
 
-      return matchesSearch && matchesMateria && matchesProva && matchesPlat && matchesStatus;
+      const matchesDifficulty =
+        difficultyFilter === 'Todas' ||
+        (difficultyFilter === 'personalizadas'
+          ? Boolean(userDifficulties?.has(String(q.id)))
+          : normalizeDifficultyLabel(q.dificuldade)?.toLowerCase() === difficultyFilter.toLowerCase());
+
+      return matchesSearch && matchesMateria && matchesProva && matchesPlat && matchesStatus && matchesDifficulty;
     });
-  }, [questions, searchTerm, materiaFilter, provaFilter, plataformaFilter, statusFilter, getStatus, duvidas]);
+  }, [questions, searchTerm, materiaFilter, provaFilter, plataformaFilter, statusFilter, difficultyFilter, userDifficulties, getStatus, duvidas]);
 
   // Previne loop de renderização infinita checando assinatura do array
   const prevFilterSig = useRef("");
@@ -260,7 +272,7 @@ export default function QuestionsTable({
   }, [filteredQuestions, currentPage, pageSize]);
 
   // Stats (Dinâmicos conforme filtro) memoizados
-  const isFiltered = materiaFilter !== 'Todas' || provaFilter !== 'Todas' || statusFilter !== 'Todos' || plataformaFilter !== 'todas' || searchTerm.trim() !== '';
+  const isFiltered = materiaFilter !== 'Todas' || provaFilter !== 'Todas' || statusFilter !== 'Todos' || difficultyFilter !== 'Todas' || plataformaFilter !== 'todas' || searchTerm.trim() !== '';
   const currentTotal = filteredQuestions.length;
   const answeredCount = useMemo(() => filteredQuestions.filter(q => userAnswers[String(q.id)]).length, [filteredQuestions, userAnswers]);
   const correctCount = useMemo(() => filteredQuestions.filter(q => userAnswers[String(q.id)]?.isCorrect).length, [filteredQuestions, userAnswers]);
@@ -541,6 +553,15 @@ export default function QuestionsTable({
                 { value: 'Pendente', label: 'Pendentes' },
               ],
             },
+            {
+              value: difficultyFilter,
+              onChange: setDifficultyFilter,
+              options: [
+                { value: 'Todas', label: 'Dificuldade: Todas' },
+                { value: 'personalizadas', label: 'Minhas marcações' },
+                ...USER_DIFFICULTY_LEVELS.map(d => ({ value: d.value, label: `${d.emoji} ${d.label}` })),
+              ],
+            },
           ].map((sel, i) => (
             <CustomDropdown
               key={i}
@@ -582,6 +603,7 @@ export default function QuestionsTable({
                 </th>
                 <th className="px-4 py-3.5 w-[180px]">Matéria</th>
                 <th className="px-4 py-3.5">Enunciado</th>
+                <th className="px-3 py-3.5 w-[125px] text-center">Dificuldade</th>
                 <th className="px-3 py-3.5 w-[120px] text-center">Status</th>
                 <th className="px-4 py-3.5 w-[130px]">Simulado</th>
                 <th className="px-4 py-3.5 w-[140px] text-right">Ação</th>
@@ -605,6 +627,8 @@ export default function QuestionsTable({
                       onDelete={handlePromptDeleteSingle}
                       isDuvida={duvidas?.has(String(q.id))}
                       onToggleDuvida={onToggleDuvida}
+                      userDifficulty={userDifficulties?.get(String(q.id))}
+                      onChangeUserDifficulty={onChangeUserDifficulty}
                     />
                   ))
                 : materias
@@ -615,7 +639,7 @@ export default function QuestionsTable({
                       return (
                         <React.Fragment key={materia}>
                           <tr className="bg-white/[0.015]">
-                            <td colSpan={6} className="px-5 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                            <td colSpan={7} className="px-5 py-2 text-[10px] font-black uppercase tracking-wider text-slate-500">
                               {materia} •{' '}
                               <span className="text-blue-400 font-bold">{mqs.length} questões</span>
                             </td>
@@ -636,6 +660,8 @@ export default function QuestionsTable({
                               onDelete={handlePromptDeleteSingle}
                               isDuvida={duvidas?.has(String(q.id))}
                               onToggleDuvida={onToggleDuvida}
+                              userDifficulty={userDifficulties?.get(String(q.id))}
+                              onChangeUserDifficulty={onChangeUserDifficulty}
                             />
                           ))}
                         </React.Fragment>
@@ -661,6 +687,8 @@ export default function QuestionsTable({
               onDelete={handlePromptDeleteSingle}
               isDuvida={duvidas?.has(String(q.id))}
               onToggleDuvida={onToggleDuvida}
+              userDifficulty={userDifficulties?.get(String(q.id))}
+              onChangeUserDifficulty={onChangeUserDifficulty}
             />
           ))}
         </div>
@@ -889,6 +917,8 @@ const QuestionRow = memo(function QuestionRow({
   onDelete,
   isDuvida,
   onToggleDuvida,
+  userDifficulty,
+  onChangeUserDifficulty,
 }: any) {
   const status = getStatus(q.id);
   const isAnulada = isQuestaoAnulada(q);
@@ -936,7 +966,18 @@ const QuestionRow = memo(function QuestionRow({
           {q.title || q.perguntaProblema || "Sem enunciado"}
         </p>
       </td>
-      <td className="px-3 py-3.5 text-center w-[130px]">
+      <td className="px-3 py-3.5 text-center w-[125px]" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-center">
+          <UserDifficultyPicker
+            question={q}
+            userDifficulty={userDifficulty}
+            onChangeDifficulty={onChangeUserDifficulty}
+            variant="table"
+            align="right"
+          />
+        </div>
+      </td>
+      <td className="px-3 py-3.5 text-center w-[120px]">
         <div className="flex items-center justify-center gap-1.5">
           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusCfg.bg}`}>
             <span className={`w-1 h-1 rounded-full ${statusCfg.dot}`} />
@@ -1027,6 +1068,8 @@ const MobileQuestionRow = memo(function MobileQuestionRow({
   onDelete,
   isDuvida,
   onToggleDuvida,
+  userDifficulty,
+  onChangeUserDifficulty,
 }: any) {
   const status = getStatus(q.id);
   const isAnulada = isQuestaoAnulada(q);
@@ -1063,11 +1106,18 @@ const MobileQuestionRow = memo(function MobileQuestionRow({
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold uppercase border ${statusCfg.bg}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${statusCfg.dot}`} />
             {statusCfg.label}
           </span>
+          <UserDifficultyPicker
+            question={q}
+            userDifficulty={userDifficulty}
+            onChangeDifficulty={onChangeUserDifficulty}
+            variant="table"
+            align="left"
+          />
           {onToggleDuvida && (
             <button
               type="button"
