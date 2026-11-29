@@ -26,7 +26,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#020617",
+  themeColor: "#191919",
 };
 
 export default function RootLayout({
@@ -36,7 +36,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pt-BR" className={`${GeistMono.variable} font-sans h-full antialiased`} suppressHydrationWarning>
-      <body className="min-h-full flex flex-col bg-[#020617] text-[#B0B8C8] selection:bg-indigo-500/30" suppressHydrationWarning>
+      <body className="min-h-full flex flex-col bg-[#191919] text-[#B0B8C8] selection:bg-indigo-500/30" suppressHydrationWarning>
         {children}
         <OfflineIndicator />
       </body>

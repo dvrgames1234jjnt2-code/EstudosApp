@@ -1590,7 +1590,14 @@ function ModalCriarPasta({
 }: {
   isOpen: boolean;
   onClose: () => void;
-  parentNodes: { id: string; nome: string; nivel: string }[];
+  parentNodes: {
+    id: string;
+    nome: string;
+    nivel: string;
+    nodeNome: string;
+    parentId: string | null;
+    tipo: string;
+  }[];
   defaultParentId?: string;
   onSuccess: () => void;
 }) {
@@ -1601,10 +1608,11 @@ function ModalCriarPasta({
   const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
-    if (defaultParentId) {
-      setParentId(defaultParentId);
+    if (isOpen) {
+      setParentId(defaultParentId || "");
+      setErrorMsg("");
     }
-  }, [defaultParentId]);
+  }, [isOpen, defaultParentId]);
 
   if (!isOpen) return null;
 
@@ -1615,15 +1623,15 @@ function ModalCriarPasta({
     setIsSubmitting(true);
     setErrorMsg("");
 
-    try {
-      const payload: any = {
-        nome: nome.trim(),
-        parent_id: parentId ? parentId : null,
-        tipo: tipo,
-        ordem: 0,
-      };
+    const isUuid = (val: string) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
 
-      // Gravação direta na tabela organizacao_nos com parent_id estruturado
+    const insertOrgNode = async (payload: {
+      nome: string;
+      parent_id: string | null;
+      tipo: string;
+      ordem: number;
+    }): Promise<string> => {
       let res = await (supabasePublic.from("organizacao_nos") as any)
         .insert(payload)
         .select("*")
@@ -1636,9 +1644,66 @@ function ModalCriarPasta({
           .single();
       }
 
-      if (res.error) {
-        throw new Error(res.error.message || "Erro ao criar pasta no banco");
+      if (res.error || !res.data?.id) {
+        throw new Error(res.error?.message || "Erro ao criar pasta no banco");
       }
+
+      return String(res.data.id);
+    };
+
+    const findExistingRealNode = async (
+      nodeNome: string,
+      resolvedParentId: string | null
+    ): Promise<string | null> => {
+      let query = (supabasePublic.from("organizacao_nos") as any).select("id, nome, parent_id");
+      query = resolvedParentId ? query.eq("parent_id", resolvedParentId) : query.is("parent_id", null);
+      let res = await query;
+
+      if (res.error && supabase) {
+        let authQuery = (supabase.from("organizacao_nos") as any).select("id, nome, parent_id");
+        authQuery = resolvedParentId
+          ? authQuery.eq("parent_id", resolvedParentId)
+          : authQuery.is("parent_id", null);
+        res = await authQuery;
+      }
+
+      const match = (res.data || []).find(
+        (row: any) =>
+          String(row.nome || "").trim().toLowerCase() === nodeNome.trim().toLowerCase()
+      );
+      return match?.id ? String(match.id) : null;
+    };
+
+    const ensureRealParentId = async (targetId: string | null): Promise<string | null> => {
+      if (!targetId) return null;
+      if (isUuid(targetId)) return targetId;
+
+      const meta = parentNodes.find((n) => n.id === targetId);
+      if (!meta) {
+        throw new Error("Pasta pai selecionada não encontrada para materialização.");
+      }
+
+      const grandParentUuid = await ensureRealParentId(meta.parentId);
+      const existingId = await findExistingRealNode(meta.nodeNome, grandParentUuid);
+      if (existingId) return existingId;
+
+      return await insertOrgNode({
+        nome: meta.nodeNome,
+        parent_id: grandParentUuid,
+        tipo: meta.tipo || "pasta",
+        ordem: 0,
+      });
+    };
+
+    try {
+      const resolvedParentId = await ensureRealParentId(parentId || null);
+
+      await insertOrgNode({
+        nome: nome.trim(),
+        parent_id: resolvedParentId,
+        tipo: resolvedParentId ? tipo : "materia",
+        ordem: 0,
+      });
 
       setNome("");
       onSuccess();
@@ -1798,11 +1863,7 @@ export default function CadernosTab({
     })();
   }, [user?.email, isAdminState]);
 
-  // Alternador de Visualização: "blocos" (Notion Cards) ou "arvore" (Tree Folder)
-  const [viewMode, setViewMode] = useState<"blocos" | "arvore" | "mapa" | "caderno_plus">("blocos");
-  const [mapaCadernosAbertos, setMapaCadernosAbertos] = useState<Set<string>>(() => new Set());
-  const [painelMateriasAbertas, setPainelMateriasAbertas] = useState<Set<string>>(() => new Set());
-  const [painelCadernosAbertos, setPainelCadernosAbertos] = useState<Set<string>>(() => new Set());
+  // Visualização padrão exclusiva: Árvore Hierárquica
 
   // Estado dos nós de organização carregados do Supabase
   const [dbNodes, setDbNodes] = useState<OrgNodeDB[]>(() => initialOrgNodes || []);
@@ -2033,13 +2094,14 @@ export default function CadernosTab({
 
   const handleRenameSuccess = useCallback((nodeId: string, newNome: string) => {
     showToast(`Pasta renomeada para "${newNome}" com sucesso!`);
-    setDbNodes((prev) => {
-      const next = prev.map((n) => (String(n.id) === String(nodeId) ? { ...n, nome: newNome } : n));
-      onOrgNodesChanged?.(next);
-      return next;
-    });
+    setDbNodes((prev) =>
+      prev.map((n) => (String(n.id) === String(nodeId) ? { ...n, nome: newNome } : n))
+    );
+    onOrgNodesChanged?.(
+      dbNodes.map((n) => (String(n.id) === String(nodeId) ? { ...n, nome: newNome } : n))
+    );
     void carregarNos();
-  }, [carregarNos, onOrgNodesChanged]);
+  }, [carregarNos, dbNodes, onOrgNodesChanged]);
 
   // Exclusão definitiva de questões em lotes seguros, limpando FKs (duvidas e historico_respostas)
   const deleteQuestionsPermanently = useCallback(async (qIds: (string | number)[]) => {
@@ -2759,16 +2821,35 @@ export default function CadernosTab({
   // Árvore completa cacheada independentemente de respostas/filtros de usuário
   const rawTreeData = useMemo(() => {
     const rawTree = buildHierarchyFromQuestions(questions, false, userAnswers);
-    const options: { id: string; nome: string; nivel: string }[] = [];
-    rawTree.finalRoots.forEach(rn => {
-      options.push({ id: rn.id, nome: rn.nome, nivel: "🏛️ [Matéria Raiz]" });
-      rn.filhos.forEach(cn => {
-        options.push({ id: cn.id, nome: `${rn.nome} → ${cn.nome}`, nivel: "  📁 [Subpasta / Caderno]" });
-        cn.filhos.forEach(sub => {
-          options.push({ id: sub.id, nome: `${rn.nome} → ${cn.nome} → ${sub.nome}`, nivel: "    📄 [Caso Folha]" });
-        });
+    const options: {
+      id: string;
+      nome: string;
+      nivel: string;
+      nodeNome: string;
+      parentId: string | null;
+      tipo: string;
+    }[] = [];
+    const pushNodeOptions = (node: HierarchyTreeNode, depth: number, pathPrefix: string) => {
+      const displayPath = pathPrefix ? `${pathPrefix} → ${node.nome}` : node.nome;
+      const nivel =
+        depth === 0
+          ? "🏛️ [Matéria Raiz]"
+          : depth === 1
+          ? "  📁 [Subpasta / Caderno]"
+          : depth === 2
+          ? "    📄 [Caso Folha]"
+          : `${"  ".repeat(depth)}📂 [Subpasta]`;
+      options.push({
+        id: node.id,
+        nome: displayPath,
+        nivel,
+        nodeNome: node.nome,
+        parentId: node.parent_id,
+        tipo: node.tipo || (depth === 0 ? "materia" : depth === 1 ? "caderno" : "caso"),
       });
-    });
+      node.filhos.forEach((child) => pushNodeOptions(child, depth + 1, displayPath));
+    };
+    rawTree.finalRoots.forEach((rn) => pushNodeOptions(rn, 0, ""));
     return { rawTree, parentOptions: options };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dbNodes, questions, orgOverrides]);
@@ -3340,77 +3421,7 @@ export default function CadernosTab({
             </button>
           )}
 
-          {viewMode === "blocos" && (
-            <div className="flex items-center gap-1 bg-[#101526] p-0.5 rounded-xl border border-white/[0.08]">
-              <button
-                type="button"
-                onClick={() => setMateriasAbertas(new Set())}
-                title="Recolher todos os cadernos das matérias"
-                className="px-2 py-1.5 sm:py-1 text-[10px] text-slate-400 hover:text-white rounded-lg transition-colors flex items-center gap-1"
-              >
-                <ChevronRight size={11} />
-                <span>Recolher</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMateriasAbertas(new Set(materiasAgrupadas.map(m => m.id)))}
-                title="Expandir todos os cadernos das matérias"
-                className="px-2 py-1.5 sm:py-1 text-[10px] text-slate-400 hover:text-white rounded-lg transition-colors flex items-center gap-1"
-              >
-                <ChevronDown size={11} />
-                <span>Expandir</span>
-              </button>
-            </div>
-          )}
-
-          <div className="flex items-center gap-1 bg-[#101526] p-0.5 rounded-xl border border-white/[0.08] overflow-x-auto custom-scrollbar flex-nowrap max-w-full">
-            <button
-              onClick={() => setViewMode("blocos")}
-              className={`flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition-colors whitespace-nowrap ${
-                viewMode === "blocos"
-                  ? "bg-indigo-600 text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <LayoutGrid size={12} />
-              <span>Notion</span>
-            </button>
-            <button
-              onClick={() => setViewMode("arvore")}
-              className={`flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition-colors whitespace-nowrap ${
-                viewMode === "arvore"
-                  ? "bg-indigo-600 text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <FolderTree size={12} />
-              <span>Árvore</span>
-            </button>
-            <button
-              onClick={() => setViewMode("mapa")}
-              className={`flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition-colors whitespace-nowrap ${
-                viewMode === "mapa"
-                  ? "bg-indigo-600 text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-              aria-pressed={viewMode === "mapa"}
-              title="Visualizar cadernos e casos em trilhas de desempenho"
-            >
-              <ListTree size={12} />
-              <span>Mapa</span>
-            </button>
-            <button
-              onClick={() => setViewMode("caderno_plus")}
-              className={`flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-lg text-[10px] font-bold transition-colors whitespace-nowrap ${
-                viewMode === "caderno_plus" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
-              }`}
-              aria-pressed={viewMode === "caderno_plus"}
-              title="Painel completo de cadernos, casos e questões"
-            >
-              <Layers size={12} />
-              <span>Caderno+</span>
-            </button>
-          </div>
+          {/* Visualização exclusiva em Árvore */}
 
           {isAdminState && (
             <button
@@ -3614,338 +3625,29 @@ export default function CadernosTab({
         </div>
       </div>
 
-      {/* ── MODO 1: ÁRVORE HIERÁRQUICA COMPLETA (EXATAMENTE O PRINT DO USUÁRIO) ── */}
-      {viewMode === "caderno_plus" ? (
-        <div className="relative z-10 rounded-xl border border-white/[0.07] bg-[#0b101a] p-3 sm:p-5">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-white/[0.07] pb-3">
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.18em] text-slate-500">Visão detalhada</p>
-              <h3 className="mt-1 text-sm font-medium text-slate-200">Cadernos, casos e questões</h3>
-              <p className="mt-1 text-[10px] text-slate-500">Abra uma matéria e depois um caderno para acompanhar o desempenho de cada caso.</p>
-            </div>
-            <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0d1420] p-0.5">
-              <button type="button" onClick={() => {
-                setPainelMateriasAbertas(new Set(materiasFiltradas.map(m => m.id)));
-                setPainelCadernosAbertos(new Set(materiasFiltradas.flatMap(m => m.cadernos.map(c => c.id))));
-              }} className="rounded-md px-2 py-1 text-[10px] text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-200">Expandir tudo</button>
-              <button type="button" onClick={() => {
-                setPainelMateriasAbertas(new Set());
-                setPainelCadernosAbertos(new Set());
-              }} className="rounded-md px-2 py-1 text-[10px] text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-200">Recolher tudo</button>
-            </div>
-          </div>
-
-          <div className="mb-3 flex flex-wrap gap-2 text-[10px] text-slate-400">
-            <span className="rounded-md border border-white/[0.06] bg-white/[0.02] px-2 py-1">{materiasFiltradas.length} matérias</span>
-            <span className="rounded-md border border-white/[0.06] bg-white/[0.02] px-2 py-1">{materiasFiltradas.reduce((n, m) => n + m.cadernos.length, 0)} cadernos</span>
-            <span className="rounded-md border border-white/[0.06] bg-white/[0.02] px-2 py-1">{materiasFiltradas.reduce((n, m) => n + m.totalQuestoes, 0)} questões</span>
-          </div>
-
-          <div className="space-y-2">
-            {materiasFiltradas.map((mat) => {
-              const isMateriaAberta = painelMateriasAbertas.has(mat.id);
-              const materiaStat = materiasStats.get(mat.id) || { acertos: 0, erros: 0, duvidas: 0, pct: null };
-              const materiaRespondidas = materiaStat.acertos + materiaStat.erros;
-              const materiaAbertas = Math.max(0, mat.totalQuestoes - materiaRespondidas);
-              return (
-                <section key={mat.id} className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#0e1420]">
-                  <div className="flex w-full items-center justify-between gap-2 px-3 py-2.5 transition-colors hover:bg-white/[0.025]">
-                    <button type="button" aria-expanded={isMateriaAberta} onClick={() => setPainelMateriasAbertas(prev => {
-                      const next = new Set(prev);
-                      if (next.has(mat.id)) next.delete(mat.id); else next.add(mat.id);
-                      return next;
-                    })} className="flex flex-1 flex-wrap items-center justify-between gap-2 text-left min-w-0">
-                      <span className="flex min-w-0 items-center gap-2">
-                        <ChevronRight size={13} className={`shrink-0 text-slate-500 ${isMateriaAberta ? "rotate-90" : ""}`} />
-                        <span className="text-sm">{mat.icone}</span>
-                        <span className="truncate text-xs font-normal text-slate-200">{mat.nome}</span>
-                        <span className="shrink-0 text-[10px] text-slate-500">{mat.totalQuestoes} q.</span>
-                      </span>
-                      <span className="flex items-center gap-2 text-[10px] tabular-nums">
-                        <span className="text-rose-400">× {materiaStat.erros}</span>
-                        <span className="text-emerald-400">✓ {materiaStat.acertos}</span>
-                        <span className="hidden text-amber-400 sm:inline">⚑ {materiaStat.duvidas}</span>
-                        <span className="text-slate-500">{materiaAbertas} abertas</span>
-                        <span className="min-w-9 rounded border border-white/[0.08] px-1.5 py-0.5 text-center text-slate-300">{materiaStat.pct === null ? "—" : `${materiaStat.pct}%`}</span>
-                      </span>
-                    </button>
-                    {isAdminState && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteDisciplina(mat)}
-                        title={`Excluir disciplina "${mat.nome}"`}
-                        className="p-1.5 rounded border border-rose-500/20 bg-rose-500/10 text-rose-400 hover:text-rose-200 hover:bg-rose-500/20 transition-colors shrink-0"
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                    )}
-                  </div>
-
-                  {isMateriaAberta && <div className="space-y-1.5 border-t border-white/[0.05] px-2 py-2 sm:px-3">
-                    {mat.cadernos.map((caderno) => {
-                      const isCadernoAberto = painelCadernosAbertos.has(caderno.id);
-                      const cases = caderno.casos.length ? caderno.casos : [{ id: caderno.id, nome: caderno.nome, questoes: caderno.questoes }];
-                      const cStat = cadernosStats.get(caderno.id) || { acertos: 0, erros: 0, duvidas: 0, pct: null };
-                      return (
-                        <article key={caderno.id} className="overflow-hidden rounded-md border border-white/[0.06] bg-[#101723]">
-                          <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2">
-                            <button type="button" aria-expanded={isCadernoAberto} onClick={() => setPainelCadernosAbertos(prev => {
-                              const next = new Set(prev);
-                              if (next.has(caderno.id)) next.delete(caderno.id); else next.add(caderno.id);
-                              return next;
-                            })} className="flex min-w-0 items-center gap-1.5 text-left">
-                              <ChevronRight size={11} className={`shrink-0 text-slate-500 ${isCadernoAberto ? "rotate-90" : ""}`} />
-                              <Folder size={12} className="shrink-0 text-indigo-300/80" />
-                              <span className="truncate text-[11px] font-normal text-slate-200">{caderno.nome}</span>
-                              <span className="shrink-0 text-[9px] text-slate-500">{caderno.questoes.length} q. · {cases.length} casos</span>
-                            </button>
-                            <div className="flex shrink-0 items-center gap-2 text-[9px] tabular-nums">
-                              <span className="text-rose-400">× {cStat.erros}</span><span className="text-emerald-400">✓ {cStat.acertos}</span>
-                              <span className="text-amber-400">⚑ {cStat.duvidas}</span>
-                              <span className="text-slate-500">{Math.max(0, caderno.questoes.length - cStat.acertos - cStat.erros)} abertas</span>
-                              <span className="min-w-8 rounded border border-white/[0.07] px-1 py-0.5 text-center text-slate-300">{cStat.pct === null ? "—" : `${cStat.pct}%`}</span>
-                              {isAdminState && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteCaderno(caderno)}
-                                  title={`Excluir caderno "${caderno.nome}"`}
-                                  className="p-1 rounded border border-rose-500/20 bg-rose-500/10 text-rose-400 hover:text-rose-200 hover:bg-rose-500/20 transition-colors"
-                                >
-                                  <Trash2 size={10} />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {isCadernoAberto && <div className="space-y-2 border-t border-white/[0.05] p-2.5">
-                            {cases.map((caso) => {
-                              const correct = caso.questoes.filter(q => userAnswers[String(q.id)]?.isCorrect === true).length;
-                              const wrong = caso.questoes.filter(q => userAnswers[String(q.id)]?.isCorrect === false).length;
-                              const doubts = caso.questoes.filter(q => duvidas.has(String(q.id))).length;
-                              const open = Math.max(0, caso.questoes.length - correct - wrong);
-                              const pct = correct + wrong > 0 ? Math.round(correct / (correct + wrong) * 100) : null;
-                              return (
-                                <section key={caso.id} className="rounded-md border border-white/[0.05] bg-[#0c121c] p-2.5">
-                                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.05] pb-2">
-                                    <div className="flex min-w-0 items-center gap-1.5">
-                                      <ChevronRight size={10} className="shrink-0 text-slate-600" />
-                                      <span className="truncate text-[10px] font-normal text-slate-300" title={caso.nome}>{caso.nome}</span>
-                                      <span className="shrink-0 text-[9px] text-slate-500">{caso.questoes.length} q.</span>
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-2 text-[9px] tabular-nums">
-                                      <span className="text-rose-400">× {wrong} erros</span>
-                                      <span className="text-emerald-400">✓ {correct} acertos</span>
-                                      <span className="text-amber-400">⚑ {doubts} dúvidas</span>
-                                      <span className="text-slate-500">{open} abertas</span>
-                                      <span className="min-w-8 rounded border border-white/[0.07] px-1 py-0.5 text-center text-slate-300">{pct === null ? "—" : `${pct}%`}</span>
-                                      {isAdminState && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setSubcasoToMove({
-                                              id: caso.id,
-                                              nome: caso.nome,
-                                              cadernoId: caderno.id,
-                                              cadernoNome: caderno.nome,
-                                              questoes: caso.questoes,
-                                            })
-                                          }
-                                          title={`Mover subcaso "${caso.nome}" para outro caderno`}
-                                          className="inline-flex items-center gap-1 rounded border border-indigo-500/25 bg-indigo-500/10 px-1.5 py-0.5 text-[9px] text-indigo-300 hover:bg-indigo-500/20 transition-colors"
-                                        >
-                                          <FolderInput size={10} />
-                                          <span>Mover</span>
-                                        </button>
-                                      )}
-                                    </div>
-                                  </div>
-                                  <div className="mt-2 flex flex-wrap gap-1.5">
-                                    {(expandedCasosView.has(`cp:${caso.id}`) ? caso.questoes : caso.questoes.slice(0, 60)).map((q, index) => {
-                                      const answer = userAnswers[String(q.id)];
-                                      const doubt = duvidas.has(String(q.id));
-                                      const qStatus = answer ? (answer.isCorrect ? "Acertou" : "Errou") : doubt ? "Dúvida · não respondida" : "Não respondida";
-                                      const { idq, idg, idtec } = getQuestionIds(q);
-                                      const ord = (q as any).Ordem ?? (q as any).ordem;
-                                      const qId = idq || idg || idtec || `#${q.id}`;
-                                      const category = CATEGORIES.find(c => c.key === resolveCategory(q));
-                                      return (
-                                        <button key={q.id} type="button" onClick={() => handleOpenQuestionInModal(q, caso.questoes)} title={`Ordem #${ord || index + 1} · ${qId} · ${qStatus} · ${category?.label || "Média"}`} className={`inline-flex items-center gap-1 rounded border px-2.5 py-1.5 sm:px-1.5 sm:py-1 text-[10.5px] sm:text-[9px] transition-colors hover:border-indigo-400/40 ${answer ? (answer.isCorrect ? "border-emerald-500/20 bg-emerald-500/[0.06] text-emerald-300" : "border-rose-500/20 bg-rose-500/[0.06] text-rose-300") : doubt ? "border-amber-500/20 bg-amber-500/[0.05] text-amber-300" : "border-white/[0.07] bg-white/[0.02] text-slate-400"}`}>
-                                          <span className="text-slate-500">#{ord ?? index + 1}</span><span>{qId}</span>
-                                          <span className="hidden border-l border-current/20 pl-1 text-[8px] opacity-70 sm:inline">{category?.label || "Média"}</span>
-                                        </button>
-                                      );
-                                    })}
-                                    {caso.questoes.length > 60 && !expandedCasosView.has(`cp:${caso.id}`) && (
-                                      <button
-                                        type="button"
-                                        onClick={() => setExpandedCasosView(prev => new Set(prev).add(`cp:${caso.id}`))}
-                                        className="inline-flex items-center rounded border border-indigo-500/25 bg-indigo-500/10 px-2 py-1 text-[10px] font-normal text-indigo-300 hover:bg-indigo-500/20 transition-colors"
-                                      >
-                                        +{caso.questoes.length - 60} questões
-                                      </button>
-                                    )}
-                                    {caso.questoes.length === 0 && <span className="text-[9px] text-slate-600">Este caso ainda não tem questões.</span>}
-                                  </div>
-                                </section>
-                              );
-                            })}
-                          </div>}
-                        </article>
-                      );
-                    })}
-                    {mat.cadernos.length === 0 && <p className="px-2 py-3 text-[10px] text-slate-500">Nenhum caderno nesta matéria.</p>}
-                  </div>}
-                </section>
-              );
-            })}
-          </div>
+      {/* ── VISUALIZAÇÃO EXCLUSIVA EM ÁRVORE HIERÁRQUICA ── */}
+      {treeRoots.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-20 gap-3 text-center bg-[#0d1220] border border-white/[0.06] rounded-2xl relative z-10">
+          <BookOpen size={32} className="text-slate-700" />
+          <p className="text-xs font-medium text-slate-400">
+            Nenhum caderno ou questão encontrada
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearch("");
+              setMateriaFiltro("Todas");
+              setCadernoFiltro("Todos");
+              setPlataformaFiltro("todas");
+              setBancaFiltro("Todas");
+              setStatusFiltro("todas");
+            }}
+            className="text-[11px] text-indigo-400 hover:text-indigo-300 font-medium"
+          >
+            Limpar filtros
+          </button>
         </div>
-      ) : viewMode === "mapa" ? (
-        <div className="relative z-10 rounded-xl border border-white/[0.07] bg-[#0b101a] p-3 sm:p-5">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-2 border-b border-white/[0.07] pb-3">
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.18em] text-slate-500">Cadernos · casos</p>
-              <h3 className="mt-1 text-sm font-medium text-slate-200">Mapa de desempenho</h3>
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-              <div className="flex items-center gap-x-3 text-[10px] text-slate-400">
-              <span className="inline-flex items-center gap-1"><X size={10} className="text-rose-400" /> Erros</span>
-              <span className="inline-flex items-center gap-1"><Check size={10} className="text-emerald-400" /> Acertos</span>
-              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm border border-slate-600" /> Não respondidas</span>
-              <span className="inline-flex items-center gap-1"><Flag size={9} className="text-amber-400" /> Dúvidas</span>
-              </div>
-              <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0d1420] p-0.5">
-                <button type="button" onClick={() => setMapaCadernosAbertos(new Set(materiasFiltradas.flatMap(mat => mat.cadernos.map(caderno => caderno.id))))} className="rounded-md px-2 py-1 text-[10px] text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-200">Expandir</button>
-                <button type="button" onClick={() => setMapaCadernosAbertos(new Set())} className="rounded-md px-2 py-1 text-[10px] text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-slate-200">Recolher</button>
-              </div>
-            </div>
-          </div>
-
-          {materiasFiltradas.length === 0 ? (
-            <p className="py-10 text-center text-xs text-slate-500">Nenhum caderno encontrado.</p>
-          ) : (
-            <div className="space-y-5">
-              {materiasFiltradas.map((mat) => (
-                <section key={mat.id} className="min-w-0">
-                  <div className="mb-2 flex items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs opacity-80">{mat.icone}</span>
-                      <h4 className="text-xs font-normal text-slate-200 truncate">{mat.nome}</h4>
-                      <span className="text-[10px] text-slate-500 shrink-0">{mat.totalQuestoes} questões</span>
-                    </div>
-                    {isAdminState && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteDisciplina(mat)}
-                        title={`Excluir disciplina "${mat.nome}"`}
-                        className="p-1 rounded border border-rose-500/20 bg-rose-500/10 text-rose-400 hover:text-rose-200 hover:bg-rose-500/20 transition-colors shrink-0"
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="relative ml-1 space-y-2 border-l border-slate-700/70 pl-4 sm:ml-3 sm:pl-6">
-                    {mat.cadernos.map((caderno) => {
-                      const stat = cadernosStats.get(caderno.id) || { acertos: 0, erros: 0, duvidas: 0, pct: null };
-                      const totalRespondidas = stat.acertos + stat.erros;
-                      const naoRespondidas = Math.max(0, caderno.questoes.length - totalRespondidas);
-                      const casos = caderno.casos.length ? caderno.casos : [{ id: caderno.id, nome: caderno.nome, questoes: caderno.questoes }];
-                      const isMapaCadernoAberto = mapaCadernosAbertos.has(caderno.id);
-                      return (
-                        <article key={caderno.id} className="relative rounded-lg border border-white/[0.07] bg-[#101622] px-3 py-2.5 sm:px-4">
-                          <span className="absolute -left-[21px] top-4 h-px w-4 bg-slate-700 sm:-left-[25px] sm:w-6" />
-                          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                            <button type="button" onClick={() => setMapaCadernosAbertos(prev => {
-                              const next = new Set(prev);
-                              if (next.has(caderno.id)) next.delete(caderno.id);
-                              else next.add(caderno.id);
-                              return next;
-                            })} aria-expanded={isMapaCadernoAberto} className="flex min-w-0 items-center gap-2 text-left">
-                              <ChevronRight size={12} className={`shrink-0 text-slate-500 ${isMapaCadernoAberto ? "rotate-90" : ""}`} />
-                              <Folder size={13} className="shrink-0 text-indigo-300/80" />
-                              <span className="truncate text-xs font-normal text-slate-200">{caderno.nome}</span>
-                              <span className="shrink-0 text-[10px] text-slate-500">{caderno.questoes.length} q.</span>
-                            </button>
-                            <div className="flex shrink-0 items-center gap-2 text-[10px] tabular-nums">
-                              <span className="inline-flex items-center gap-1 text-rose-400/90"><X size={10} />{stat.erros}</span>
-                              <span className="inline-flex items-center gap-1 text-emerald-400/90"><Check size={10} />{stat.acertos}</span>
-                              <span className="text-slate-500">{naoRespondidas} abertas</span>
-                              {stat.duvidas > 0 && <span className="inline-flex items-center gap-1 text-amber-400"><Flag size={9} />{stat.duvidas}</span>}
-                              <span className="min-w-9 rounded border border-white/[0.08] px-1.5 py-0.5 text-center text-slate-300">{stat.pct === null ? "—" : `${stat.pct}%`}</span>
-                              {isAdminState && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteCaderno(caderno)}
-                                  title={`Excluir caderno "${caderno.nome}"`}
-                                  className="p-1 rounded border border-rose-500/20 bg-rose-500/10 text-rose-400 hover:text-rose-200 hover:bg-rose-500/20 transition-colors"
-                                >
-                                  <Trash2 size={11} />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {isMapaCadernoAberto && <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-3 border-t border-white/[0.05] pt-2.5">
-                            {casos.map((caso) => {
-                              const caseCorrect = caso.questoes.filter(q => userAnswers[String(q.id)]?.isCorrect === true).length;
-                              const caseWrong = caso.questoes.filter(q => userAnswers[String(q.id)]?.isCorrect === false).length;
-                              const caseDoubt = caso.questoes.filter(q => duvidas.has(String(q.id))).length;
-                              const caseOpen = Math.max(0, caso.questoes.length - caseCorrect - caseWrong);
-                              return (
-                                <div key={caso.id} className="min-w-0 max-w-full">
-                                    <div className="mb-1.5 flex items-center gap-1.5 text-[10px] text-slate-400">
-                                      <ChevronRight size={10} className="shrink-0 text-slate-600" />
-                                      <span className="max-w-full sm:max-w-[280px] truncate" title={caso.nome}>{caso.nome}</span>
-                                      <span className="shrink-0 text-slate-600">{caso.questoes.length} q.</span>
-                                    </div>
-                                    <div className="flex flex-wrap gap-1 sm:gap-[3px] pl-2 sm:pl-4" aria-label={`${caso.nome}: ${caseCorrect} acertos, ${caseWrong} erros, ${caseOpen} não respondidas${caseDoubt ? `, ${caseDoubt} dúvidas` : ""}`}>
-                                      {(expandedCasosView.has(`mp:${caso.id}`) ? caso.questoes : caso.questoes.slice(0, 100)).map((q, idx) => {
-                                        const answer = userAnswers[String(q.id)];
-                                        const markedDoubt = duvidas.has(String(q.id));
-                                        const statusClass = answer
-                                          ? answer.isCorrect
-                                            ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-300"
-                                            : "border-rose-500/60 bg-rose-500/20 text-rose-300"
-                                          : markedDoubt
-                                            ? "border-amber-500/50 bg-amber-500/10 text-amber-300"
-                                            : "border-slate-600/70 bg-[#0b1019] text-slate-600";
-                                        return (
-                                          <button
-                                            key={q.id}
-                                            type="button"
-                                            onClick={() => handleOpenQuestionInModal(q, caso.questoes)}
-                                            title={`Questão ${idx + 1}${answer ? (answer.isCorrect ? " · Acerto" : " · Erro") : markedDoubt ? " · Dúvida" : " · Não respondida"}`}
-                                            className={`flex h-7 w-7 sm:h-[15px] sm:w-[15px] items-center justify-center rounded-[4px] sm:rounded-[3px] border transition-colors hover:brightness-125 ${statusClass}`}
-                                          >
-                                            {answer ? (answer.isCorrect ? <Check size={11} className="sm:w-[9px] sm:h-[9px]" /> : <X size={11} className="sm:w-[9px] sm:h-[9px]" />) : markedDoubt ? <Flag size={9} className="sm:w-[7px] sm:h-[7px]" /> : null}
-                                          </button>
-                                        );
-                                      })}
-                                      {caso.questoes.length > 100 && !expandedCasosView.has(`mp:${caso.id}`) && (
-                                        <button
-                                          type="button"
-                                          onClick={() => setExpandedCasosView(prev => new Set(prev).add(`mp:${caso.id}`))}
-                                          className="px-1.5 h-7 sm:h-[15px] rounded-[3px] border border-indigo-500/30 bg-indigo-500/10 text-[9px] text-indigo-300 hover:bg-indigo-500/20 transition-colors"
-                                        >
-                                          +{caso.questoes.length - 100}
-                                        </button>
-                                      )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>}
-                        </article>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : viewMode === "arvore" ? (
+      ) : (
         <div className="flex flex-col gap-2 p-3 sm:p-4 bg-[#0d1220] rounded-xl border border-white/[0.07] relative z-10 min-w-0">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-white/[0.06] pb-2 mb-2">
             <span className="text-xs sm:text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
@@ -4019,291 +3721,6 @@ export default function CadernosTab({
             ))}
           </div>
         </div>
-      ) : (
-        /* ── MODO 2: LISTA DE MATÉRIAS E CADERNOS NOTION ── */
-        materiasFiltradas.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 gap-3 text-center bg-[#101526]/80 border border-white/[0.06] rounded-2xl relative z-10">
-            <BookOpen size={32} className="text-slate-700" />
-            <p className="text-[12px] font-black text-slate-500 uppercase tracking-widest">
-              Nenhum caderno encontrado
-            </p>
-            <button
-              onClick={() => {
-                setSearch("");
-                setMateriaFiltro("Todas");
-                setCadernoFiltro("Todos");
-                setPlataformaFiltro("todas");
-                setBancaFiltro("Todas");
-                setStatusFiltro("todas");
-              }}
-              className="text-[11px] text-indigo-400 hover:text-indigo-300 font-bold"
-            >
-              Limpar filtros
-            </button>
-          </div>
-        ) : (
-          <div className="flex w-full flex-col gap-3 relative z-10">
-            {materiasFiltradas.map((mat) => {
-              // Estatísticas pré-computadas da matéria (instantâneo)
-              const mStat = materiasStats.get(mat.id) || { acertos: 0, erros: 0, duvidas: 0, pct: null };
-              const mAcertos = mStat.acertos;
-              const mErros = mStat.erros;
-              const mDuvidas = mStat.duvidas;
-              const mPct = mStat.pct;
-              const mTotal = mat.totalQuestoes;
-              const isRecolhido = !materiasAbertas.has(mat.id);
-
-              const mAproveitamentoClasses =
-                mPct === null
-                  ? "border-white/[0.04] text-slate-500 bg-white/[0.015]"
-                  : mPct >= 70
-                  ? "border-emerald-500/20 text-emerald-400/90 bg-emerald-500/5 font-light"
-                  : mPct >= 50
-                  ? "border-amber-500/20 text-amber-400/90 bg-amber-500/5 font-light"
-                  : "border-rose-500/20 text-rose-400/90 bg-rose-500/5 font-light";
-
-              return (
-                <div
-                  key={mat.id}
-                  className="flex flex-col bg-[#0d1220] border border-white/[0.07] rounded-xl p-2.5 sm:p-3 gap-1.5 transition-colors hover:border-white/[0.12]"
-                >
-                  {/* ── CABEÇALHO DA MATÉRIA (recolher/expandir + excluir disciplina para Admin) ── */}
-                  <div
-                    className={`w-full flex items-center justify-between gap-1.5 sm:gap-2 pb-2 sm:pb-1.5 px-1.5 rounded-lg hover:bg-white/[0.03] transition-colors ${
-                      isRecolhido ? "" : "border-b border-white/[0.04]"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => toggleRecolherMateria(mat.id)}
-                      className="flex-1 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-1.5 sm:gap-2 cursor-pointer select-none text-left min-w-0"
-                      title={isRecolhido ? `Expandir ${mat.cadernos.length} cadernos` : "Recolher cadernos"}
-                    >
-                      <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 w-full sm:w-auto">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <ChevronDown
-                            size={13}
-                            className={`shrink-0 ${
-                              isRecolhido ? "-rotate-90 text-slate-500" : "rotate-0 text-indigo-400"
-                            }`}
-                          />
-                          <span className="w-1 h-1 rounded-full bg-indigo-400/80 shrink-0" />
-                          <span className="text-xs shrink-0 opacity-80">{mat.icone}</span>
-                          <h3 className="text-xs font-normal text-slate-200 truncate">
-                            {mat.nome}
-                          </h3>
-                        </div>
-
-                        {/* No mobile, contagem de cadernos vai ao lado do título */}
-                        <span className="sm:hidden text-[9px] font-light text-slate-400 font-mono bg-white/[0.03] px-1.5 py-0.5 rounded border border-white/[0.06] shrink-0">
-                          {mat.cadernos.length} cad.
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0 flex-nowrap whitespace-nowrap overflow-x-auto custom-scrollbar py-0.5">
-                        <div className="flex items-center gap-1.5 sm:gap-2 text-[10px] font-light shrink-0 select-none flex-nowrap whitespace-nowrap tabular-nums">
-                          <span className="text-slate-500 font-light">{mTotal} <span className="hidden sm:inline">quest.</span><span className="sm:hidden">q.</span></span>
-                          <span className="text-emerald-400/80 flex items-center gap-0.5">
-                            <Check size={9} className="stroke-[1.5]" />
-                            {mAcertos}
-                          </span>
-                          <span className="text-rose-400/80 flex items-center gap-0.5">
-                            <X size={9} className="stroke-[1.5]" />
-                            {mErros}
-                          </span>
-                          <span className="text-amber-400/80 flex items-center gap-0.5">
-                            <Flag size={8} />
-                            {mDuvidas}
-                          </span>
-                          <span className={`px-1.5 py-0.2 rounded border text-[9px] font-light tabular-nums ${mAproveitamentoClasses}`}>
-                            {mPct === null ? "—" : `${mPct}%`}
-                          </span>
-                        </div>
-
-                        {/* No desktop, contagem de cadernos fica no final */}
-                        <span className="hidden sm:inline-block text-[9.5px] font-light text-slate-500 font-mono bg-white/[0.02] px-1.5 py-0.2 rounded border border-white/[0.04] shrink-0">
-                          {mat.cadernos.length} caderno{mat.cadernos.length > 1 ? "s" : ""}
-                        </span>
-                      </div>
-                    </button>
-
-                    {isAdminState && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteDisciplina(mat)}
-                        title={`Excluir disciplina "${mat.nome}" (Admin)`}
-                        className="w-8 h-8 sm:w-6 sm:h-6 flex items-center justify-center rounded border border-rose-500/25 bg-rose-500/10 text-rose-400 hover:text-rose-100 active:bg-rose-500/30 hover:border-rose-500/50 hover:bg-rose-500/25 transition-colors cursor-pointer shrink-0"
-                      >
-                        <Trash2 size={12} className="sm:w-[10px] sm:h-[10px]" />
-                      </button>
-                    )}
-                  </div>
-
-                  {/* ── LISTA DE CADERNOS DENTRO DA MATÉRIA (Exibe quando não recolhido) ── */}
-                  {!isRecolhido && (
-                    <div className="flex flex-col gap-1 mt-0.5">
-                      {mat.cadernos.map((caderno, cadernoIndex) => {
-                      // Estatísticas pré-computadas do caderno (instantâneo)
-                      const cStat = cadernosStats.get(caderno.id) || { acertos: 0, erros: 0, duvidas: 0, pct: null };
-                      const cAcertos = cStat.acertos;
-                      const cErros = cStat.erros;
-                      const cDuvidas = cStat.duvidas;
-                      const cPct = cStat.pct;
-                      const cTotal = caderno.questoes.length;
-
-                      const cAproveitamentoClasses =
-                        cPct === null
-                          ? "border-white/[0.04] text-slate-500 bg-white/[0.015]"
-                          : cPct >= 70
-                          ? "border-emerald-500/20 text-emerald-400/90 bg-emerald-500/5 font-light"
-                          : cPct >= 50
-                          ? "border-amber-500/20 text-amber-400/90 bg-amber-500/5 font-light"
-                          : "border-rose-500/20 text-rose-400/90 bg-rose-500/5 font-light";
-
-                      return (
-                        <div
-                          key={caderno.id}
-                          draggable={isAdminState}
-                          onDragStart={(event) => {
-                            event.stopPropagation();
-                            setDraggingCadernoId(caderno.id);
-                            event.dataTransfer.setData("application/x-estudos-caderno", caderno.id);
-                            event.dataTransfer.effectAllowed = "move";
-                          }}
-                          onDragEnd={() => {
-                            setDraggingCadernoId(null);
-                            setDragOverCadernoId(null);
-                          }}
-                          onDragOver={(e) => {
-                            e.preventDefault();
-                            const isCadernoDrag = e.dataTransfer.types.includes("application/x-estudos-caderno");
-                            e.dataTransfer.dropEffect = isCadernoDrag ? "move" : "copy";
-                            if (isCadernoDrag && draggingCadernoId !== caderno.id) setDragOverCadernoId(caderno.id);
-                          }}
-                          onDrop={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            const movedCadernoId = e.dataTransfer.getData("application/x-estudos-caderno");
-                            if (movedCadernoId && movedCadernoId !== caderno.id) {
-                              void handleReorderCadernos(mat.id, movedCadernoId, caderno.id);
-                              setDraggingCadernoId(null);
-                              setDragOverCadernoId(null);
-                              return;
-                            }
-                            const qId = e.dataTransfer.getData("questao_id") || e.dataTransfer.getData("text/plain");
-                            if (qId) {
-                              handleDropQuestion(qId, caderno.id);
-                            }
-                          }}
-                          onDragLeave={(event) => {
-                            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOverCadernoId(null);
-                          }}
-                          className={`flex flex-col gap-2 sm:grid min-h-11 sm:grid-cols-[minmax(0,1fr)_120px_auto] sm:items-center sm:gap-4 px-3 sm:px-4 py-2.5 sm:py-1.5 rounded-md border-b border-white/[0.05] transition-colors group cursor-pointer ${
-                            draggingCadernoId === caderno.id ? "opacity-40" : ""
-                          } ${dragOverCadernoId === caderno.id ? "ring-2 ring-indigo-400/70 bg-indigo-500/10" : ""} ${
-                            cadernoIndex % 2 === 0
-                              ? "bg-[#101623] hover:bg-[#182131]"
-                              : "bg-[#0c111c] hover:bg-[#151d2a]"
-                          }`}
-                          onClick={() => setSelectedCadernoId(caderno.id)}
-                        >
-                          {/* Nome do caderno */}
-                          <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 w-full sm:w-auto">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="text-[10px] text-slate-600 group-hover:text-slate-400 shrink-0">→</span>
-                              <span className="text-[11px] shrink-0 opacity-75">📝</span>
-                              <span className="text-[12.5px] sm:text-xs font-normal text-slate-300 group-hover:text-white truncate min-w-0">
-                                {caderno.nome}
-                              </span>
-                            </div>
-                            <span className="shrink-0 rounded bg-white/[0.04] px-1.5 py-0.5 text-[9px] leading-none text-slate-500">
-                              {cTotal} <span className="hidden sm:inline">quest.</span><span className="sm:hidden">q.</span>
-                            </span>
-                          </div>
-
-                          {/* Row 2 on mobile: Stats + Actions */}
-                          <div className="flex items-center justify-between sm:contents gap-2 w-full">
-                            {/* Status em colunas compactas no mobile e fixas no desktop */}
-                            <div className="flex sm:grid sm:w-[120px] sm:grid-cols-[28px_28px_28px_36px] items-center gap-2 sm:gap-0 justify-items-center whitespace-nowrap tabular-nums shrink-0">
-                              <span className="sm:w-7 text-center text-emerald-400/80 font-light inline-flex justify-center items-center gap-0.5 text-[10px]" title="Acertos">
-                                <Check size={9} className="stroke-[1.5]" />{cAcertos}
-                              </span>
-                              <span className="sm:w-7 text-center text-rose-400/80 font-light inline-flex justify-center items-center gap-0.5 text-[10px]" title="Erros">
-                                <X size={9} className="stroke-[1.5]" />{cErros}
-                              </span>
-                              <span className="sm:w-7 text-center text-amber-400/80 font-light inline-flex justify-center items-center gap-0.5 text-[10px]" title="Dúvidas">
-                                {cDuvidas > 0 ? <><Flag size={8} />{cDuvidas}</> : <span className="invisible text-[0px] sm:text-[10px]">0</span>}
-                              </span>
-                              <span className={`sm:w-9 text-center px-1.5 sm:px-1 py-0.5 sm:py-0.2 rounded border text-[9px] font-light ${cAproveitamentoClasses}`}>
-                                {cPct === null ? "—" : `${cPct}%`}
-                              </span>
-                            </div>
-
-                            {/* Botão revisar erros + abrir + ações administrativas com touch targets confortáveis */}
-                            <div className="flex items-center gap-1.5 sm:gap-1 shrink-0">
-                              {cErros > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    const errQs = caderno.questoes.filter(q => userAnswers[String(q.id)]?.isCorrect === false);
-                                    if (errQs.length > 0) handleOpenQuestionInModal(errQs[0], errQs);
-                                  }}
-                                  title={`Revisar ${cErros} erro(s) deste caderno`}
-                                  className="inline-flex items-center gap-1 px-2 sm:px-1.5 py-1 sm:py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-[10px] sm:text-[9.5px] font-semibold text-rose-300 transition-colors"
-                                >
-                                  <Play size={8} fill="currentColor" /> Erros
-                                </button>
-                              )}
-                              {isAdminState && (
-                                <div className="flex items-center gap-0.5" onClick={(event) => event.stopPropagation()}>
-                                  <span className="flex h-8 w-8 sm:h-6 sm:w-6 cursor-grab items-center justify-center rounded border border-white/[0.08] bg-white/[0.03] text-slate-500 active:cursor-grabbing" title="Arraste para reorganizar este caderno">
-                                    <GripVertical size={13} className="sm:w-3 sm:h-3" />
-                                  </span>
-                                </div>
-                              )}
-                              <span
-                                title="Abrir visão dedicada deste caderno"
-                                className="w-8 h-8 sm:w-5 sm:h-5 flex items-center justify-center rounded border border-white/[0.05] bg-white/[0.02] text-slate-500 group-hover:text-slate-300 group-hover:border-white/[0.10] transition-colors"
-                              >
-                                <ChevronRight size={14} className="sm:w-[11px] sm:h-[11px]" />
-                              </span>
-
-                              {isAdminState && (
-                                <div
-                                  className="flex items-center gap-1 select-none shrink-0"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenRenameCaso(caderno.id, caderno.nome)}
-                                    title="Renomear este caderno (Admin)"
-                                    className="w-8 h-8 sm:w-5 sm:h-5 flex items-center justify-center rounded border border-white/[0.08] bg-white/[0.04] text-slate-400 hover:text-amber-300 active:bg-amber-500/20 hover:border-amber-500/30 hover:bg-amber-500/10 transition-colors cursor-pointer"
-                                  >
-                                    <Pencil size={12} className="sm:w-[10px] sm:h-[10px]" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteCaderno(caderno)}
-                                    title={caderno.questoes.length > 0 ? `Excluir caderno e suas ${caderno.questoes.length} questões (Admin)` : "Excluir este caderno (Admin)"}
-                                    className="w-8 h-8 sm:w-5 sm:h-5 flex items-center justify-center rounded border border-rose-500/25 bg-rose-500/10 text-rose-400 hover:text-rose-100 active:bg-rose-500/30 hover:border-rose-500/50 hover:bg-rose-500/25 transition-colors cursor-pointer"
-                                  >
-                                    <Trash2 size={12} className="sm:w-[10px] sm:h-[10px]" />
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                </div>
-              );
-            })}
-          </div>
-        )
       )}
 
       {/* ── MODAL DE CRIAR NOVA PASTA / CADERNO ── */}

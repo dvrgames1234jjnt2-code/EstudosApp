@@ -73,11 +73,11 @@ button, a, select, input, textarea, label {
   }
 
   .glass {
-    @apply bg-[#0F172A]/95 border border-white/5;
+    @apply bg-[#202020]/95 border border-white/[0.07];
   }
 
   .glass-hover {
-    @apply hover:bg-[#0F172A] hover:border-white/10 transition-colors duration-100;
+    @apply hover:bg-[#242424] hover:border-white/[0.12] transition-colors duration-100;
   }
 
   .custom-scrollbar::-webkit-scrollbar {
@@ -87,11 +87,11 @@ button, a, select, input, textarea, label {
     background: rgba(255, 255, 255, 0.01);
   }
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: rgba(59, 130, 246, 0.25);
+    background: rgba(255, 255, 255, 0.16);
     border-radius: 10px;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: rgba(59, 130, 246, 0.5);
+    background: rgba(255, 255, 255, 0.28);
   }
 }
 
@@ -104,9 +104,100 @@ button, a, select, input, textarea, label {
   }
 }
 
+@keyframes vitrineOrbit {
+  0% {
+    transform: rotateX(7deg) rotateY(-24deg);
+  }
+  100% {
+    transform: rotateX(7deg) rotateY(336deg);
+  }
+}
+
+@keyframes vitrineCoverFlip {
+  0%, 3% {
+    transform: translateZ(7px) rotateY(0deg);
+  }
+  10%, 21% {
+    transform: translateZ(7px) rotateY(-54deg);
+  }
+  29%, 100% {
+    transform: translateZ(7px) rotateY(0deg);
+  }
+}
+
+@keyframes vitrinePageFlip1 {
+  0%, 6% {
+    transform: translateZ(6px) rotateY(0deg);
+  }
+  13%, 20% {
+    transform: translateZ(6px) rotateY(-44deg);
+  }
+  28%, 100% {
+    transform: translateZ(6px) rotateY(0deg);
+  }
+}
+
+@keyframes vitrinePageFlip2 {
+  0%, 9% {
+    transform: translateZ(5px) rotateY(0deg);
+  }
+  15%, 19% {
+    transform: translateZ(5px) rotateY(-31deg);
+  }
+  27%, 100% {
+    transform: translateZ(5px) rotateY(0deg);
+  }
+}
+
+@keyframes vitrinePageFlip3 {
+  0%, 11% {
+    transform: translateZ(4px) rotateY(0deg);
+  }
+  17%, 19% {
+    transform: translateZ(4px) rotateY(-18deg);
+  }
+  26%, 100% {
+    transform: translateZ(4px) rotateY(0deg);
+  }
+}
+
+.vitrine-book-orbit {
+  animation: vitrineOrbit 12s linear infinite;
+  will-change: transform;
+}
+
+.vitrine-cover-flip {
+  animation: vitrineCoverFlip 12s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: transform;
+}
+
+.vitrine-page-1 {
+  animation: vitrinePageFlip1 12s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: transform;
+}
+
+.vitrine-page-2 {
+  animation: vitrinePageFlip2 12s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: transform;
+}
+
+.vitrine-page-3 {
+  animation: vitrinePageFlip3 12s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .flashcard-3d-inner {
     transition-duration: 120ms !important;
   }
+  .vitrine-book-orbit {
+    animation: none !important;
+    transform: rotateX(6deg) rotateY(-18deg) !important;
+  }
+  .vitrine-cover-flip,
+  .vitrine-page-1,
+  .vitrine-page-2,
+  .vitrine-page-3 {
+    animation: none !important;
+  }
 }
-

@@ -7,8 +7,8 @@ import {
   BookMarked, RefreshCw, X, Check, Play, Eye, EyeOff,
   Triangle, Flag, History, LayoutGrid, Maximize2, Minimize2, ZoomIn, ZoomOut, RotateCcw, Moon, Sun,
   Clock, HelpCircle, Filter, Flame, Calendar, BarChart3, Target, AlertTriangle,
-  GripVertical, ArrowUp, ArrowDown, MoreVertical, Database, Printer, ListTree, Tag,
-  Ban, Trophy, FolderPlus, FolderInput, Pencil, FilePlus2, Folder, FileText
+  GripVertical, ArrowUp, ArrowDown, MoreVertical, MoreHorizontal, Database, Printer, ListTree, Tag,
+  Ban, Trophy, FolderPlus, FolderInput, Pencil, FilePlus2, Folder, FileText, Search, FolderTree
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { SyncBancoModal, type NotionIdChangeAlert } from "./SyncBancoModal";
@@ -85,7 +85,7 @@ function ClassificationValidationDropdown({
         className={`flex items-center rounded-xl border transition-colors ${
           isFiltered
             ? "bg-indigo-500/12 border-indigo-400/30 text-slate-100"
-            : "bg-[#0a0f1c] border-white/[0.08] hover:border-white/[0.16] text-slate-200"
+            : "bg-[#141414] border-white/[0.08] hover:border-white/[0.16] text-slate-200"
         }`}
       >
         <button
@@ -150,7 +150,7 @@ function ClassificationValidationDropdown({
         <div
           role="listbox"
           aria-label="Lista de validação de classificação"
-          className="absolute left-0 top-full mt-2 z-50 w-full min-w-[250px] sm:w-68 max-w-[calc(100vw-2rem)] rounded-2xl border border-white/[0.10] bg-[#0b101e] py-2 shadow-2xl shadow-black/50"
+          className="absolute left-0 top-full mt-2 z-50 w-full min-w-[250px] sm:w-68 max-w-[calc(100vw-2rem)] rounded-2xl border border-white/[0.10] bg-[#202020] py-2 shadow-2xl shadow-black/60"
         >
           <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/[0.06] mb-1">
             <span className="text-[11px] font-normal text-slate-400">
@@ -1679,12 +1679,12 @@ function ImagemLightbox({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] bg-[#05080f]/95 flex flex-col items-center justify-between select-none"
+      className="fixed inset-0 z-[9999] bg-[#141414]/95 flex flex-col items-center justify-between select-none"
       onWheel={handleWheel}
       onMouseUp={handleMouseUp}
     >
       {/* Top Bar Controls */}
-      <div className="w-full px-3 sm:px-5 py-2.5 flex items-center gap-2 sm:gap-3 bg-[#080c17] border-b border-white/[0.07] z-30 overflow-hidden" style={{ minHeight: 48 }}>
+      <div className="w-full px-3 sm:px-5 py-2.5 flex items-center gap-2 sm:gap-3 bg-[#191919] border-b border-white/[0.07] z-30 overflow-hidden" style={{ minHeight: 48 }}>
         {/* Left Info — shrink aggressively */}
         <div className="flex items-center gap-2 text-slate-100 font-normal text-[12.5px] shrink min-w-0 overflow-hidden">
           <Maximize2 size={14} className="text-indigo-400/80 shrink-0 hidden sm:block" />
@@ -1868,7 +1868,7 @@ function ImagemLightbox({
             }
             if (hasText && allImgs.length === 0) {
               return (
-                <div className="max-w-2xl w-full max-h-[80vh] overflow-y-auto custom-scrollbar p-6 sm:p-8 rounded-2xl bg-[#0d1323] border border-white/10 select-text">
+                <div className="max-w-2xl w-full max-h-[80vh] overflow-y-auto custom-scrollbar p-6 sm:p-8 rounded-2xl bg-[#202020] border border-white/10 select-text">
                   <p className="text-sm sm:text-base text-slate-100 whitespace-pre-wrap leading-relaxed">
                     {enunciadoText}
                   </p>
@@ -1878,7 +1878,7 @@ function ImagemLightbox({
             return (
               <div className={`w-full h-full flex flex-col items-center ${hasText || allImgs.length > 1 ? "overflow-y-auto custom-scrollbar gap-4 py-4 px-2" : "justify-center"}`}>
                 {hasText && (
-                  <div className="max-w-3xl w-full p-4 sm:p-5 rounded-2xl bg-[#0d1323] border border-white/10 shrink-0 select-text">
+                  <div className="max-w-3xl w-full p-4 sm:p-5 rounded-2xl bg-[#202020] border border-white/10 shrink-0 select-text">
                     <p className="text-xs sm:text-sm text-slate-100 whitespace-pre-wrap leading-relaxed">
                       {enunciadoText}
                     </p>
@@ -1919,7 +1919,7 @@ function ImagemLightbox({
 
         {/* Right/Bottom Answer Screen Panel */}
         {showResposta && (
-          <div className="w-full h-1/2 md:h-full md:w-1/2 flex-1 bg-[#0b101d] p-4 sm:p-7 z-40 text-slate-100 flex flex-col gap-4 overflow-y-auto custom-scrollbar shrink-0 min-w-0 border-t md:border-t-0 md:border-l border-white/[0.08]">
+          <div className="w-full h-1/2 md:h-full md:w-1/2 flex-1 bg-[#1b1b1b] p-4 sm:p-7 z-40 text-slate-100 flex flex-col gap-4 overflow-y-auto custom-scrollbar shrink-0 min-w-0 border-t md:border-t-0 md:border-l border-white/[0.08]">
             <div className="flex items-center justify-between pb-3 border-b border-white/[0.08] shrink-0 gap-2">
               <span className="text-sm sm:text-base font-normal text-emerald-300 flex items-center gap-2 truncate">
                 <Eye size={15} className="text-emerald-400 shrink-0" />
@@ -1946,7 +1946,7 @@ function ImagemLightbox({
                     fetchPriority="high"
                     style={getImageFilterStyle()}
                     className={`w-full rounded-xl border border-white/[0.08] object-contain max-h-[55vh] ${
-                      antiBrilho === 'noturno' ? 'bg-[#0b101d]' : 'bg-slate-900/90'
+                      antiBrilho === 'noturno' ? 'bg-[#191919]' : 'bg-[#202020]'
                     }`}
                   />
                 ))}
@@ -2012,7 +2012,7 @@ function ImagemLightbox({
       </div>
 
       {/* Footer hint */}
-      <div className="hidden sm:flex w-full px-5 py-2.5 bg-[#080c17] border-t border-white/[0.05] text-[11px] text-slate-500 font-normal z-20 items-center justify-center gap-5 text-center flex-wrap">
+      <div className="hidden sm:flex w-full px-5 py-2.5 bg-[#191919] border-t border-white/[0.05] text-[11px] text-slate-500 font-normal z-20 items-center justify-center gap-5 text-center flex-wrap">
         <span><span className="text-indigo-300/90">Modo Ajustado</span> ativo por padrão</span>
         <span>· <kbd className="px-1.5 py-0.5 bg-white/[0.06] text-amber-300/90 rounded font-mono text-[10px]">B</kbd> Anti-Brilho</span>
         <span>· <kbd className="px-1.5 py-0.5 bg-white/[0.06] rounded font-mono text-[10px] text-slate-300">←</kbd> / <kbd className="px-1.5 py-0.5 bg-white/[0.06] rounded font-mono text-[10px] text-slate-300">→</kbd> Navegar</span>
@@ -2150,6 +2150,39 @@ function ZoomedQuestaoWrapper({
   );
 }
 
+function TreeBranchItem({
+  isFirst = false,
+  isLast = false,
+  elbowCenterPx = 18,
+  children,
+}: {
+  isFirst?: boolean;
+  isLast?: boolean;
+  elbowCenterPx?: number;
+  children: ReactNode;
+}) {
+  return (
+    <div className="relative pl-6 sm:pl-7">
+      <span
+        aria-hidden="true"
+        style={{
+          top: isFirst ? "-6px" : "0px",
+          height: isFirst ? `${elbowCenterPx + 6}px` : `${elbowCenterPx}px`,
+        }}
+        className="pointer-events-none absolute left-2 sm:left-2.5 w-3.5 sm:w-4 border-l border-b border-white/[0.14] rounded-bl-lg"
+      />
+      {!isLast && (
+        <span
+          aria-hidden="true"
+          style={{ top: `${elbowCenterPx}px` }}
+          className="pointer-events-none absolute left-2 sm:left-2.5 -bottom-1.5 w-px bg-white/[0.14]"
+        />
+      )}
+      {children}
+    </div>
+  );
+}
+
 const QuestaoRow = memo(function QuestaoRow({ 
   questao, 
   user,
@@ -2174,6 +2207,7 @@ const QuestaoRow = memo(function QuestaoRow({
   rootBlockId,
   casoId,
   casoNome,
+  treeMode = false,
 }: { 
   questao: Questao; 
   user: any;
@@ -2198,6 +2232,7 @@ const QuestaoRow = memo(function QuestaoRow({
   rootBlockId?: string;
   casoId?: string;
   casoNome?: string;
+  treeMode?: boolean;
 }) {
   const { overrides, updateClassification, canEdit: canEditClassification, classificacaoFiltro } = useContext(ClassificationContext);
   const builder = useContext(BuilderActionsContext);
@@ -2563,203 +2598,393 @@ const QuestaoRow = memo(function QuestaoRow({
           }
         }
       }}
-      className={`flex flex-col rounded-xl transition-colors ${
+      className={`flex flex-col ${treeMode ? "rounded-lg" : "rounded-xl"} transition-colors ${
         isDraggingOver ? "ring-2 ring-indigo-500/40 bg-indigo-500/10" : ""
       }`}
     >
-      <div
-        onMouseEnter={handlePrefetchQuestao}
-        onClick={() => { setOpen(v => !v); setShowResp(false); }}
-        className={`flex flex-wrap sm:flex-nowrap items-center gap-x-2.5 gap-y-1.5 py-2.5 sm:py-2 px-3 min-h-[40px] rounded-xl cursor-pointer group transition-colors duration-150 ${
-        showHighlightStyle
-          ? "bg-rose-500/[0.045] hover:bg-rose-500/[0.08]"
-          : open
-          ? "bg-white/[0.035]"
-          : "hover:bg-white/[0.03]"
-      }`}>
-        {isAdmin && (
-          <span
-            onClick={(e) => e.stopPropagation()}
-            className="cursor-grab active:cursor-grabbing p-0.5 text-slate-600 hover:text-indigo-300 transition-colors shrink-0 select-none"
-            title="Arrastar para reordenar questão"
-          >
-            <GripVertical size={12} />
-          </span>
-        )}
-
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); setOpen(v => !v); setShowResp(false); }}
-          className="text-slate-500 group-hover:text-slate-300 w-5 h-5 flex items-center justify-center shrink-0 transition-colors"
+      {treeMode ? (
+        <div
+          onMouseEnter={handlePrefetchQuestao}
+          onClick={() => { setOpen(v => !v); setShowResp(false); }}
+          className={`flex flex-nowrap items-center justify-between gap-2 px-3 py-1.5 min-h-[34px] rounded-lg border cursor-pointer transition-colors group min-w-0 ${
+            isErro
+              ? "bg-[#23191b] hover:bg-[#2a1d20] border-rose-500/20 hover:border-rose-500/35 text-slate-200"
+              : isAcerto
+              ? "bg-[#19221d] hover:bg-[#1e2923] border-emerald-500/20 hover:border-emerald-500/35 text-slate-200"
+              : open
+              ? "bg-[#262626] border-white/[0.12] text-white"
+              : "bg-[#1d1d1d] hover:bg-[#242424] border-white/[0.06] hover:border-white/[0.11] text-slate-300 hover:text-white"
+          }`}
         >
-          {loading && imageUrls.filter(u => u && u.trim() !== "").length === 0 ? (
-            <Loader2 size={11} className="animate-spin text-slate-400" />
-          ) : (
-            <ChevronRight size={13} className={`text-slate-500 shrink-0 transition-transform duration-150 ${open ? "rotate-90 text-indigo-300" : ""}`} />
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            {isAdmin && (
+              <span
+                onClick={(e) => e.stopPropagation()}
+                className="cursor-grab active:cursor-grabbing text-neutral-600 hover:text-indigo-300 transition-colors shrink-0 select-none"
+                title="Arrastar para reordenar questão"
+              >
+                <GripVertical size={11} />
+              </span>
+            )}
+
+            <span
+              className={`w-4 h-4 flex items-center justify-center shrink-0 ${
+                isAcerto
+                  ? "text-emerald-400"
+                  : isErro
+                  ? "text-rose-400"
+                  : "text-slate-400 group-hover:text-slate-200"
+              }`}
+            >
+              {loading && imageUrls.filter(u => u && u.trim() !== "").length === 0 ? (
+                <Loader2 size={11} className="animate-spin text-slate-400" />
+              ) : (
+                <FileText size={13} />
+              )}
+            </span>
+
+            <span className="text-[12px] font-normal text-slate-200 group-hover:text-white tabular-nums shrink-0 whitespace-nowrap">
+              {questao.numero ? `Questão ${questao.numero}` : "Questão"}
+            </span>
+
+            {questao.tagEmojis && questao.tagEmojis.length > 0 && (
+              <span
+                className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-amber-500/[0.08] text-[10px] leading-none shrink-0"
+                title="Questões com este mesmo emoji compartilham a mesma resolução e raciocínio"
+              >
+                {questao.tagEmojis.map((em, i) => (
+                  <span key={`${em}-${i}`}>{em}</span>
+                ))}
+              </span>
+            )}
+
+            {questao.topic && (
+              <span className="text-[11px] font-normal text-slate-400 group-hover:text-slate-300 truncate min-w-0">
+                · {questao.topic}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+            {rootBlockId && casoId && (
+              <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    builder.openMoveQuestao(rootBlockId, casoId, {
+                      ...questao,
+                      enunciadoTexto,
+                      imageUrls,
+                      resposta: respostaText,
+                      respostaImageUrls,
+                    });
+                  }}
+                  title="Mover questão para outro Caso ou Subcaso"
+                  className="w-5 h-5 flex items-center justify-center rounded text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] transition-colors"
+                >
+                  <FolderInput size={10.5} />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    builder.openEditQuestao(rootBlockId, casoId, casoNome || questao.caseLabel || "Geral", {
+                      ...questao,
+                      enunciadoTexto,
+                      imageUrls,
+                      resposta: respostaText,
+                      respostaImageUrls,
+                    });
+                  }}
+                  title="Editar pergunta, imagem ou resposta"
+                  className="w-5 h-5 flex items-center justify-center rounded text-slate-400 hover:text-amber-300 hover:bg-white/[0.06] transition-colors"
+                >
+                  <Pencil size={10.5} />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void builder.deleteQuestao(rootBlockId, casoId, questao);
+                  }}
+                  title="Excluir questão"
+                  className="w-5 h-5 flex items-center justify-center rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                >
+                  <Trash2 size={10.5} />
+                </button>
+              </div>
+            )}
+
+            {isAdmin && (
+              <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                <button
+                  onClick={(e) => { e.stopPropagation(); onMoveUp?.(questao.id); }}
+                  disabled={isFirst}
+                  title="Mover questão para cima"
+                  className="w-5 h-5 flex items-center justify-center rounded text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
+                >
+                  <ArrowUp size={9.5} />
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); onMoveDown?.(questao.id); }}
+                  disabled={isLast}
+                  title="Mover questão para baixo"
+                  className="w-5 h-5 flex items-center justify-center rounded text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
+                >
+                  <ArrowDown size={9.5} />
+                </button>
+              </div>
+            )}
+
+            <select
+              aria-label={`Classificação pessoal da questão ${questao.numero}`}
+              title={canEditClassification ? "Classificar questão para sua conta" : "Entre na conta para salvar sua classificação"}
+              disabled={!canEditClassification}
+              value={classification ?? ""}
+              onClick={(event) => event.stopPropagation()}
+              onChange={(event) => {
+                const value = event.target.value as CategoryKey | "";
+                void updateClassification(questao.id, value || null);
+              }}
+              style={{ backgroundColor: "#262626" }}
+              className="hidden sm:block h-[22px] max-w-[82px] rounded-full border border-white/[0.09] bg-[#262626] px-2.5 py-0 text-[10.5px] font-normal text-slate-300 outline-none focus:border-white/25 hover:border-white/[0.16] transition-colors disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+            >
+              <option value="" style={{ backgroundColor: "#191919" }}>Padrão</option>
+              {CATEGORIES.map(category => (
+                <option key={category.key} value={category.key} style={{ backgroundColor: "#191919" }}>{category.label}</option>
+              ))}
+            </select>
+
+            {isDuvida && (
+              <Flag size={10} className="fill-amber-400/90 text-amber-400/90 shrink-0" />
+            )}
+
+            {stats && stats.totalErros > 0 && (
+              <span
+                className="hidden md:inline-flex items-center gap-0.5 px-1.5 py-0 rounded-full text-[9.5px] font-normal text-rose-300/90 bg-rose-500/[0.08] shrink-0 tabular-nums leading-4"
+                title={`${stats.totalErros} erro(s) no histórico`}
+              >
+                <Flame size={9} className="text-rose-400/80 shrink-0" />
+                {stats.totalErros}
+              </span>
+            )}
+
+            {isAcerto ? (
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                Resolvida
+              </span>
+            ) : isErro ? (
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-rose-300 bg-rose-500/10 border border-rose-500/30 px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+                Errada
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                Pendente
+              </span>
+            )}
+
+            <MoreHorizontal size={13} className="hidden sm:inline text-slate-500 group-hover:text-slate-300 shrink-0 ml-0.5" />
+          </div>
+        </div>
+      ) : (
+        <div
+          onMouseEnter={handlePrefetchQuestao}
+          onClick={() => { setOpen(v => !v); setShowResp(false); }}
+          className={`flex flex-wrap sm:flex-nowrap items-center gap-x-2.5 gap-y-1.5 py-2.5 sm:py-2 px-3 min-h-[40px] rounded-xl cursor-pointer group transition-colors duration-150 ${
+          showHighlightStyle
+            ? "bg-rose-500/[0.045] hover:bg-rose-500/[0.08]"
+            : open
+            ? "bg-white/[0.035]"
+            : "hover:bg-white/[0.03]"
+        }`}>
+          {isAdmin && (
+            <span
+              onClick={(e) => e.stopPropagation()}
+              className="cursor-grab active:cursor-grabbing p-0.5 text-slate-600 hover:text-indigo-300 transition-colors shrink-0 select-none"
+              title="Arrastar para reordenar questão"
+            >
+              <GripVertical size={12} />
+            </span>
           )}
-        </button>
 
-        <span
-          className="w-2 h-2 rounded-full shrink-0 select-none"
-          style={{ backgroundColor: catColor }}
-          title={catLabel}
-        />
-
-        <span className="text-[12px] font-normal text-slate-400 min-w-[22px] shrink-0 tabular-nums">
-          {questao.numero || "—"}
-        </span>
-
-        <span
-          className="text-[11.5px] font-normal shrink-0 min-w-[54px]"
-          style={{ color: catColor }}
-        >
-          {catLabel}
-        </span>
-
-        <select
-          aria-label={`Classificação pessoal da questão ${questao.numero}`}
-          title={canEditClassification ? "Classificar questão para sua conta" : "Entre na conta para salvar sua classificação"}
-          disabled={!canEditClassification}
-          value={classification ?? ""}
-          onClick={(event) => event.stopPropagation()}
-          onChange={(event) => {
-            const value = event.target.value as CategoryKey | "";
-            void updateClassification(questao.id, value || null);
-          }}
-          className="h-7 max-w-[96px] sm:max-w-[104px] rounded-lg border border-white/[0.07] bg-[#0a0f1c]/90 px-2 py-0 text-[11px] font-normal text-slate-300 outline-none focus:border-indigo-400/50 hover:border-white/[0.14] transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <option value="">Padrão</option>
-          {CATEGORIES.map(category => (
-            <option key={category.key} value={category.key}>{category.label}</option>
-          ))}
-        </select>
-
-        {questao.tagEmojis && questao.tagEmojis.length > 0 && (
-          <span
-            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/[0.08] text-[11px] leading-none shrink-0"
-            title="Questões com este mesmo emoji compartilham a mesma resolução e raciocínio"
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); setOpen(v => !v); setShowResp(false); }}
+            className="text-slate-500 group-hover:text-slate-300 w-5 h-5 flex items-center justify-center shrink-0 transition-colors"
           >
-            {questao.tagEmojis.map((em, i) => (
-              <span key={`${em}-${i}`}>{em}</span>
+            {loading && imageUrls.filter(u => u && u.trim() !== "").length === 0 ? (
+              <Loader2 size={11} className="animate-spin text-slate-400" />
+            ) : (
+              <ChevronRight size={13} className={`text-slate-500 shrink-0 transition-transform duration-150 ${open ? "rotate-90 text-indigo-300" : ""}`} />
+            )}
+          </button>
+
+          <span
+            className="w-2 h-2 rounded-full shrink-0 select-none"
+            style={{ backgroundColor: catColor }}
+            title={catLabel}
+          />
+
+          <span className="text-[12px] font-normal text-slate-400 min-w-[22px] shrink-0 tabular-nums">
+            {questao.numero || "—"}
+          </span>
+
+          <span
+            className="text-[11.5px] font-normal shrink-0 min-w-[54px]"
+            style={{ color: catColor }}
+          >
+            {catLabel}
+          </span>
+
+          <select
+            aria-label={`Classificação pessoal da questão ${questao.numero}`}
+            title={canEditClassification ? "Classificar questão para sua conta" : "Entre na conta para salvar sua classificação"}
+            disabled={!canEditClassification}
+            value={classification ?? ""}
+            onClick={(event) => event.stopPropagation()}
+            onChange={(event) => {
+              const value = event.target.value as CategoryKey | "";
+              void updateClassification(questao.id, value || null);
+            }}
+            className="h-7 max-w-[96px] sm:max-w-[104px] rounded-lg border border-white/[0.07] bg-[#141414] px-2 py-0 text-[11px] font-normal text-slate-300 outline-none focus:border-white/25 hover:border-white/[0.14] transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <option value="">Padrão</option>
+            {CATEGORIES.map(category => (
+              <option key={category.key} value={category.key}>{category.label}</option>
             ))}
-          </span>
-        )}
+          </select>
 
-        {questao.topic && (
-          <span className="text-[12.5px] sm:text-[13px] font-normal text-slate-200 leading-snug truncate basis-full sm:basis-auto order-last sm:order-none min-w-0">
-            {questao.topic}
-          </span>
-        )}
-
-        {questao.caseLabel && (
-          <span className="inline-flex items-center gap-1 text-[11px] font-normal text-slate-500 truncate shrink-0 max-w-[140px] sm:max-w-[200px]">
-            <span className="text-slate-600">·</span>
-            <span className="truncate">{questao.caseLabel}</span>
-          </span>
-        )}
-
-        {isDuvida && (
-          <Flag size={11} className="fill-amber-400/80 text-amber-400 shrink-0" />
-        )}
-
-        {rootBlockId && casoId && (
-          <div className="flex items-center gap-1 opacity-90 sm:opacity-40 sm:group-hover:opacity-100 ml-auto mr-1 shrink-0 transition-opacity">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                builder.openMoveQuestao(rootBlockId, casoId, {
-                  ...questao,
-                  enunciadoTexto,
-                  imageUrls,
-                  resposta: respostaText,
-                  respostaImageUrls,
-                });
-              }}
-              title="Jogar questão em outro Caso ou Subcaso"
-              className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-normal text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] transition-colors"
+          {questao.tagEmojis && questao.tagEmojis.length > 0 && (
+            <span
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/[0.08] text-[11px] leading-none shrink-0"
+              title="Questões com este mesmo emoji compartilham a mesma resolução e raciocínio"
             >
-              <FolderInput size={12} />
-              <span className="hidden md:inline">Subcaso</span>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                builder.openEditQuestao(rootBlockId, casoId, casoNome || questao.caseLabel || "Geral", {
-                  ...questao,
-                  enunciadoTexto,
-                  imageUrls,
-                  resposta: respostaText,
-                  respostaImageUrls,
-                });
-              }}
-              title="Editar pergunta, imagem ou resposta"
-              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-amber-300 hover:bg-white/[0.06] transition-colors"
-            >
-              <Pencil size={11} />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                void builder.deleteQuestao(rootBlockId, casoId, questao);
-              }}
-              title="Excluir questão"
-              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-            >
-              <Trash2 size={11} />
-            </button>
-          </div>
-        )}
+              {questao.tagEmojis.map((em, i) => (
+                <span key={`${em}-${i}`}>{em}</span>
+              ))}
+            </span>
+          )}
 
-        {isAdmin && (
-          <div className={`flex items-center gap-0.5 opacity-80 sm:opacity-35 sm:group-hover:opacity-100 transition-opacity ${!(rootBlockId && casoId) ? "ml-auto" : ""} mr-1`}>
-            <button
-              onClick={(e) => { e.stopPropagation(); onMoveUp?.(questao.id); }}
-              disabled={isFirst}
-              title="Mover questão para cima"
-              className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
-            >
-              <ArrowUp size={11} />
-            </button>
-            <button
-              onClick={(e) => { e.stopPropagation(); onMoveDown?.(questao.id); }}
-              disabled={isLast}
-              title="Mover questão para baixo"
-              className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
-            >
-              <ArrowDown size={11} />
-            </button>
-          </div>
-        )}
+          {questao.topic && (
+            <span className="text-[12.5px] sm:text-[13px] font-normal text-slate-200 leading-snug truncate basis-full sm:basis-auto order-last sm:order-none min-w-0">
+              {questao.topic}
+            </span>
+          )}
 
-        {stats && stats.totalErros > 0 && (
-          <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-normal text-rose-300/90 bg-rose-500/[0.08] shrink-0 tabular-nums ${!isAdmin && !isErro && !isAcerto && !(rootBlockId && casoId) ? "ml-auto" : ""}`}
-            title={`${stats.totalErros} erro(s) no histórico`}
-          >
-            <Flame size={11} className="text-rose-400/80 shrink-0" />
-            <span>{stats.totalErros} {stats.totalErros === 1 ? "erro" : "erros"}</span>
-          </span>
-        )}
+          {questao.caseLabel && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-normal text-slate-500 truncate shrink-0 max-w-[140px] sm:max-w-[200px]">
+              <span className="text-slate-600">·</span>
+              <span className="truncate">{questao.caseLabel}</span>
+            </span>
+          )}
 
-        {isErro && (
-          <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-normal text-rose-300 bg-rose-500/[0.10] shrink-0 ${!isAdmin && !(stats && stats.totalErros > 0) && !(rootBlockId && casoId) ? "ml-auto" : ""}`}>
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
-            Errou
-          </span>
-        )}
-        {isAcerto && (
-          <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-normal text-emerald-300 bg-emerald-500/[0.10] shrink-0 ${!isAdmin && !(stats && stats.totalErros > 0) && !(rootBlockId && casoId) ? "ml-auto" : ""}`}>
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-            Acertou
-          </span>
-        )}
-      </div>
+          {isDuvida && (
+            <Flag size={11} className="fill-amber-400/80 text-amber-400 shrink-0" />
+          )}
+
+          {rootBlockId && casoId && (
+            <div className="flex items-center gap-1 opacity-90 sm:opacity-40 sm:group-hover:opacity-100 ml-auto mr-1 shrink-0 transition-opacity">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  builder.openMoveQuestao(rootBlockId, casoId, {
+                    ...questao,
+                    enunciadoTexto,
+                    imageUrls,
+                    resposta: respostaText,
+                    respostaImageUrls,
+                  });
+                }}
+                title="Jogar questão em outro Caso ou Subcaso"
+                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-normal text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] transition-colors"
+              >
+                <FolderInput size={12} />
+                <span className="hidden md:inline">Subcaso</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  builder.openEditQuestao(rootBlockId, casoId, casoNome || questao.caseLabel || "Geral", {
+                    ...questao,
+                    enunciadoTexto,
+                    imageUrls,
+                    resposta: respostaText,
+                    respostaImageUrls,
+                  });
+                }}
+                title="Editar pergunta, imagem ou resposta"
+                className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-amber-300 hover:bg-white/[0.06] transition-colors"
+              >
+                <Pencil size={11} />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void builder.deleteQuestao(rootBlockId, casoId, questao);
+                }}
+                title="Excluir questão"
+                className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+              >
+                <Trash2 size={11} />
+              </button>
+            </div>
+          )}
+
+          {isAdmin && (
+            <div className={`flex items-center gap-0.5 opacity-80 sm:opacity-35 sm:group-hover:opacity-100 transition-opacity ${!(rootBlockId && casoId) ? "ml-auto" : ""} mr-1`}>
+              <button
+                onClick={(e) => { e.stopPropagation(); onMoveUp?.(questao.id); }}
+                disabled={isFirst}
+                title="Mover questão para cima"
+                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
+              >
+                <ArrowUp size={11} />
+              </button>
+              <button
+                onClick={(e) => { e.stopPropagation(); onMoveDown?.(questao.id); }}
+                disabled={isLast}
+                title="Mover questão para baixo"
+                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
+              >
+                <ArrowDown size={11} />
+              </button>
+            </div>
+          )}
+
+          {stats && stats.totalErros > 0 && (
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-normal text-rose-300/90 bg-rose-500/[0.08] shrink-0 tabular-nums ${!isAdmin && !isErro && !isAcerto && !(rootBlockId && casoId) ? "ml-auto" : ""}`}
+              title={`${stats.totalErros} erro(s) no histórico`}
+            >
+              <Flame size={11} className="text-rose-400/80 shrink-0" />
+              <span>{stats.totalErros} {stats.totalErros === 1 ? "erro" : "erros"}</span>
+            </span>
+          )}
+
+          {isErro && (
+            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-normal text-rose-300 bg-rose-500/[0.10] shrink-0 ${!isAdmin && !(stats && stats.totalErros > 0) && !(rootBlockId && casoId) ? "ml-auto" : ""}`}>
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+              Errou
+            </span>
+          )}
+          {isAcerto && (
+            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-normal text-emerald-300 bg-emerald-500/[0.10] shrink-0 ${!isAdmin && !(stats && stats.totalErros > 0) && !(rootBlockId && casoId) ? "ml-auto" : ""}`}>
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+              Acertou
+            </span>
+          )}
+        </div>
+      )}
 
       {open && (
-        <div className="ml-3 pl-3.5 sm:ml-7 sm:pl-5 border-l border-white/[0.08] my-2.5 py-1 flex flex-col gap-3.5">
+        <div className={treeMode ? "ml-3 sm:ml-3.5 pl-2.5 sm:pl-3 border-l border-white/[0.08] my-1.5 py-1 flex flex-col gap-3" : "ml-3 pl-3.5 sm:ml-7 sm:pl-5 border-l border-white/[0.08] my-2.5 py-1 flex flex-col gap-3.5"}>
           {loading && !enunciadoTexto?.trim() && imageUrls.filter(u => u && u.trim() !== "").length === 0 ? (
             <div className="flex items-center gap-2 text-xs text-slate-400 py-2">
               <Loader2 size={13} className="animate-spin text-indigo-400" />
@@ -2768,7 +2993,7 @@ const QuestaoRow = memo(function QuestaoRow({
           ) : (
             <>
               {enunciadoTexto?.trim() && (
-                <div className="max-w-2xl p-4 sm:p-5 rounded-xl bg-[#0d1424]/90 border border-white/[0.07] flex flex-col gap-3">
+                <div className="max-w-2xl p-4 sm:p-5 rounded-xl bg-[#202020] border border-white/[0.07] flex flex-col gap-3">
                   <p className="text-[13.5px] sm:text-[14px] font-normal text-slate-200 whitespace-pre-wrap leading-relaxed">
                     {enunciadoTexto}
                   </p>
@@ -2797,7 +3022,7 @@ const QuestaoRow = memo(function QuestaoRow({
                       onClick={() => setZoomedImage(url.trim())}
                       style={getNotionImageFilterStyle(antiBrilho)}
                       className={`w-full rounded-xl border object-contain cursor-zoom-in ${
-                        antiBrilho === 'noturno' ? 'bg-[#0b101d] border-white/[0.08]' : 'bg-slate-900/90 border-slate-700/60'
+                        antiBrilho === 'noturno' ? 'bg-[#191919] border-white/[0.08]' : 'bg-[#202020] border-white/[0.12]'
                       }`}
                     />
                     <button
@@ -2825,7 +3050,6 @@ const QuestaoRow = memo(function QuestaoRow({
                   {showResp ? <EyeOff size={13} /> : <Eye size={13} />}
                   {showResp ? "Ocultar Resposta" : "Ver Resposta"}
                 </button>
-
                 {user && (
                   <button
                     onClick={toggleHistorico}
@@ -2841,7 +3065,7 @@ const QuestaoRow = memo(function QuestaoRow({
               </div>
 
               {showHistorico && (
-                <div className="border border-white/[0.07] rounded-2xl p-4 bg-[#0d1424]/90 flex flex-col gap-2.5 max-w-2xl">
+                <div className="border border-white/[0.07] rounded-2xl p-4 bg-[#202020] flex flex-col gap-2.5 max-w-2xl">
                   {loadingHistorico ? (
                     <div className="flex items-center gap-2 text-xs text-slate-400 py-1">
                       <Loader2 size={12} className="animate-spin" /> Carregando histórico...
@@ -2879,7 +3103,7 @@ const QuestaoRow = memo(function QuestaoRow({
               )}
 
               {showResp && (
-                <div className="border border-white/[0.08] rounded-2xl p-4 sm:p-5 bg-[#0c1322] flex flex-col gap-3.5 my-1 max-w-2xl">
+                <div className="border border-white/[0.08] rounded-2xl p-4 sm:p-5 bg-[#202020] flex flex-col gap-3.5 my-1 max-w-2xl">
                   <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06] flex-wrap gap-2">
                     <span className="text-[13px] font-normal text-emerald-300 flex items-center gap-2">
                       <Eye size={14} className="text-emerald-400" />
@@ -2902,7 +3126,7 @@ const QuestaoRow = memo(function QuestaoRow({
                           onClick={() => setZoomedImage(url.trim())}
                           style={getNotionImageFilterStyle(antiBrilho)}
                           className={`w-full rounded-xl border object-contain cursor-zoom-in ${
-                            antiBrilho === 'noturno' ? 'bg-[#0b101d] border-white/[0.08]' : 'bg-slate-900/90 border-slate-700/60'
+                            antiBrilho === 'noturno' ? 'bg-[#191919] border-white/[0.08]' : 'bg-[#202020] border-white/[0.12]'
                           }`}
                         />
                         <button
@@ -3008,7 +3232,7 @@ const QuestaoRow = memo(function QuestaoRow({
                               onChange={e => setAdminText(e.target.value)}
                               placeholder="Digite a explicação ou comentário da resposta..."
                               rows={3}
-                              className="w-full px-3 py-2 bg-[#0a0f1c] border border-white/[0.08] rounded-xl text-[12px] text-slate-200 placeholder-slate-600 focus:outline-none focus:border-amber-500/40 resize-none"
+                              className="w-full px-3 py-2 bg-[#141414] border border-white/[0.08] rounded-xl text-[12px] text-slate-200 placeholder-slate-600 focus:outline-none focus:border-amber-500/40 resize-none"
                             />
                           </div>
 
@@ -3019,7 +3243,7 @@ const QuestaoRow = memo(function QuestaoRow({
                               value={adminImageUrl}
                               onChange={e => setAdminImageUrl(e.target.value)}
                               placeholder="https://..."
-                              className="w-full px-3 py-2 bg-[#0a0f1c] border border-white/[0.08] rounded-xl text-[12px] text-slate-200 placeholder-slate-600 focus:outline-none focus:border-amber-500/40 font-mono"
+                              className="w-full px-3 py-2 bg-[#141414] border border-white/[0.08] rounded-xl text-[12px] text-slate-200 placeholder-slate-600 focus:outline-none focus:border-amber-500/40 font-mono"
                             />
                             {adminImageUrl?.trim() ? (
                               <img src={adminImageUrl} alt="preview" className="mt-1 max-h-32 rounded-lg border border-white/10 object-contain bg-white/5" />
@@ -3282,7 +3506,7 @@ function CasoProgressMap({
   return (
     <div className="my-2 flex flex-col gap-3">
       {/* Barra compacta de resumo e progresso do Caso */}
-      <div className="flex flex-col gap-2 rounded-2xl border border-white/[0.06] bg-[#0b111e]/90 px-4 py-3">
+      <div className="flex flex-col gap-2 rounded-2xl border border-white/[0.07] bg-[#202020] px-4 py-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3.5 flex-wrap">
             {columnsWithItems.map(({ col, colAllItems }) => (
@@ -3310,7 +3534,7 @@ function CasoProgressMap({
               <span className="h-2 w-2 rounded-[2px] bg-[#ca8a04]/85" /> Dúvida
             </span>
             <span className="hidden sm:inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-[2px] border border-white/20 bg-slate-800" /> Aberta
+              <span className="h-2 w-2 rounded-[2px] border border-white/20 bg-neutral-800" /> Aberta
             </span>
             <span className="font-normal text-emerald-300/90 tabular-nums">
               {pctDominadas}% dominado
@@ -3319,7 +3543,7 @@ function CasoProgressMap({
         </div>
 
         {totalCount > 0 && (
-          <div className="flex h-1 w-full overflow-hidden rounded-full bg-slate-800/80">
+          <div className="flex h-1 w-full overflow-hidden rounded-full bg-white/[0.06]">
             {dominadasCount > 0 && (
               <div
                 className="bg-emerald-500/80"
@@ -3365,7 +3589,7 @@ function CasoProgressMap({
           return (
             <section
               key={col.key}
-              className="flex flex-col rounded-2xl border border-white/[0.06] bg-[#0d1422]/90 px-4 py-3"
+              className="flex flex-col rounded-2xl border border-white/[0.07] bg-[#202020] px-4 py-3"
             >
               {/* Cabeçalho compacto da Coluna */}
               <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] pb-2.5">
@@ -3536,6 +3760,7 @@ const CasoCard = memo(function CasoCard({
   onPrintCaso,
   rootBlockId,
   parentBlockId,
+  treeMode = false,
 }: { 
   caso: Caso; 
   depth?: number; 
@@ -3559,6 +3784,7 @@ const CasoCard = memo(function CasoCard({
   onPrintCaso?: (caso: Caso, questoes?: Questao[]) => void;
   rootBlockId?: string;
   parentBlockId?: string;
+  treeMode?: boolean;
 }) {
   const [openState, setOpenState] = useState<{ open: boolean; seq: number }>({ open: false, seq: 0 });
   const open = expandSignal && expandSignal.seq > openState.seq ? expandSignal.mode === "expand" : openState.open;
@@ -4221,150 +4447,294 @@ const CasoCard = memo(function CasoCard({
           }
         }
       }}
-      className={`flex flex-col gap-1 ${
-        isSubcaso
-          ? "rounded-xl border border-indigo-400/[0.12] bg-indigo-950/[0.10] px-2.5 py-2"
-          : "rounded-xl"
-      } ${
-        isDraggingOver ? "ring-2 ring-indigo-500/40 bg-indigo-500/10" : ""
-      }`}
+      className={
+        treeMode
+          ? `flex flex-col select-none ${isDraggingOver ? "bg-indigo-600/15 rounded-lg" : ""}`
+          : `flex flex-col gap-1 ${
+              isSubcaso
+                ? "rounded-xl border border-indigo-400/[0.12] bg-indigo-950/[0.10] px-2.5 py-2"
+                : "rounded-xl"
+            } ${
+              isDraggingOver ? "ring-2 ring-indigo-500/40 bg-indigo-500/10" : ""
+            }`
+      }
     >
-      <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 py-2 px-3 sm:px-3.5 min-h-[42px] rounded-xl group transition-colors ${
-        hasErrosInCaso ? "bg-rose-500/[0.035] border border-rose-500/18" : open ? "bg-white/[0.025]" : "hover:bg-white/[0.025]"
-      }`}>
-        {isAdmin && (
-          <span 
-            className="cursor-grab active:cursor-grabbing p-0.5 text-slate-600 hover:text-indigo-300 shrink-0 select-none" 
-            title="Arrastar para reordenar caso"
-          >
-            <GripVertical size={13} />
-          </span>
-        )}
-
-        <button
+      {treeMode ? (
+        <div
           onClick={() => setOpenState({ open: !open, seq: expandSignal?.seq ?? openState.seq })}
-          className="flex items-center gap-2.5 text-left flex-1 min-w-[160px]"
+          className={`flex items-center justify-between gap-2.5 px-3.5 py-2 min-h-[42px] rounded-xl border cursor-pointer transition-colors group ${
+            isDraggingOver
+              ? "bg-indigo-600/20 border-indigo-500 text-white"
+              : hasErrosInCaso
+              ? "bg-[#281b1e] hover:bg-[#302024] border-rose-500/25 text-rose-100"
+              : "bg-[#242424] hover:bg-[#2a2a2a] border-white/[0.08] hover:border-white/[0.14] text-slate-100"
+          }`}
         >
-          <span className="text-[10px] text-slate-500 w-4 h-4 flex items-center justify-center shrink-0 select-none">
-            {loading ? (
-              <Loader2 size={11} className="animate-spin text-indigo-400" />
-            ) : (
-              <ChevronRight size={13} className={`text-slate-500 shrink-0 transition-transform duration-150 ${open ? "rotate-90 text-indigo-300" : ""}`} />
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            {isAdmin && (
+              <span
+                onClick={(e) => e.stopPropagation()}
+                className="cursor-grab active:cursor-grabbing p-0.5 text-neutral-500 hover:text-indigo-300 shrink-0 select-none"
+                title="Arrastar para reordenar caso"
+              >
+                <GripVertical size={12} />
+              </span>
             )}
-          </span>
-          {isSubcaso && (
-            <Folder size={14} className="text-indigo-400/80 shrink-0" />
-          )}
-          <span className={`font-normal truncate ${hasErrosInCaso ? "text-rose-200" : isSubcaso ? "text-indigo-100/95 group-hover:text-white" : "text-slate-200 group-hover:text-white"} ${depth === 0 ? "text-[14px] sm:text-[14.5px]" : "text-[13px] sm:text-[13.5px]"}`}>
-            {caso.nome}
-          </span>
-          {isSubcaso && (
-            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-500/12 text-[10.5px] font-normal text-indigo-300/85 shrink-0">
-              Subcaso
-            </span>
-          )}
 
-          {hasErrosInCaso && (
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-normal text-rose-300 bg-rose-500/10 shrink-0 ml-1 tabular-nums">
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
-              {errosInCaso} {errosInCaso === 1 ? "erro" : "erros"}
-            </span>
-          )}
-        </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpenState({ open: !open, seq: expandSignal?.seq ?? openState.seq });
+              }}
+              className="w-4 h-4 flex items-center justify-center text-slate-400 hover:text-white shrink-0"
+            >
+              {loading ? (
+                <Loader2 size={12} className="animate-spin text-indigo-400" />
+              ) : (
+                <ChevronDown size={14} className={`transition-transform duration-150 ${open ? "" : "-rotate-90"}`} />
+              )}
+            </button>
 
-        {isAdmin && (
-          <div className="flex items-center gap-0.5 opacity-80 sm:opacity-35 sm:group-hover:opacity-100 transition-opacity ml-1 sm:ml-2">
-            <button
-              onClick={(e) => { e.stopPropagation(); onMoveUp?.(caso.id); }}
-              disabled={isFirst}
-              title="Mover caso para cima"
-              className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
-            >
-              <ArrowUp size={11} />
-            </button>
-            <button
-              onClick={(e) => { e.stopPropagation(); onMoveDown?.(caso.id); }}
-              disabled={isLast}
-              title="Mover caso para baixo"
-              className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
-            >
-              <ArrowDown size={11} />
-            </button>
+            <Folder size={15} className="text-amber-400 fill-amber-400/90 shrink-0" />
+
+            <span className={`font-medium tracking-wide truncate ${isSubcaso ? "text-[12.5px]" : "text-[13px]"} ${hasErrosInCaso ? "text-rose-100" : "text-slate-100"}`}>
+              {caso.nome}
+            </span>
+
+            {hasErrosInCaso && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-normal text-rose-300 bg-rose-500/15 border border-rose-500/25 shrink-0 tabular-nums">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+                {errosInCaso}
+              </span>
+            )}
           </div>
-        )}
 
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto sm:ml-1">
-          {rootBlockId && (
-            <div className="flex items-center gap-1 opacity-85 sm:opacity-45 sm:group-hover:opacity-100 transition-opacity mr-0.5">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isAdmin && (
+              <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                <button
+                  onClick={(e) => { e.stopPropagation(); onMoveUp?.(caso.id); }}
+                  disabled={isFirst}
+                  title="Mover caso para cima"
+                  className="w-6 h-6 flex items-center justify-center rounded text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 transition-colors"
+                >
+                  <ArrowUp size={11} />
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); onMoveDown?.(caso.id); }}
+                  disabled={isLast}
+                  title="Mover caso para baixo"
+                  className="w-6 h-6 flex items-center justify-center rounded text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 transition-colors"
+                >
+                  <ArrowDown size={11} />
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPrintCaso?.(caso, questoes);
+              }}
+              title={`Imprimir caso "${caso.nome}"`}
+              className="opacity-80 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] rounded transition-colors shrink-0"
+            >
+              <Printer size={12} />
+            </button>
+
+            {rootBlockId && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openCreateSubcaso(rootBlockId, caso.id, caso.nome);
+                  }}
+                  title={`Adicionar subcaso dentro de "${caso.nome}"`}
+                  className="opacity-80 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] rounded transition-colors shrink-0"
+                >
+                  <Plus size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openCreateQuestao(rootBlockId, caso.id);
+                  }}
+                  title={`Nova questão dentro de "${caso.nome}"`}
+                  className="opacity-80 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-400 hover:text-emerald-300 hover:bg-white/[0.06] rounded transition-colors shrink-0"
+                >
+                  <FilePlus2 size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void deleteCaso(rootBlockId, parentBlockId || rootBlockId, caso.id, caso.nome);
+                  }}
+                  title={`Remover "${caso.nome}"`}
+                  className="opacity-80 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors shrink-0"
+                >
+                  <Trash2 size={12} />
+                </button>
+              </>
+            )}
+
+            <div className="px-2.5 py-0.5 rounded-full bg-[#1a1a1a] border border-white/[0.08]">
+              <BlocoStatsBadge
+                blockId={caso.id}
+                resultadosMap={resultadosMap}
+                duvidasIds={duvidasIds}
+              />
+            </div>
+
+            <MoreHorizontal size={14} className="hidden sm:inline text-slate-500 group-hover:text-slate-300 shrink-0" />
+          </div>
+        </div>
+      ) : (
+        <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 py-2 px-3 sm:px-3.5 min-h-[42px] rounded-xl group transition-colors ${
+          hasErrosInCaso ? "bg-rose-500/[0.035] border border-rose-500/18" : open ? "bg-white/[0.025]" : "hover:bg-white/[0.025]"
+        }`}>
+          {isAdmin && (
+            <span 
+              className="cursor-grab active:cursor-grabbing p-0.5 text-slate-600 hover:text-indigo-300 shrink-0 select-none" 
+              title="Arrastar para reordenar caso"
+            >
+              <GripVertical size={13} />
+            </span>
+          )}
+
+          <button
+            onClick={() => setOpenState({ open: !open, seq: expandSignal?.seq ?? openState.seq })}
+            className="flex items-center gap-2.5 text-left flex-1 min-w-[160px]"
+          >
+            <span className="text-[10px] text-slate-500 w-4 h-4 flex items-center justify-center shrink-0 select-none">
+              {loading ? (
+                <Loader2 size={11} className="animate-spin text-indigo-400" />
+              ) : (
+                <ChevronRight size={13} className={`text-slate-500 shrink-0 transition-transform duration-150 ${open ? "rotate-90 text-indigo-300" : ""}`} />
+              )}
+            </span>
+            {isSubcaso && (
+              <Folder size={14} className="text-indigo-400/80 shrink-0" />
+            )}
+            <span className={`font-normal truncate ${hasErrosInCaso ? "text-rose-200" : isSubcaso ? "text-indigo-100/95 group-hover:text-white" : "text-slate-200 group-hover:text-white"} ${depth === 0 ? "text-[14px] sm:text-[14.5px]" : "text-[13px] sm:text-[13.5px]"}`}>
+              {caso.nome}
+            </span>
+            {isSubcaso && (
+              <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-500/12 text-[10.5px] font-normal text-indigo-300/85 shrink-0">
+                Subcaso
+              </span>
+            )}
+
+            {hasErrosInCaso && (
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-normal text-rose-300 bg-rose-500/10 shrink-0 ml-1 tabular-nums">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+                {errosInCaso} {errosInCaso === 1 ? "erro" : "erros"}
+              </span>
+            )}
+          </button>
+
+          {isAdmin && (
+            <div className="flex items-center gap-0.5 opacity-80 sm:opacity-35 sm:group-hover:opacity-100 transition-opacity ml-1 sm:ml-2">
               <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openCreateSubcaso(rootBlockId, caso.id, caso.nome);
-                }}
-                title={`Criar subcaso dentro de "${caso.nome}"`}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-normal text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] transition-colors"
+                onClick={(e) => { e.stopPropagation(); onMoveUp?.(caso.id); }}
+                disabled={isFirst}
+                title="Mover caso para cima"
+                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
               >
-                <FolderPlus size={12} />
-                <span className="hidden lg:inline">Subcaso</span>
+                <ArrowUp size={11} />
               </button>
               <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openCreateQuestao(rootBlockId, caso.id);
-                }}
-                title={`Nova questão dentro de "${caso.nome}"`}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-normal text-slate-400 hover:text-emerald-300 hover:bg-white/[0.06] transition-colors"
+                onClick={(e) => { e.stopPropagation(); onMoveDown?.(caso.id); }}
+                disabled={isLast}
+                title="Mover caso para baixo"
+                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
               >
-                <FilePlus2 size={12} />
-                <span className="hidden lg:inline">Questão</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void deleteCaso(rootBlockId, parentBlockId || rootBlockId, caso.id, caso.nome);
-                }}
-                title={`Remover "${caso.nome}"`}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-              >
-                <Trash2 size={12} />
+                <ArrowDown size={11} />
               </button>
             </div>
           )}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onPrintCaso?.(caso, questoes);
-            }}
-            title={`Imprimir caso "${caso.nome}" (com gabarito no final)`}
-            className="opacity-80 sm:opacity-45 hover:opacity-100 sm:group-hover:opacity-85 p-1.5 text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] rounded-lg transition-colors"
-          >
-            <Printer size={13} />
-          </button>
-          <BlocoStatsBadge 
-            blockId={caso.id} 
-            resultadosMap={resultadosMap} 
-            duvidasIds={duvidasIds}
-          />
+
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto sm:ml-1">
+            {rootBlockId && (
+              <div className="flex items-center gap-1 opacity-85 sm:opacity-45 sm:group-hover:opacity-100 transition-opacity mr-0.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openCreateSubcaso(rootBlockId, caso.id, caso.nome);
+                  }}
+                  title={`Criar subcaso dentro de "${caso.nome}"`}
+                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-normal text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] transition-colors"
+                >
+                  <FolderPlus size={12} />
+                  <span className="hidden lg:inline">Subcaso</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openCreateQuestao(rootBlockId, caso.id);
+                  }}
+                  title={`Nova questão dentro de "${caso.nome}"`}
+                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-normal text-slate-400 hover:text-emerald-300 hover:bg-white/[0.06] transition-colors"
+                >
+                  <FilePlus2 size={12} />
+                  <span className="hidden lg:inline">Questão</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void deleteCaso(rootBlockId, parentBlockId || rootBlockId, caso.id, caso.nome);
+                  }}
+                  title={`Remover "${caso.nome}"`}
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPrintCaso?.(caso, questoes);
+              }}
+              title={`Imprimir caso "${caso.nome}" (com gabarito no final)`}
+              className="opacity-80 sm:opacity-45 hover:opacity-100 sm:group-hover:opacity-85 p-1.5 text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] rounded-lg transition-colors"
+            >
+              <Printer size={13} />
+            </button>
+            <BlocoStatsBadge 
+              blockId={caso.id} 
+              resultadosMap={resultadosMap} 
+              duvidasIds={duvidasIds}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {open && (
-        <div className={`flex flex-col gap-2 border-l my-1.5 ${
-          isSubcaso
-            ? "ml-3 pl-3 sm:ml-8 sm:pl-5 border-indigo-400/20"
-            : "ml-2.5 pl-3 sm:ml-6 sm:pl-5 border-white/[0.08]"
-        }`}>
+        <div className={
+          treeMode
+            ? "flex flex-col gap-1.5 pt-1.5 pb-0.5"
+            : `flex flex-col gap-2 border-l my-1.5 ${
+                isSubcaso
+                  ? "ml-3 pl-3 sm:ml-8 sm:pl-5 border-indigo-400/20"
+                  : "ml-2.5 pl-3 sm:ml-6 sm:pl-5 border-white/[0.08]"
+              }`
+        }>
           {loading && !loaded ? (
-            <div className="flex items-center gap-2 text-xs text-slate-400 py-2.5">
+            <div className={`flex items-center gap-2 text-xs text-slate-400 py-2 ${treeMode ? "pl-6" : ""}`}>
               <Loader2 size={12} className="animate-spin text-indigo-400" />
               Carregando...
             </div>
           ) : !hasContent ? (
-            <div className="flex items-center gap-2.5 flex-wrap py-2 px-2">
+            <div className={`flex items-center gap-2.5 flex-wrap py-2 px-2 ${treeMode ? "pl-6" : ""}`}>
               <span className="text-xs text-slate-500 italic">
                 {classificacaoFiltro !== "todas" ? "Nenhuma questão com esta classificação neste caso." : "Sem questões registradas."}
               </span>
@@ -4387,6 +4757,174 @@ const CasoCard = memo(function CasoCard({
                 </>
               )}
             </div>
+          ) : treeMode ? (
+            <>
+              {subcasos.map((sub, idx) => (
+                <TreeBranchItem
+                  key={sub.id}
+                  isFirst={idx === 0}
+                  isLast={!hasDirectQuestoes && idx === subcasos.length - 1}
+                  elbowCenterPx={21}
+                >
+                  <CasoCard 
+                    caso={sub} 
+                    depth={depth + 1} 
+                    user={user} 
+                    duvidasIds={duvidasIds}
+                    onToggleDuvida={onToggleDuvida}
+                    onAnswered={onAnswered}
+                    resultadosMap={resultadosMap}
+                    apenasComErros={apenasComErros}
+                    statusFiltro={statusFiltro}
+                    feitasHojeIds={feitasHojeIds}
+                    isAdmin={isAdmin}
+                    showQuestionMap={showQuestionMap}
+                    expandSignal={expandSignal}
+                    onMoveUp={(id) => handleMoveSubcaso(id, "up")}
+                    onMoveDown={(id) => handleMoveSubcaso(id, "down")}
+                    onDropCaso={handleDropSubcaso}
+                    isFirst={idx === 0}
+                    isLast={idx === subcasos.length - 1}
+                    refreshKey={refreshKey}
+                    onPrintCaso={onPrintCaso}
+                    rootBlockId={rootBlockId}
+                    parentBlockId={caso.id}
+                    treeMode={treeMode}
+                  />
+                </TreeBranchItem>
+              ))}
+
+              {hasDirectQuestoes && showQuestionMap && (
+                <div className="pl-6 sm:pl-7">
+                  <CasoProgressMap
+                    questoes={filteredQuestoes}
+                    originalCategoryById={originalCategoryById}
+                    casoNome={caso.nome}
+                    user={user}
+                    duvidasIds={duvidasIds}
+                    onToggleDuvida={onToggleDuvida}
+                    onAnswered={onAnswered}
+                    resultadosMap={resultadosMap}
+                  />
+                </div>
+              )}
+
+              {hasDirectQuestoes && !showQuestionMap && questaoRenderEntries.map((entry, entryIdx) => {
+                const isFirstItem = !hasSubcasos && entryIdx === 0;
+                const isLastItem = entryIdx === questaoRenderEntries.length - 1;
+
+                if (entry.type === "group") {
+                  const isGroupCollapsed = collapsedEmojiGroups.has(entry.key);
+                  return (
+                    <TreeBranchItem
+                      key={`emoji-group-${entry.key}`}
+                      isFirst={isFirstItem}
+                      isLast={isLastItem}
+                      elbowCenterPx={18}
+                    >
+                      <div className="rounded-lg border border-amber-500/[0.15] bg-[#211f1a] px-2.5 py-1.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleEmojiGroup(entry.key)}
+                          className="w-full flex items-center gap-1.5 text-left rounded-md hover:bg-white/[0.03] px-1 py-0.5 transition-colors"
+                        >
+                          <ChevronRight
+                            size={11}
+                            className={`text-amber-300/80 shrink-0 transition-transform duration-150 ${!isGroupCollapsed ? "rotate-90" : ""}`}
+                          />
+                          <span className="text-[11px] leading-none shrink-0">{entry.emoji}</span>
+                          <span className="text-[11px] font-normal text-amber-200/90 truncate">
+                            Mesma resolução e raciocínio
+                          </span>
+                          <span className="text-[10px] text-amber-200/70 px-1.5 py-0 rounded-full bg-amber-500/10 shrink-0 tabular-nums">
+                            {entry.items.length} questões
+                          </span>
+                          <span className="text-[10px] text-slate-500 truncate ml-auto hidden sm:inline tabular-nums">
+                            Q{entry.items.map(i => i.q.numero || "?").slice(0, 8).join(", ")}
+                            {entry.items.length > 8 ? "…" : ""}
+                          </span>
+                        </button>
+
+                        {!isGroupCollapsed && (
+                          <div className="flex flex-col gap-1.5 pt-1.5 pb-0.5">
+                            {entry.items.map(({ q, flatIdx }, subIdx) => (
+                              <TreeBranchItem
+                                key={q.id}
+                                isFirst={subIdx === 0}
+                                isLast={subIdx === entry.items.length - 1}
+                                elbowCenterPx={17}
+                              >
+                                <QuestaoRow
+                                  questao={q}
+                                  user={user}
+                                  isDuvida={duvidasIds.has(q.id)}
+                                  onToggleDuvida={onToggleDuvida}
+                                  onAnswered={onAnswered}
+                                  stats={resultadosMap?.get(q.id)}
+                                  apenasComErros={apenasComErros}
+                                  statusFiltro={statusFiltro}
+                                  feitasHojeIds={feitasHojeIds}
+                                  isAdmin={isAdmin}
+                                  onMoveUp={(id) => handleMoveQuestao(id, "up")}
+                                  onMoveDown={(id) => handleMoveQuestao(id, "down")}
+                                  onDropQuestao={handleDropQuestao}
+                                  isFirst={flatIdx === 0}
+                                  isLast={flatIdx === filteredQuestoes.length - 1}
+                                  onNextQuestion={flatIdx < filteredQuestoes.length - 1 ? () => setZoomedQuestaoIndex(flatIdx + 1) : undefined}
+                                  onPrevQuestion={flatIdx > 0 ? () => setZoomedQuestaoIndex(flatIdx - 1) : undefined}
+                                  hasNextQuestion={flatIdx < filteredQuestoes.length - 1}
+                                  hasPrevQuestion={flatIdx > 0}
+                                  rootBlockId={rootBlockId}
+                                  casoId={caso.id}
+                                  casoNome={caso.nome}
+                                  treeMode={treeMode}
+                                />
+                              </TreeBranchItem>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </TreeBranchItem>
+                  );
+                }
+
+                const { q, flatIdx } = entry;
+                return (
+                  <TreeBranchItem
+                    key={q.id}
+                    isFirst={isFirstItem}
+                    isLast={isLastItem}
+                    elbowCenterPx={17}
+                  >
+                    <QuestaoRow 
+                      questao={q} 
+                      user={user} 
+                      isDuvida={duvidasIds.has(q.id)}
+                      onToggleDuvida={onToggleDuvida}
+                      onAnswered={onAnswered}
+                      stats={resultadosMap?.get(q.id)}
+                      apenasComErros={apenasComErros}
+                      statusFiltro={statusFiltro}
+                      feitasHojeIds={feitasHojeIds}
+                      isAdmin={isAdmin}
+                      onMoveUp={(id) => handleMoveQuestao(id, "up")}
+                      onMoveDown={(id) => handleMoveQuestao(id, "down")}
+                      onDropQuestao={handleDropQuestao}
+                      isFirst={flatIdx === 0}
+                      isLast={flatIdx === filteredQuestoes.length - 1}
+                      onNextQuestion={flatIdx < filteredQuestoes.length - 1 ? () => setZoomedQuestaoIndex(flatIdx + 1) : undefined}
+                      onPrevQuestion={flatIdx > 0 ? () => setZoomedQuestaoIndex(flatIdx - 1) : undefined}
+                      hasNextQuestion={flatIdx < filteredQuestoes.length - 1}
+                      hasPrevQuestion={flatIdx > 0}
+                      rootBlockId={rootBlockId}
+                      casoId={caso.id}
+                      casoNome={caso.nome}
+                      treeMode={treeMode}
+                    />
+                  </TreeBranchItem>
+                );
+              })}
+            </>
           ) : (
             <>
               {hasSubcasos && (
@@ -4423,6 +4961,7 @@ const CasoCard = memo(function CasoCard({
                         onPrintCaso={onPrintCaso}
                         rootBlockId={rootBlockId}
                         parentBlockId={caso.id}
+                        treeMode={treeMode}
                       />
                     ))}
                   </div>
@@ -4463,7 +5002,7 @@ const CasoCard = memo(function CasoCard({
                             <button
                               type="button"
                               onClick={() => toggleEmojiGroup(entry.key)}
-                              className="w-full flex items-center gap-2 px-2 py-1 text-left rounded-lg hover:bg-white/[0.03] transition-colors"
+                              className="w-full flex items-center gap-1.5 text-left rounded-md hover:bg-white/[0.03] px-2 py-1 transition-colors"
                             >
                               <ChevronRight
                                 size={11}
@@ -4476,7 +5015,7 @@ const CasoCard = memo(function CasoCard({
                               <span className="text-[11px] text-amber-200/70 px-1.5 py-0.5 rounded-md bg-amber-500/10 shrink-0 tabular-nums">
                                 {entry.items.length} questões
                               </span>
-                              <span className="text-[11px] text-slate-500 truncate ml-auto hidden sm:inline tabular-nums">
+                              <span className="text-[10px] text-slate-500 truncate ml-auto hidden sm:inline tabular-nums">
                                 Q{entry.items.map(i => i.q.numero || "?").slice(0, 8).join(", ")}
                                 {entry.items.length > 8 ? "…" : ""}
                               </span>
@@ -4512,6 +5051,7 @@ const CasoCard = memo(function CasoCard({
                                       rootBlockId={rootBlockId}
                                       casoId={caso.id}
                                       casoNome={caso.nome}
+                                      treeMode={treeMode}
                                     />
                                   </div>
                                 ))}
@@ -4550,6 +5090,7 @@ const CasoCard = memo(function CasoCard({
                             rootBlockId={rootBlockId}
                             casoId={caso.id}
                             casoNome={caso.nome}
+                            treeMode={treeMode}
                           />
                         </div>
                       );
@@ -4594,6 +5135,7 @@ function BlockViewer({
   showQuestionMap = false,
   refreshKey,
   onPrintCaso,
+  treeMode = false,
 }: { 
   block: NotionBlockRow; 
   user: any;
@@ -4608,6 +5150,7 @@ function BlockViewer({
   showQuestionMap?: boolean;
   refreshKey?: number;
   onPrintCaso?: (caso: Caso, questoes?: Questao[]) => void;
+  treeMode?: boolean;
 }) {
   const { overrides, classificacaoFiltro } = useContext(ClassificationContext);
   const builder = useContext(BuilderActionsContext);
@@ -4616,6 +5159,7 @@ function BlockViewer({
   const [filteredItens, setFilteredItens] = useState<QuestaoResumo[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [casoSearch, setCasoSearch] = useState("");
   const [expandSignal, setExpandSignal] = useState<{ mode: "expand" | "collapse"; seq: number } | null>(null);
 
   const effectiveStatus = statusFiltro !== "todas" ? statusFiltro : (apenasComErros ? "erros" : "todas");
@@ -4941,14 +5485,27 @@ function BlockViewer({
 
   const displayFilteredItens = useMemo(() => {
     if (!filteredItens) return null;
-    if (!classificacaoFiltro || classificacaoFiltro === "todas") return filteredItens;
+    const term = casoSearch.trim().toLowerCase();
     return filteredItens.filter(item => {
-      const cat = overrides.get(item.id) ?? item.categoryKey;
-      if (classificacaoFiltro === "personalizadas") return overrides.has(item.id);
-      if (classificacaoFiltro === "padrao") return !overrides.has(item.id);
-      return cat === classificacaoFiltro;
+      if (classificacaoFiltro && classificacaoFiltro !== "todas") {
+        const cat = overrides.get(item.id) ?? item.categoryKey;
+        if (classificacaoFiltro === "personalizadas" && !overrides.has(item.id)) return false;
+        else if (classificacaoFiltro === "padrao" && overrides.has(item.id)) return false;
+        else if (classificacaoFiltro !== "personalizadas" && classificacaoFiltro !== "padrao" && cat !== classificacaoFiltro) return false;
+      }
+      if (term) {
+        const hay = `${item.caseLabel || ""} ${item.topic || ""} ${item.numero || ""}`.toLowerCase();
+        if (!hay.includes(term)) return false;
+      }
+      return true;
     });
-  }, [filteredItens, classificacaoFiltro, overrides]);
+  }, [filteredItens, classificacaoFiltro, overrides, casoSearch]);
+
+  const displayCasos = useMemo(() => {
+    const term = casoSearch.trim().toLowerCase();
+    if (!term) return casos;
+    return casos.filter(c => c.nome.toLowerCase().includes(term));
+  }, [casos, casoSearch]);
 
   if (loading) return (
     <div className="flex flex-col items-center justify-center py-14 gap-3">
@@ -5015,9 +5572,9 @@ function BlockViewer({
     }
 
     return (
-      <div className="flex flex-col gap-1.5 pl-4 border-l border-white/[0.08] ml-2 my-2">
+      <div className={treeMode ? "flex flex-col gap-1 my-0.5" : "flex flex-col gap-1.5 pl-4 border-l border-white/[0.08] ml-2 my-2"}>
         {displayFilteredItens.map((item, idx) => (
-          <div key={item.id} className={idx < displayFilteredItens.length - 1 ? "border-b border-white/[0.04] pb-1.5 mb-0.5" : ""}>
+          <div key={item.id} className={!treeMode && idx < displayFilteredItens.length - 1 ? "border-b border-white/[0.04] pb-1.5 mb-0.5" : ""}>
             <QuestaoRow
               questao={{
                 id: item.id,
@@ -5036,6 +5593,7 @@ function BlockViewer({
               statusFiltro={statusFiltro}
               feitasHojeIds={feitasHojeIds}
               isAdmin={isAdmin}
+              treeMode={treeMode}
             />
           </div>
         ))}
@@ -5044,61 +5602,164 @@ function BlockViewer({
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2.5 flex-wrap pb-3.5 mb-1 border-b border-white/[0.05]">
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={() => builder.openCreateCaso(block.block_id, block.nome, casos.map(c => ({ id: c.id, nome: c.nome })))}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/12 hover:bg-indigo-500/20 border border-indigo-400/20 text-indigo-200 text-[12px] font-normal transition-colors whitespace-nowrap"
-          >
-            <FolderPlus size={13} />
-            <span>+ Novo Caso</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => builder.openCreateQuestao(block.block_id, casos[0]?.id)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-400/20 text-emerald-200 text-[12px] font-normal transition-colors whitespace-nowrap"
-          >
-            <FilePlus2 size={13} />
-            <span>+ Nova Questão</span>
-          </button>
-        </div>
-
-        {showQuestionMap && casos.length > 1 && (
-          <div className="flex items-center gap-2">
+    <div className={treeMode ? "flex flex-col gap-1 my-0.5" : "flex flex-col gap-3.5"}>
+      {treeMode ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 py-1 px-1 mb-0.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
-              onClick={() => setExpandSignal(prev => ({ mode: "expand", seq: (prev?.seq ?? 0) + 1 }))}
-              className="rounded-xl border border-white/[0.08] bg-[#0a0f1c] px-3 py-1.5 text-[11.5px] font-normal text-slate-300 transition-colors hover:bg-white/[0.05] hover:text-slate-100"
+              onClick={() => builder.openCreateCaso(block.block_id, block.nome, casos.map(c => ({ id: c.id, nome: c.nome })))}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-500/12 hover:bg-indigo-500/22 border border-indigo-400/20 text-indigo-200 text-[11px] font-normal transition-colors whitespace-nowrap shrink-0"
             >
-              Expandir todos os casos
+              <FolderPlus size={11} />
+              <span>+ Caso</span>
             </button>
             <button
               type="button"
-              onClick={() => setExpandSignal(prev => ({ mode: "collapse", seq: (prev?.seq ?? 0) + 1 }))}
-              className="rounded-xl border border-white/[0.08] bg-[#0a0f1c] px-3 py-1.5 text-[11.5px] font-normal text-slate-400 transition-colors hover:bg-white/[0.05] hover:text-slate-100"
+              onClick={() => builder.openCreateQuestao(block.block_id, casos[0]?.id)}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/22 border border-emerald-400/20 text-emerald-200 text-[11px] font-normal transition-colors whitespace-nowrap shrink-0"
             >
-              Recolher todos
+              <FilePlus2 size={11} />
+              <span>+ Questão</span>
             </button>
           </div>
-        )}
-      </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap flex-1 sm:justify-end min-w-0">
+            {casos.length > 0 && (
+              <div className="relative flex-1 sm:flex-initial sm:w-52 min-w-[140px]">
+                <Search size={11} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                <input
+                  type="text"
+                  value={casoSearch}
+                  onChange={e => setCasoSearch(e.target.value)}
+                  placeholder="Filtrar casos..."
+                  className="w-full bg-[#141414] border border-white/[0.08] focus:border-white/25 rounded-lg pl-7 pr-6 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:outline-none transition-colors"
+                />
+                {casoSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setCasoSearch("")}
+                    aria-label="Limpar busca de casos"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
+                  >
+                    <X size={11} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {displayCasos.length > 1 && (
+              <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.07] bg-[#141414] p-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setExpandSignal(prev => ({ mode: "expand", seq: (prev?.seq ?? 0) + 1 }))}
+                  className="rounded px-2 py-0.5 text-[10.5px] font-normal text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap"
+                >
+                  Expandir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExpandSignal(prev => ({ mode: "collapse", seq: (prev?.seq ?? 0) + 1 }))}
+                  className="rounded px-2 py-0.5 text-[10.5px] font-normal text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap"
+                >
+                  Recolher
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3.5 mb-0.5 border-b border-white/[0.06]">
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => builder.openCreateCaso(block.block_id, block.nome, casos.map(c => ({ id: c.id, nome: c.nome })))}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 text-indigo-200 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <FolderPlus size={13} />
+              <span>+ Novo Caso</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => builder.openCreateQuestao(block.block_id, casos[0]?.id)}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-200 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <FilePlus2 size={13} />
+              <span>+ Nova Questão</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap flex-1 sm:justify-end min-w-0">
+            {casos.length > 0 && (
+              <div className="relative flex-1 sm:flex-initial sm:w-64 min-w-[180px]">
+                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                <input
+                  type="text"
+                  value={casoSearch}
+                  onChange={e => setCasoSearch(e.target.value)}
+                  placeholder="Buscar caso neste caderno..."
+                  className="w-full bg-[#141414] border border-white/[0.08] focus:border-white/25 rounded-xl pl-8 pr-8 py-2 text-[12px] text-slate-200 placeholder:text-slate-500 focus:outline-none transition-colors"
+                />
+                {casoSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setCasoSearch("")}
+                    aria-label="Limpar busca de casos"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {displayCasos.length > 1 && (
+              <div className="flex items-center gap-1 rounded-xl border border-white/[0.07] bg-[#141414] p-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setExpandSignal(prev => ({ mode: "expand", seq: (prev?.seq ?? 0) + 1 }))}
+                  className="rounded-lg px-2.5 py-1.5 text-[11.5px] font-normal text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap"
+                >
+                  Expandir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExpandSignal(prev => ({ mode: "collapse", seq: (prev?.seq ?? 0) + 1 }))}
+                  className="rounded-lg px-2.5 py-1.5 text-[11.5px] font-normal text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap"
+                >
+                  Recolher
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {casos.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">
-          <p className="text-[12.5px] font-normal text-slate-500">Nenhum caso criado neste caderno ainda.</p>
+        <div className="flex flex-col items-center justify-center py-8 gap-2.5 text-center">
+          <p className="text-[12px] font-normal text-slate-500">Nenhum caso criado neste caderno ainda.</p>
           <button
             type="button"
             onClick={() => builder.openCreateCaso(block.block_id, block.nome, [])}
-            className="text-[12px] font-normal text-indigo-300 hover:text-indigo-200 px-3.5 py-2 rounded-xl bg-indigo-500/12 border border-indigo-400/25 transition-colors"
+            className="text-[11.5px] font-normal text-indigo-300 hover:text-indigo-200 px-3 py-1.5 rounded-lg bg-indigo-500/12 border border-indigo-400/25 transition-colors"
           >
             + Criar primeiro Caso
           </button>
         </div>
+      ) : displayCasos.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-8 gap-2 text-center">
+          <p className="text-[12px] font-normal text-slate-400">Nenhum caso corresponde a &ldquo;{casoSearch}&rdquo;.</p>
+          <button
+            type="button"
+            onClick={() => setCasoSearch("")}
+            className="text-[11px] text-indigo-300 hover:text-indigo-200 px-2.5 py-1 rounded-lg bg-indigo-500/10 border border-indigo-400/20 transition-colors"
+          >
+            Limpar busca
+          </button>
+        </div>
       ) : (
-        <div className="flex flex-col gap-2">
-          {casos.map((caso, idx) => (
+        <div className={treeMode ? "flex flex-col gap-0.5" : "flex flex-col gap-1.5"}>
+          {displayCasos.map((caso, idx) => (
             <CasoCard 
               key={caso.id} 
               caso={caso} 
@@ -5117,11 +5778,12 @@ function BlockViewer({
               onMoveDown={(id) => handleMoveCaso(id, "down")}
               onDropCaso={handleDropCaso}
               isFirst={idx === 0}
-              isLast={idx === casos.length - 1}
+              isLast={idx === displayCasos.length - 1}
               refreshKey={refreshKey}
               onPrintCaso={onPrintCaso}
               rootBlockId={block.block_id}
               parentBlockId={block.block_id}
+              treeMode={treeMode}
             />
           ))}
         </div>
@@ -5191,28 +5853,45 @@ function BlocoStatsBadge({
       ? "text-amber-400/90"
       : "text-rose-400/90";
 
+  const barColor =
+    aproveitamento === null
+      ? "bg-slate-700"
+      : aproveitamento >= 70
+      ? "bg-emerald-500"
+      : aproveitamento >= 50
+      ? "bg-amber-500"
+      : "bg-rose-500";
+  const progressWidth = ids.length > 0 ? Math.min(100, Math.round((respondidas / ids.length) * 100)) : 0;
+
   return (
-    <div className="flex items-center gap-2.5 text-[11px] font-normal shrink-0 select-none flex-nowrap whitespace-nowrap tabular-nums">
-      <span className="text-slate-400">{ids.length} quest.</span>
-      <span className="text-emerald-400/90 flex items-center gap-1" title="Acertos">
-        <Check size={11} className="text-emerald-400/75" />
+    <div className="flex items-center gap-2 text-[11px] font-normal shrink-0 select-none flex-nowrap whitespace-nowrap tabular-nums">
+      <span className="text-slate-400">{ids.length}q</span>
+      <span className="text-slate-700" aria-hidden="true">·</span>
+      <span className="text-emerald-400/90 flex items-center gap-0.5" title="Acertos">
+        <Check size={10} className="text-emerald-400/80" />
         {acertos}
       </span>
-      <span className="text-rose-400/90 flex items-center gap-1" title="Erros">
-        <X size={11} className="text-rose-400/75" />
+      <span className="text-rose-400/90 flex items-center gap-0.5" title="Erros">
+        <X size={10} className="text-rose-400/80" />
         {erros}
       </span>
       {duvidas > 0 && (
-        <span className="text-amber-400/90 flex items-center gap-1" title="Em Dúvida">
-          <Flag size={10} className="text-amber-400/80" />
+        <span className="text-amber-400/90 flex items-center gap-0.5" title="Em Dúvida">
+          <Flag size={9.5} className="text-amber-400/80" />
           {duvidas}
         </span>
       )}
-      <span className="text-slate-500 hidden sm:inline" title="Questões ainda não respondidas">
-        {abertas} abertas
+      <span className="text-slate-500 hidden xl:inline" title="Questões ainda não respondidas">
+        · {abertas} abertas
       </span>
-      <span className={`${aproveitamentoColor}`} title="Aproveitamento">
+      <span className={`font-medium ${aproveitamentoColor}`} title="Aproveitamento">
         {aproveitamento === null ? "—" : `${aproveitamento}%`}
+      </span>
+      <span
+        className="hidden md:block w-10 h-1 rounded-full bg-white/[0.06] overflow-hidden shrink-0"
+        title={`${progressWidth}% respondidas`}
+      >
+        <span className={`block h-full rounded-full ${barColor}`} style={{ width: `${progressWidth}%` }} />
       </span>
     </div>
   );
@@ -5278,25 +5957,42 @@ function MateriaStatsBadge({
       ? "text-amber-400/90"
       : "text-rose-400/90";
 
+  const barColor =
+    aproveitamento === null
+      ? "bg-slate-700"
+      : aproveitamento >= 70
+      ? "bg-emerald-500"
+      : aproveitamento >= 50
+      ? "bg-amber-500"
+      : "bg-rose-500";
+  const progressWidth = ids.length > 0 ? Math.min(100, Math.round((respondidas / ids.length) * 100)) : 0;
+
   return (
-    <div className="flex items-center gap-2.5 text-[11px] font-normal shrink-0 select-none flex-nowrap whitespace-nowrap tabular-nums">
+    <div className="flex items-center gap-2 text-[11px] font-normal shrink-0 select-none flex-nowrap whitespace-nowrap tabular-nums">
       <span className="text-slate-400">{ids.length} quest.</span>
-      <span className="text-emerald-400/90 flex items-center gap-1" title="Total de acertos na matéria">
-        <Check size={11} className="text-emerald-400/75" />
+      <span className="text-slate-700" aria-hidden="true">·</span>
+      <span className="text-emerald-400/90 flex items-center gap-0.5" title="Total de acertos na matéria">
+        <Check size={10} className="text-emerald-400/80" />
         {acertos}
       </span>
-      <span className="text-rose-400/90 flex items-center gap-1" title="Total de erros na matéria">
-        <X size={11} className="text-rose-400/75" />
+      <span className="text-rose-400/90 flex items-center gap-0.5" title="Total de erros na matéria">
+        <X size={10} className="text-rose-400/80" />
         {erros}
       </span>
       {duvidas > 0 && (
-        <span className="text-amber-400/90 flex items-center gap-1" title="Total em dúvida na matéria">
-          <Flag size={10} className="text-amber-400/80" />
+        <span className="text-amber-400/90 flex items-center gap-0.5" title="Total em dúvida na matéria">
+          <Flag size={9.5} className="text-amber-400/80" />
           {duvidas}
         </span>
       )}
-      <span className={`${aproveitamentoColor}`} title="Aproveitamento geral na matéria">
+      <span className={`font-medium ${aproveitamentoColor}`} title="Aproveitamento geral na matéria">
         {aproveitamento === null ? "—" : `${aproveitamento}%`}
+      </span>
+      <span
+        className="hidden sm:block w-12 h-1 rounded-full bg-white/[0.06] overflow-hidden shrink-0"
+        title={`${progressWidth}% respondidas`}
+      >
+        <span className={`block h-full rounded-full ${barColor}`} style={{ width: `${progressWidth}%` }} />
       </span>
     </div>
   );
@@ -5365,7 +6061,7 @@ function QuestaoBloquinho({
     green: "border-emerald-400/20 bg-emerald-500/[0.04] hover:bg-emerald-500/[0.08]",
     amber: "border-amber-400/20 bg-amber-500/[0.04] hover:bg-amber-500/[0.08]",
     red: "border-rose-400/20 bg-rose-500/[0.04] hover:bg-rose-500/[0.08]",
-    neutral: "border-white/[0.07] bg-[#0b101d] hover:bg-white/[0.04]",
+    neutral: "border-white/[0.07] bg-[#242424] hover:bg-[#2a2a2a]",
   }[tier];
   const pctColor = { green: "#4ade80", amber: "#fbbf24", red: "#f87171", neutral: "#64748b" }[tier];
   const barColor = { green: "#22c55e", amber: "#f59e0b", red: "#ef4444", neutral: "#475569" }[tier];
@@ -5403,7 +6099,7 @@ function QuestaoBloquinho({
         <span className="text-[9.5px] font-normal text-slate-600 mt-0.5">sem tentativa</span>
       )}
       {isDuvida && (
-        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400 border border-[#0b101d]" />
+        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400 border border-[#202020]" />
       )}
     </button>
   );
@@ -5471,7 +6167,7 @@ function GabaritoBloco({
   }
 
   return (
-    <div className="flex flex-col gap-3 p-4 bg-[#0b101d] rounded-2xl border border-white/[0.06]">
+    <div className="flex flex-col gap-3 p-4 bg-[#202020] rounded-2xl border border-white/[0.07]">
       <h4 className="text-[12.5px] font-normal text-slate-300 flex items-center gap-2 mb-0.5">
         <LayoutGrid size={13} className="text-indigo-400" /> Desempenho por Caso
       </h4>
@@ -5505,7 +6201,7 @@ function GabaritoBloco({
             <div key={caseLabel} className="relative flex flex-col gap-2">
               <button
                 onClick={() => toggleExpandido(caseLabel)}
-                className="relative z-10 w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-white/[0.06] bg-[#101625] hover:border-white/[0.12] transition-colors text-left"
+                className="relative z-10 w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-white/[0.07] bg-[#242424] hover:border-white/[0.14] transition-colors text-left"
               >
                 <span className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-xs shrink-0">
                   {customIcon && customIcon !== "📁" ? customIcon : <Folder size={13} className="text-indigo-400/85" />}
@@ -5543,7 +6239,7 @@ function GabaritoBloco({
       </div>
 
       {selecionada && (
-        <div className="border border-indigo-400/20 rounded-2xl bg-[#101625] p-3 mt-1">
+        <div className="border border-white/[0.10] rounded-2xl bg-[#242424] p-3 mt-1">
           <QuestaoRow
             key={selecionada.id}
             questao={{
@@ -5720,15 +6416,15 @@ const NotionBlockRowItem = memo(function NotionBlockRowItem({
         isDraggingOver ? "ring-1 ring-indigo-400/50 bg-indigo-500/10" : ""
       } ${
         showRedHighlight
-          ? "bg-rose-500/[0.03] border-rose-500/20"
-          : "bg-[#0f1626]/75 border-white/[0.06] hover:border-white/[0.12] hover:bg-[#131b2e]/85"
+          ? "bg-rose-500/[0.04] border-rose-500/25"
+          : "bg-[#242424] border-white/[0.07] hover:border-white/[0.14] hover:bg-[#282828]"
       }`}
     >
       {/* Header do Card */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
         <button
           onClick={() => onSelect ? onSelect(block) : setOpen(v => !v)}
-          className="flex items-center gap-2 text-left flex-1 min-w-0 group overflow-hidden"
+          className="flex items-center gap-2.5 text-left flex-1 min-w-0 group overflow-hidden min-h-[36px] sm:min-h-0"
         >
           <span className="w-4 h-4 flex items-center justify-center shrink-0 select-none text-slate-500 group-hover:text-indigo-300 transition-colors">
             {onSelect ? (
@@ -5740,14 +6436,15 @@ const NotionBlockRowItem = memo(function NotionBlockRowItem({
           <span className="text-[14px] shrink-0 select-none leading-none">
             {blockIcon && blockIcon !== "📝" ? blockIcon : <BookMarked size={13} className="text-indigo-400/80" />}
           </span>
-          <div className="flex items-baseline gap-2 min-w-0 overflow-hidden">
-            <span className={`text-[13.5px] font-normal truncate transition-colors ${
-              showRedHighlight ? "text-rose-200" : "text-slate-200 group-hover:text-white"
+          <div className="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-2 min-w-0 overflow-hidden">
+            <span className={`text-[13.5px] font-medium truncate transition-colors ${
+              showRedHighlight ? "text-rose-200" : "text-slate-100 group-hover:text-white"
             }`}>
               {block.nome}
             </span>
             {block.descricao && (
-              <span className="hidden sm:inline text-[11px] text-slate-500 font-normal truncate shrink min-w-0 whitespace-nowrap">
+              <span className="text-[11px] text-slate-500 font-normal truncate shrink min-w-0">
+                <span className="hidden sm:inline mr-1.5 text-slate-700" aria-hidden="true">·</span>
                 {block.descricao}
               </span>
             )}
@@ -5762,7 +6459,7 @@ const NotionBlockRowItem = memo(function NotionBlockRowItem({
               onPrintCaderno?.(block);
             }}
             title={`Imprimir caderno "${block.nome}" inteiro (com gabarito no final)`}
-            className="w-7 h-7 flex items-center justify-center rounded-lg border border-white/[0.06] bg-white/[0.02] text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] hover:border-white/[0.14] transition-colors"
+            className="w-8 h-8 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg border border-white/[0.06] bg-white/[0.02] text-slate-400 hover:text-indigo-300 hover:bg-white/[0.07] hover:border-white/[0.14] transition-colors"
           >
             <Printer size={12} />
           </button>
@@ -5799,7 +6496,7 @@ const NotionBlockRowItem = memo(function NotionBlockRowItem({
                   />
                   
                   <div 
-                    className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-2.5rem)] z-50 bg-[#0f1524] border border-white/[0.10] rounded-2xl p-3.5 shadow-xl flex flex-col gap-3"
+                    className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-2.5rem)] z-50 bg-[#242424] border border-white/[0.10] rounded-2xl p-3.5 shadow-xl flex flex-col gap-3"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
@@ -5815,7 +6512,7 @@ const NotionBlockRowItem = memo(function NotionBlockRowItem({
                     </div>
 
                     {/* Campo de Alterar Ordem */}
-                    <div className="flex flex-col gap-1.5 bg-[#0a0f1c] p-3 rounded-xl border border-white/[0.06]">
+                    <div className="flex flex-col gap-1.5 bg-[#191919] p-3 rounded-xl border border-white/[0.06]">
                       <label className="text-[11px] font-normal text-slate-400">
                         Ordem no Banco (Supabase)
                       </label>
@@ -5850,14 +6547,14 @@ const NotionBlockRowItem = memo(function NotionBlockRowItem({
                       <button
                         onClick={() => { onMoveUp?.(block.id); }}
                         disabled={isFirst}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-[#0a0f1c] hover:bg-white/[0.05] border border-white/[0.06] rounded-xl text-[11px] font-normal text-slate-300 disabled:opacity-30 disabled:hover:bg-[#0a0f1c] transition-colors"
+                        className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-[#191919] hover:bg-white/[0.06] border border-white/[0.06] rounded-xl text-[11px] font-normal text-slate-300 disabled:opacity-30 disabled:hover:bg-[#191919] transition-colors"
                       >
                         <ArrowUp size={12} className="text-indigo-400" /> Subir
                       </button>
                       <button
                         onClick={() => { onMoveDown?.(block.id); }}
                         disabled={isLast}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-[#0a0f1c] hover:bg-white/[0.05] border border-white/[0.06] rounded-xl text-[11px] font-normal text-slate-300 disabled:opacity-30 disabled:hover:bg-[#0a0f1c] transition-colors"
+                        className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-[#191919] hover:bg-white/[0.06] border border-white/[0.06] rounded-xl text-[11px] font-normal text-slate-300 disabled:opacity-30 disabled:hover:bg-[#191919] transition-colors"
                       >
                         <ArrowDown size={12} className="text-indigo-400" /> Descer
                       </button>
@@ -5913,6 +6610,455 @@ const NotionBlockRowItem = memo(function NotionBlockRowItem({
             showQuestionMap={showQuestionMap}
             onPrintCaso={onPrintCaso}
           />
+        </div>
+      )}
+    </div>
+  );
+});
+
+const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
+  block,
+  user,
+  onDelete,
+  duvidasIds,
+  onToggleDuvida,
+  onAnswered,
+  resultadosMap,
+  apenasComErros,
+  statusFiltro = "todas",
+  feitasHojeIds = [],
+  isAdmin = false,
+  onMoveUp,
+  onMoveDown,
+  onDropBlock,
+  onUpdateOrdem,
+  isFirst = false,
+  isLast = false,
+  onSelect,
+  onPrintCaderno,
+  onPrintCaso,
+  expandSignal,
+  refreshKey,
+}: {
+  block: NotionBlockRow;
+  user: any;
+  onDelete: (id: string) => void;
+  duvidasIds: Set<string>;
+  onToggleDuvida: (questaoId: string, marcar: boolean) => Promise<void>;
+  onAnswered: () => void;
+  resultadosMap: Map<string, QuestaoStats>;
+  apenasComErros?: boolean;
+  statusFiltro?: "todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros";
+  feitasHojeIds?: string[];
+  isAdmin?: boolean;
+  onMoveUp?: (id: string) => void;
+  onMoveDown?: (id: string) => void;
+  onDropBlock?: (draggedId: string, targetId: string) => void;
+  onUpdateOrdem?: (id: string, newOrdem: number | null) => void;
+  isFirst?: boolean;
+  isLast?: boolean;
+  onSelect?: (block: NotionBlockRow) => void;
+  onPrintCaderno?: (block: NotionBlockRow) => void;
+  onPrintCaso?: (caso: Caso, questoes?: Questao[]) => void;
+  expandSignal?: { mode: "expand" | "collapse"; seq: number } | null;
+  refreshKey?: number;
+}) {
+  const builder = useContext(BuilderActionsContext);
+  const [openState, setOpenState] = useState<{ open: boolean; seq: number }>({ open: false, seq: 0 });
+  const isOpen = expandSignal && expandSignal.seq > openState.seq ? expandSignal.mode === "expand" : openState.open;
+  const [showMenu, setShowMenu] = useState(false);
+  const [blockStats, setBlockStats] = useState<{ acertos: number; erros: number; duvidas: number; total: number } | null>(null);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [editingOrdem, setEditingOrdem] = useState<string | number | null>(block.ordem ?? null);
+
+  useEffect(() => {
+    setEditingOrdem(block.ordem ?? null);
+  }, [block.ordem]);
+
+  const handleSaveOrdem = () => {
+    if (editingOrdem === null || editingOrdem === "" || isNaN(Number(editingOrdem))) {
+      onUpdateOrdem?.(block.id, null);
+    } else {
+      const val = Number(editingOrdem);
+      if (val !== block.ordem) {
+        onUpdateOrdem?.(block.id, val);
+      }
+    }
+  };
+
+  const isFilteringErros = statusFiltro === "erros" || apenasComErros;
+  if (isFilteringErros && blockStats !== null && blockStats.erros === 0) {
+    return null;
+  }
+  const showRedHighlight = isFilteringErros && blockStats !== null && blockStats.erros > 0;
+
+  return (
+    <div className="flex flex-col select-none">
+      <div
+        draggable={isAdmin}
+        onDragStart={(e) => {
+          if (!isAdmin) return;
+          e.stopPropagation();
+          e.dataTransfer.setData("text/plain", block.id);
+          e.dataTransfer.effectAllowed = "move";
+        }}
+        onDragOver={(e) => {
+          if (isAdmin) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            setIsDraggingOver(true);
+          }
+        }}
+        onDragLeave={() => setIsDraggingOver(false)}
+        onDrop={(e) => {
+          if (isAdmin) {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDraggingOver(false);
+            const draggedId = e.dataTransfer.getData("text/plain");
+            if (draggedId && draggedId !== block.id && onDropBlock) {
+              onDropBlock(draggedId, block.id);
+            }
+          }
+        }}
+        onClick={() => setOpenState({ open: !isOpen, seq: expandSignal?.seq ?? openState.seq })}
+        className={`flex items-center justify-between gap-2 px-2 py-2 sm:py-1.5 rounded-lg cursor-pointer transition-colors group ${
+          isDraggingOver
+            ? "bg-indigo-600/20 border border-indigo-500 text-white"
+            : showRedHighlight
+            ? "bg-rose-500/[0.04] hover:bg-rose-500/[0.08] text-rose-200"
+            : "hover:bg-white/[0.04] text-slate-300 hover:text-white"
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          {isAdmin && (
+            <span
+              onClick={(e) => e.stopPropagation()}
+              className="cursor-grab active:cursor-grabbing p-0.5 text-slate-600 hover:text-indigo-300 transition-colors shrink-0 select-none"
+              title="Arrastar para reordenar caderno"
+            >
+              <GripVertical size={12} />
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpenState({ open: !isOpen, seq: expandSignal?.seq ?? openState.seq });
+            }}
+            className="w-4 h-4 flex items-center justify-center text-slate-500 hover:text-slate-300 shrink-0"
+          >
+            <ChevronDown size={13} className={isOpen ? "" : "-rotate-90"} />
+          </button>
+
+          <span className="text-amber-400 text-[14px] shrink-0">📁</span>
+
+          <span className="text-[13px] sm:text-[12.5px] font-normal tracking-wide truncate text-slate-200 group-hover:text-white">
+            {block.nome}
+          </span>
+
+          {block.descricao && (
+            <span className="hidden lg:inline text-[11px] text-slate-500 font-normal truncate max-w-[200px]">
+              · {block.descricao}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onPrintCaderno?.(block);
+            }}
+            title={`Imprimir caderno "${block.nome}" inteiro`}
+            className="opacity-80 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-500 hover:text-indigo-400 hover:bg-white/[0.06] rounded transition-colors shrink-0"
+          >
+            <Printer size={12} />
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              builder.openCreateCaso(block.block_id, block.nome);
+            }}
+            title={`Adicionar caso dentro de "${block.nome}"`}
+            className="opacity-80 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-500 hover:text-indigo-400 hover:bg-white/[0.06] rounded transition-colors shrink-0"
+          >
+            <Plus size={13} />
+          </button>
+
+          {onSelect && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelect(block);
+              }}
+              title={`Abrir "${block.nome}" em tela cheia`}
+              className="opacity-80 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] rounded transition-colors shrink-0"
+            >
+              <Maximize2 size={11} />
+            </button>
+          )}
+
+          <BlocoStatsBadge
+            block={block}
+            resultadosMap={resultadosMap}
+            duvidasIds={duvidasIds}
+            onStatsLoaded={setBlockStats}
+          />
+
+          {isAdmin && (
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowMenu(v => !v);
+                }}
+                title="Opções do Caderno (Admin)"
+                className={`w-6 h-6 flex items-center justify-center rounded transition-colors ${
+                  showMenu
+                    ? "bg-indigo-500/20 text-indigo-200"
+                    : "opacity-80 sm:opacity-0 sm:group-hover:opacity-100 text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]"
+                }`}
+              >
+                <MoreVertical size={12} />
+              </button>
+
+              {showMenu && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={(e) => { e.stopPropagation(); setShowMenu(false); }}
+                  />
+                  <div
+                    className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-2.5rem)] z-50 bg-[#242424] border border-white/[0.10] rounded-2xl p-3.5 shadow-xl flex flex-col gap-3"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
+                      <span className="text-[11.5px] font-normal text-indigo-300">
+                        Opções de Admin
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowMenu(false)}
+                        className="text-slate-500 hover:text-slate-300 p-0.5"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5 bg-[#191919] p-3 rounded-xl border border-white/[0.06]">
+                      <label className="text-[11px] font-normal text-slate-400">
+                        Ordem no Banco (Supabase)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          value={editingOrdem ?? ""}
+                          onChange={(e) => setEditingOrdem(e.target.value === "" ? "" : Number(e.target.value))}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              handleSaveOrdem();
+                              setShowMenu(false);
+                            }
+                          }}
+                          placeholder="Ex: 1"
+                          className="w-full text-center text-[12px] font-mono font-normal text-indigo-200 bg-black/40 border border-indigo-400/25 rounded-lg py-1.5 focus:outline-none focus:border-indigo-400/50 tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleSaveOrdem();
+                            setShowMenu(false);
+                          }}
+                          className="px-3 py-1.5 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/30 text-indigo-100 rounded-lg text-[11px] font-normal transition-colors shrink-0"
+                        >
+                          Salvar
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { onMoveUp?.(block.id); }}
+                        disabled={isFirst}
+                        className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-[#191919] hover:bg-white/[0.06] border border-white/[0.06] rounded-xl text-[11px] font-normal text-slate-300 disabled:opacity-30 transition-colors"
+                      >
+                        <ArrowUp size={12} className="text-indigo-400" /> Subir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { onMoveDown?.(block.id); }}
+                        disabled={isLast}
+                        className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-[#191919] hover:bg-white/[0.06] border border-white/[0.06] rounded-xl text-[11px] font-normal text-slate-300 disabled:opacity-30 transition-colors"
+                      >
+                        <ArrowDown size={12} className="text-indigo-400" /> Descer
+                      </button>
+                    </div>
+
+                    <div className="border-t border-white/[0.06] pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMenu(false);
+                          onDelete(block.id);
+                        }}
+                        className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-300 rounded-xl text-[11px] font-normal transition-colors"
+                      >
+                        <Trash2 size={12} /> Excluir Caderno
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {isOpen && (
+        <div className="flex flex-col gap-0.5 my-0.5 border-l border-white/[0.08] ml-3 sm:ml-3.5 pl-2.5 sm:pl-3">
+          <BlockViewer
+            block={block}
+            user={user}
+            duvidasIds={duvidasIds}
+            onToggleDuvida={onToggleDuvida}
+            onAnswered={onAnswered}
+            resultadosMap={resultadosMap}
+            apenasComErros={apenasComErros}
+            statusFiltro={statusFiltro}
+            feitasHojeIds={feitasHojeIds}
+            isAdmin={isAdmin}
+            refreshKey={refreshKey}
+            onPrintCaso={onPrintCaso}
+            treeMode
+          />
+        </div>
+      )}
+    </div>
+  );
+});
+
+const NotionTreeMateriaNode = memo(function NotionTreeMateriaNode({
+  materiaName,
+  blocks,
+  user,
+  onDelete,
+  duvidasIds,
+  onToggleDuvida,
+  onAnswered,
+  resultadosMap,
+  statusFiltro = "todas",
+  feitasHojeIds = [],
+  isAdmin = false,
+  onMoveUp,
+  onMoveDown,
+  onDropBlock,
+  onUpdateOrdem,
+  onSelect,
+  onPrintCaderno,
+  onPrintCaso,
+  expandSignal,
+  refreshKey,
+}: {
+  materiaName: string;
+  blocks: NotionBlockRow[];
+  user: any;
+  onDelete: (id: string) => void;
+  duvidasIds: Set<string>;
+  onToggleDuvida: (questaoId: string, marcar: boolean) => Promise<void>;
+  onAnswered: () => void;
+  resultadosMap: Map<string, QuestaoStats>;
+  statusFiltro?: "todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros";
+  feitasHojeIds?: string[];
+  isAdmin?: boolean;
+  onMoveUp?: (id: string) => void;
+  onMoveDown?: (id: string) => void;
+  onDropBlock?: (draggedId: string, targetId: string) => void;
+  onUpdateOrdem?: (id: string, newOrdem: number | null) => void;
+  onSelect?: (block: NotionBlockRow) => void;
+  onPrintCaderno?: (block: NotionBlockRow) => void;
+  onPrintCaso?: (caso: Caso, questoes?: Questao[]) => void;
+  expandSignal?: { mode: "expand" | "collapse"; seq: number } | null;
+  refreshKey?: number;
+}) {
+  const [openState, setOpenState] = useState<{ open: boolean; seq: number }>({ open: false, seq: 0 });
+  const isOpen = expandSignal && expandSignal.seq > openState.seq ? expandSignal.mode === "expand" : openState.open;
+
+  return (
+    <div className="flex flex-col select-none">
+      <div
+        onClick={() => setOpenState({ open: !isOpen, seq: expandSignal?.seq ?? openState.seq })}
+        className="flex items-center justify-between gap-2 px-2 py-2 sm:py-1.5 rounded-lg cursor-pointer transition-colors group hover:bg-white/[0.04] text-slate-300 hover:text-white"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpenState({ open: !isOpen, seq: expandSignal?.seq ?? openState.seq });
+            }}
+            className="w-4 h-4 flex items-center justify-center text-slate-500 hover:text-slate-300 shrink-0"
+          >
+            {blocks.length > 0 ? (
+              <ChevronDown size={13} className={isOpen ? "" : "-rotate-90"} />
+            ) : (
+              <span className="w-1.5 h-1.5 rounded-full bg-slate-700 inline-block" />
+            )}
+          </button>
+
+          <span className="text-amber-400 text-[15px] shrink-0">📁</span>
+
+          <span className="text-[13.5px] sm:text-[13px] font-medium tracking-wide truncate text-slate-100">
+            {materiaName}
+          </span>
+
+          <span className="text-[11px] text-slate-500 font-mono tabular-nums shrink-0">
+            ({blocks.length})
+          </span>
+        </div>
+
+        <MateriaStatsBadge
+          blocks={blocks}
+          resultadosMap={resultadosMap}
+          duvidasIds={duvidasIds}
+        />
+      </div>
+
+      {isOpen && (
+        <div className="flex flex-col gap-0.5 my-0.5 border-l border-white/[0.08] ml-3 sm:ml-3.5 pl-2.5 sm:pl-3">
+          {blocks.map((block, index) => (
+            <NotionTreeCadernoNode
+              key={block.id}
+              block={block}
+              user={user}
+              onDelete={onDelete}
+              duvidasIds={duvidasIds}
+              onToggleDuvida={onToggleDuvida}
+              onAnswered={onAnswered}
+              resultadosMap={resultadosMap}
+              statusFiltro={statusFiltro}
+              feitasHojeIds={feitasHojeIds}
+              isAdmin={isAdmin}
+              onMoveUp={onMoveUp}
+              onMoveDown={onMoveDown}
+              onDropBlock={onDropBlock}
+              onUpdateOrdem={onUpdateOrdem}
+              isFirst={index === 0}
+              isLast={index === blocks.length - 1}
+              onSelect={onSelect}
+              onPrintCaderno={onPrintCaderno}
+              onPrintCaso={onPrintCaso}
+              expandSignal={expandSignal}
+              refreshKey={refreshKey}
+            />
+          ))}
         </div>
       )}
     </div>
@@ -6133,9 +7279,11 @@ export default function NotionQuestionTab({ user }: { user: any }) {
   const [formId, setFormId] = useState(""); const [formNome, setFormNome] = useState(""); const [formDesc, setFormDesc] = useState(""); const [formMateria, setFormMateria] = useState("");
   const [isLocalNewBlock, setIsLocalNewBlock] = useState(false);
   
+  const [searchQuery, setSearchQuery] = useState("");
   const [materiaFiltro, setMateriaFiltro] = useState("Todas");
   const [cadernoFiltro, setCadernoFiltro] = useState("Todos");
-  const [notionViewMode, setNotionViewMode] = useState<"quadros" | "lista" | "mapa">("quadros");
+  const [notionViewMode, setNotionViewMode] = useState<"arvore" | "quadros" | "lista" | "mapa">("arvore");
+  const [treeExpandSignal, setTreeExpandSignal] = useState<{ mode: "expand" | "collapse"; seq: number } | null>(null);
   const [materiasListaAbertas, setMateriasListaAbertas] = useState<Set<string>>(() => new Set());
   const [statusFiltro, setStatusFiltro] = useState<"todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros">("todas");
   const [classificacaoFiltro, setClassificacaoFiltro] = useState<string>("todas");
@@ -6582,6 +7730,12 @@ export default function NotionQuestionTab({ user }: { user: any }) {
 
   const blocksFiltrados = useMemo(() => {
     let result = blocks;
+    const term = searchQuery.trim().toLowerCase();
+    if (term) {
+      result = result.filter(b =>
+        `${b.nome || ""} ${b.materia || ""} ${b.descricao || ""}`.toLowerCase().includes(term)
+      );
+    }
     if (materiaFiltro !== "Todas") {
       if (materiaFiltro === "Sem matéria") {
         result = result.filter(b => !b.materia?.trim());
@@ -6593,7 +7747,14 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       result = result.filter(b => b.id === cadernoFiltro || b.block_id === cadernoFiltro);
     }
     return result;
-  }, [blocks, materiaFiltro, cadernoFiltro]);
+  }, [blocks, searchQuery, materiaFiltro, cadernoFiltro]);
+
+  const hasActiveFilters =
+    searchQuery.trim() !== "" ||
+    materiaFiltro !== "Todas" ||
+    cadernoFiltro !== "Todos" ||
+    statusFiltro !== "todas" ||
+    classificacaoFiltro !== "todas";
 
   const blocksPorMateria = useMemo(() => {
     const map = new Map<string, NotionBlockRow[]>();
@@ -6879,111 +8040,152 @@ export default function NotionQuestionTab({ user }: { user: any }) {
   return (
     <BuilderActionsContext.Provider value={builderContextValue}>
     <ClassificationContext.Provider value={{ overrides: classificationOverrides, updateClassification: handleUpdateClassification, canEdit: !!user?.id, classificacaoFiltro, setClassificacaoFiltro }}>
-    <div className="flex flex-col gap-5 sm:gap-6 bg-[#080d1a] rounded-2xl border border-white/[0.06] p-4 sm:p-6 relative overflow-x-clip">
+    <div className="flex flex-col gap-3.5 relative overflow-x-clip">
 
-      {/* Header Toolbar */}
-      <div className="flex items-center justify-between flex-wrap gap-3.5 pb-4 border-b border-white/[0.06] relative z-10">
-        <div className="flex items-center gap-3 sm:gap-4 flex-wrap min-w-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-indigo-500/12 border border-indigo-400/20 flex items-center justify-center shrink-0">
-              <BookMarked size={15} className="text-indigo-300" />
+      {/* Header Principal do Workspace */}
+      <header className="flex flex-col gap-3 pb-3.5 border-b border-white/[0.06] relative z-10">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+              <BookMarked size={16} className="text-indigo-300" />
             </div>
-            <h2 className="text-base sm:text-[17px] font-normal text-slate-100 tracking-tight">Notion Question</h2>
-          </div>
-
-          {user && (
-            <div className="flex items-center gap-x-3.5 gap-y-1.5 sm:pl-3.5 sm:border-l sm:border-white/[0.08] flex-wrap tabular-nums">
-              <TotalBancoStatsBadge blocks={blocks} />
-              <span className="text-[11.5px] font-normal text-slate-300 flex items-center gap-1.5" title="Feitas hoje">
-                <Clock size={12} className="text-sky-400/80" />
-                <span className="text-sky-300/90">{feitasHojeIds.length} hoje</span>
-              </span>
-              <span className="text-[11.5px] font-normal text-slate-300 flex items-center gap-1.5" title="Total de acertos">
-                <Check size={12} className="text-emerald-400/80" />
-                <span className="text-emerald-300/90">{acertadas.length} acertos</span>
-              </span>
-              <span className="text-[11.5px] font-normal text-slate-300 flex items-center gap-1.5" title="Com erros">
-                <X size={12} className="text-rose-400/80" />
-                <span className="text-rose-300/90">{erradas.length} erros</span>
-              </span>
-              <span className="text-[11.5px] font-normal text-slate-300 flex items-center gap-1.5" title="Em dúvida">
-                <Flag size={11} className="text-amber-400/80" />
-                <span className="text-amber-300/90">{duvidasArr.length} dúvidas</span>
-              </span>
-              {totalRespondidas > 0 && (
-                <span
-                  className={`text-[11.5px] font-normal flex items-center gap-1.5 ${
-                    taxaAcerto >= 70
-                      ? "text-emerald-300/90"
-                      : taxaAcerto >= 50
-                      ? "text-amber-300/90"
-                      : "text-rose-300/90"
-                  }`}
-                  title="Taxa de acertos"
-                >
-                  <Target size={12} className="opacity-80" />
-                  <span>{taxaAcerto}%</span>
+            <div className="min-w-0 flex flex-col gap-1">
+              <div className="flex items-baseline gap-2.5 flex-wrap">
+                <h2 className="text-[17px] sm:text-lg font-semibold text-slate-100 tracking-tight leading-none">
+                  Notion Question
+                </h2>
+                <span className="text-[12px] text-slate-500 truncate hidden sm:inline">
+                  Cadernos organizados por matéria, caso e dificuldade
                 </span>
+              </div>
+
+              {/* Métricas inline limpas (sem card aninhado) */}
+              {user && (
+                <div className="flex items-center gap-x-2.5 gap-y-1 flex-wrap text-[11.5px] text-slate-400 tabular-nums">
+                  <TotalBancoStatsBadge blocks={blocks} />
+                  <span className="text-slate-700" aria-hidden="true">·</span>
+                  <span className="text-sky-300/90 flex items-center gap-1" title="Feitas hoje">
+                    <Clock size={11} className="text-sky-400/80" />
+                    {feitasHojeIds.length} hoje
+                  </span>
+                  <span className="text-slate-700" aria-hidden="true">·</span>
+                  <span className="text-emerald-300/90 flex items-center gap-1" title="Total de acertos">
+                    <Check size={11} className="text-emerald-400/80" />
+                    {acertadas.length} acertos
+                  </span>
+                  <span className="text-slate-700" aria-hidden="true">·</span>
+                  <span className="text-rose-300/90 flex items-center gap-1" title="Com erros">
+                    <X size={11} className="text-rose-400/80" />
+                    {erradas.length} erros
+                  </span>
+                  <span className="text-slate-700" aria-hidden="true">·</span>
+                  <span className="text-amber-300/90 flex items-center gap-1" title="Em dúvida">
+                    <Flag size={10} className="text-amber-400/80" />
+                    {duvidasArr.length} dúvidas
+                  </span>
+                  {totalRespondidas > 0 && (
+                    <>
+                      <span className="text-slate-700" aria-hidden="true">·</span>
+                      <span
+                        className={`font-medium flex items-center gap-1.5 ${
+                          taxaAcerto >= 70
+                            ? "text-emerald-300"
+                            : taxaAcerto >= 50
+                            ? "text-amber-300"
+                            : "text-rose-300"
+                        }`}
+                        title="Taxa de acertos global"
+                      >
+                        <Target size={11} className="opacity-85" />
+                        <span>{taxaAcerto}%</span>
+                        <span className="hidden sm:inline-block w-14 h-1 rounded-full bg-white/[0.08] overflow-hidden align-middle">
+                          <span
+                            className={`block h-full rounded-full ${
+                              taxaAcerto >= 70 ? "bg-emerald-500" : taxaAcerto >= 50 ? "bg-amber-500" : "bg-rose-500"
+                            }`}
+                            style={{ width: `${taxaAcerto}%` }}
+                          />
+                        </span>
+                      </span>
+                    </>
+                  )}
+                </div>
               )}
             </div>
-          )}
-        </div>
+          </div>
 
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          {blocks.length > 0 && (
-            <button
-              type="button"
-              onClick={() => builderContextValue.openCreateQuestao(selectedBlock?.block_id ?? blocks[0]?.block_id)}
-              title="Criar questão (em Caso ou Subcaso), anexar imagem, escrever enunciado e resposta"
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-200 text-[12px] font-normal transition-colors shrink-0 whitespace-nowrap"
-            >
-              <FilePlus2 size={13} />
-              <span>+ Nova Questão</span>
-            </button>
-          )}
-          <button
-            onClick={toggleAntiBrilho}
-            title={antiBrilho === 'noturno' ? "Modo Escuro (Dark Invertido) ativo para imagens — clique para alternar" : "Modo Original ativo para imagens — clique para alternar"}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-[12px] font-normal transition-colors shrink-0 whitespace-nowrap ${
-              antiBrilho === 'noturno'
-                ? 'bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 border-purple-400/25'
-                : 'bg-[#0d1322] hover:bg-white/[0.05] text-slate-300 border-white/[0.08]'
-            }`}
-          >
-            {antiBrilho === 'noturno' ? (
-              <Moon size={13} className="text-purple-300" />
-            ) : (
-              <Sun size={13} className="text-slate-400" />
+          {/* Ações do Header: CTA principal + grupo unificado de utilidades */}
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {blocks.length > 0 && (
+              <button
+                type="button"
+                onClick={() => builderContextValue.openCreateQuestao(selectedBlock?.block_id ?? blocks[0]?.block_id)}
+                title="Criar questão (em Caso ou Subcaso), anexar imagem, escrever enunciado e resposta"
+                className="flex items-center gap-1.5 px-3 py-1.5 h-8 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-200 text-[12px] font-medium transition-colors shrink-0 whitespace-nowrap"
+              >
+                <FilePlus2 size={13} />
+                <span>Nova Questão</span>
+              </button>
             )}
-            <span>Dark Imagens: {antiBrilho === 'noturno' ? "ON" : "OFF"}</span>
-          </button>
-          <button
-            onClick={handleForceSyncNotion}
-            title="Forçar sincronização em tempo real com o Notion (Limpa todos os caches)"
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/12 hover:bg-indigo-500/22 text-indigo-200 border border-indigo-400/20 text-[12px] font-normal transition-colors shrink-0 whitespace-nowrap"
-          >
-            <RefreshCw size={13} className={loadingBlocks ? "animate-spin text-indigo-300" : "text-indigo-300"} />
-            <span className="hidden sm:inline">Sincronizar Notion</span>
-          </button>
-          <button
-            onClick={() => setShowSyncModal(true)}
-            title="Espelhar questões e salvar imagens permanentemente no Supabase (Carregamento ultra-rápido de 0ms)"
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/22 hover:bg-indigo-500/32 border border-indigo-400/30 text-indigo-100 text-[12px] font-normal transition-colors shrink-0 whitespace-nowrap"
-          >
-            <Database size={13} className="text-indigo-200" />
-            <span>Sincronizar Banco</span>
-          </button>
-          {isAdmin && (
-            <button
-              onClick={() => setShowForm(v => !v)}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-200 rounded-xl text-[12px] font-normal transition-colors shrink-0 whitespace-nowrap"
-            >
-              <Plus size={13} className="text-indigo-300" />
-              <span>Novo Bloco</span>
-            </button>
-          )}
+
+            <div className="flex items-center rounded-lg border border-white/[0.08] bg-white/[0.025] divide-x divide-white/[0.07] overflow-hidden shrink-0">
+              <button
+                type="button"
+                onClick={toggleAntiBrilho}
+                title={antiBrilho === 'noturno' ? "Modo Escuro (Dark Invertido) ativo para imagens — clique para alternar" : "Modo Original ativo para imagens — clique para alternar"}
+                className={`flex items-center gap-1.5 px-2.5 h-8 text-[11.5px] font-normal transition-colors whitespace-nowrap ${
+                  antiBrilho === 'noturno'
+                    ? 'bg-purple-500/15 text-purple-200 hover:bg-purple-500/25'
+                    : 'text-slate-300 hover:bg-white/[0.05]'
+                }`}
+              >
+                {antiBrilho === 'noturno' ? (
+                  <Moon size={12.5} className="text-purple-300" />
+                ) : (
+                  <Sun size={12.5} className="text-slate-400" />
+                )}
+                <span className="hidden sm:inline">{antiBrilho === 'noturno' ? "Img Dark" : "Img Normal"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleForceSyncNotion}
+                title="Forçar sincronização em tempo real com o Notion (Limpa todos os caches)"
+                className="flex items-center gap-1.5 px-2.5 h-8 text-slate-300 hover:text-white hover:bg-white/[0.05] text-[11.5px] font-normal transition-colors whitespace-nowrap"
+              >
+                <RefreshCw size={12.5} className={loadingBlocks ? "animate-spin text-indigo-300" : "text-indigo-300"} />
+                <span className="hidden sm:inline">Sincronizar Notion</span>
+                <span className="sm:hidden">Notion</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowSyncModal(true)}
+                title="Espelhar questões e salvar imagens permanentemente no Supabase (Carregamento ultra-rápido de 0ms)"
+                className="flex items-center gap-1.5 px-2.5 h-8 text-indigo-200 hover:text-white bg-indigo-500/10 hover:bg-indigo-500/25 text-[11.5px] font-medium transition-colors whitespace-nowrap"
+              >
+                <Database size={12.5} className="text-indigo-300" />
+                <span className="hidden sm:inline">Sincronizar Banco</span>
+                <span className="sm:hidden">Banco</span>
+              </button>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowForm(v => !v)}
+                  title="Cadastrar novo bloco do Notion"
+                  className={`flex items-center gap-1.5 px-2.5 h-8 text-[11.5px] font-normal transition-colors whitespace-nowrap ${
+                    showForm ? "bg-white/[0.08] text-white" : "text-slate-300 hover:text-white hover:bg-white/[0.05]"
+                  }`}
+                >
+                  <Plus size={12.5} className="text-indigo-300" />
+                  <span>Novo Bloco</span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
+      </header>
 
       {showSyncModal && (
         <SyncBancoModal
@@ -6997,7 +8199,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
 
       {/* Aviso de alteração ou remoção de ID de bloco no Notion */}
       {visibleIdAlerts.length > 0 && (
-        <div className="relative z-10 flex flex-col gap-3 rounded-2xl border border-amber-400/25 bg-amber-950/20 p-4">
+        <div className="relative z-10 flex flex-col gap-3 rounded-xl border border-amber-400/25 bg-amber-950/20 p-4">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 text-amber-200 text-[12.5px] font-normal">
               <AlertTriangle size={15} className="text-amber-400 shrink-0" />
@@ -7009,14 +8211,14 @@ export default function NotionQuestionTab({ user }: { user: any }) {
               <button
                 type="button"
                 onClick={() => setShowSyncModal(true)}
-                className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/25 text-amber-200 text-[11.5px] font-normal transition-colors"
+                className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/25 text-amber-200 text-[11.5px] font-normal transition-colors"
               >
                 Sincronizar Banco
               </button>
               <button
                 type="button"
                 onClick={handleDismissAllAlerts}
-                className="px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-400 hover:text-slate-100 text-[11.5px] font-normal transition-colors"
+                className="px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-slate-400 hover:text-slate-100 text-[11.5px] font-normal transition-colors"
               >
                 Dispensar todos
               </button>
@@ -7027,7 +8229,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
             {visibleIdAlerts.map(alertItem => (
               <div
                 key={alertItem.id}
-                className="flex items-center justify-between gap-3 flex-wrap rounded-xl border border-amber-400/15 bg-[#0a0f1c]/80 px-3.5 py-2.5 text-[12px]"
+                className="flex items-center justify-between gap-3 flex-wrap rounded-lg border border-amber-400/15 bg-[#202020] px-3.5 py-2 text-[12px]"
               >
                 <div className="flex flex-col gap-0.5 min-w-0 flex-1">
                   <span className="font-normal text-amber-200 truncate">
@@ -7046,7 +8248,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                       type="button"
                       disabled={migratingAlertId === alertItem.id}
                       onClick={() => handleMigrateAlertHistory(alertItem)}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-200 text-[11px] font-normal transition-colors disabled:opacity-50"
+                      className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-200 text-[11px] font-normal transition-colors disabled:opacity-50"
                     >
                       {migratingAlertId === alertItem.id ? "Atualizando..." : "Atualizar meu histórico"}
                     </button>
@@ -7077,14 +8279,14 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       />
 
       {showForm && (
-        <div className="border border-white/[0.08] rounded-2xl bg-[#0d1322] p-5 sm:p-6 flex flex-col gap-4 relative z-10">
+        <div className="border border-white/[0.08] rounded-xl bg-[#202020] p-4 sm:p-5 flex flex-col gap-4 relative z-10">
           <div className="flex items-center justify-between">
-            <p className="text-[13.5px] font-normal text-slate-100">
+            <p className="text-[13.5px] font-medium text-slate-100">
               Cadastrar Bloco Notion
             </p>
             <button onClick={() => setShowForm(false)} className="text-slate-500 hover:text-slate-300 p-1 rounded-lg hover:bg-white/[0.05]"><X size={15} /></button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-[11.5px] font-normal text-slate-400">ID do Bloco *</label>
@@ -7102,11 +8304,11 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                   Gerar ID local
                 </button>
               </div>
-              <input value={formId} onChange={e => { setFormId(e.target.value); setIsLocalNewBlock(false); }} placeholder="abc12345-... ou gere um ID local" className="px-3.5 py-2.5 bg-[#080d1a] border border-white/[0.08] rounded-xl text-[12.5px] font-normal text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-400/40 font-mono" />
+              <input value={formId} onChange={e => { setFormId(e.target.value); setIsLocalNewBlock(false); }} placeholder="abc12345-... ou gere um ID local" className="px-3 py-2 bg-[#141414] border border-white/[0.08] rounded-lg text-[12.5px] font-normal text-slate-200 placeholder-slate-600 focus:outline-none focus:border-white/25 font-mono" />
             </div>
             <div className="flex flex-col gap-1.5">
               <label className="text-[11.5px] font-normal text-slate-400">Nome *</label>
-              <input value={formNome} onChange={e => setFormNome(e.target.value)} placeholder="Ex: Caderno Azul" className="px-3.5 py-2.5 bg-[#080d1a] border border-white/[0.08] rounded-xl text-[12.5px] font-normal text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-400/40" />
+              <input value={formNome} onChange={e => setFormNome(e.target.value)} placeholder="Ex: Caderno Azul" className="px-3 py-2 bg-[#141414] border border-white/[0.08] rounded-lg text-[12.5px] font-normal text-slate-200 placeholder-slate-600 focus:outline-none focus:border-white/25" />
             </div>
             <div className="flex flex-col gap-1.5">
               <label className="text-[11.5px] font-normal text-slate-400">Matéria</label>
@@ -7115,7 +8317,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                 onChange={e => setFormMateria(e.target.value)}
                 placeholder="Ex: Matemática Financeira"
                 list="materias-cadastradas"
-                className="px-3.5 py-2.5 bg-[#080d1a] border border-white/[0.08] rounded-xl text-[12.5px] font-normal text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-400/40"
+                className="px-3 py-2 bg-[#141414] border border-white/[0.08] rounded-lg text-[12.5px] font-normal text-slate-200 placeholder-slate-600 focus:outline-none focus:border-white/25"
               />
               <datalist id="materias-cadastradas">
                 {materiasDisponiveis.map(m => <option key={m} value={m} />)}
@@ -7123,13 +8325,13 @@ export default function NotionQuestionTab({ user }: { user: any }) {
             </div>
             <div className="flex flex-col gap-1.5 sm:col-span-3">
               <label className="text-[11.5px] font-normal text-slate-400">Descrição (opcional)</label>
-              <input value={formDesc} onChange={e => setFormDesc(e.target.value)} placeholder="Ex: BB 2024 — Edital completo" className="px-3.5 py-2.5 bg-[#080d1a] border border-white/[0.08] rounded-xl text-[12.5px] font-normal text-slate-200 placeholder-slate-600 focus:outline-none focus:border-indigo-400/40" />
+              <input value={formDesc} onChange={e => setFormDesc(e.target.value)} placeholder="Ex: BB 2024 — Edital completo" className="px-3 py-2 bg-[#141414] border border-white/[0.08] rounded-lg text-[12.5px] font-normal text-slate-200 placeholder-slate-600 focus:outline-none focus:border-white/25" />
             </div>
           </div>
           {saveErr && <p className="text-[12px] font-normal text-rose-400">{saveErr}</p>}
           <div className="flex items-center gap-2.5 justify-end pt-1">
-            <button onClick={() => setShowForm(false)} className="px-4 py-2 rounded-xl text-[12px] font-normal text-slate-400 hover:text-slate-200 transition-colors">Cancelar</button>
-            <button onClick={handleSave} disabled={saving} className="flex items-center gap-2 px-4 py-2 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/30 disabled:opacity-50 text-indigo-100 rounded-xl text-[12px] font-normal transition-colors">
+            <button onClick={() => setShowForm(false)} className="px-3.5 py-1.5 rounded-lg text-[12px] font-normal text-slate-400 hover:text-slate-200 transition-colors">Cancelar</button>
+            <button onClick={handleSave} disabled={saving} className="flex items-center gap-2 px-4 py-1.5 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/30 disabled:opacity-50 text-indigo-100 rounded-lg text-[12px] font-normal transition-colors">
               {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Salvar
             </button>
           </div>
@@ -7137,190 +8339,268 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       )}
 
       {!selectedBlock && !loadingBlocks && blocks.length > 0 && (
-        <div className="flex items-center gap-3 flex-wrap justify-between bg-[#0d1322]/90 p-3 sm:p-3.5 rounded-2xl border border-white/[0.06] relative z-10">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full lg:w-auto flex-1 min-w-0">
-            {/* Filtro por Caderno */}
-            <div className="flex items-center gap-2 bg-[#0a0f1c] border border-white/[0.08] hover:border-white/[0.16] px-3.5 py-2 rounded-xl transition-colors w-full sm:w-auto">
-              <BookMarked size={13} className="text-indigo-400 shrink-0" />
-              <select
-                value={cadernoFiltro}
-                onChange={e => {
-                  const val = e.target.value;
-                  setCadernoFiltro(val);
-                  if (val === "Todos") {
-                    setSelectedBlock(null);
-                  } else {
-                    const found = blocks.find(b => b.id === val || b.block_id === val);
-                    if (found) setSelectedBlock(found);
-                  }
-                }}
-                className="bg-[#0a0f1c] text-slate-200 text-[12px] font-normal focus:outline-none cursor-pointer border-none w-full sm:w-auto sm:min-w-[150px] sm:max-w-[240px]"
-                style={{ backgroundColor: "#0a0f1c", color: "#e2e8f0" }}
-              >
-                <option
-                  value="Todos"
-                  className="bg-[#0a0f1c] text-slate-200 py-1"
-                  style={{ backgroundColor: "#0a0f1c", color: "#e2e8f0" }}
-                >
-                  Todos os Cadernos ({blocks.length})
-                </option>
-                {blocks.map(b => (
-                  <option
-                    key={b.id}
-                    value={b.id}
-                    className="bg-[#0a0f1c] text-slate-200 py-1"
-                    style={{ backgroundColor: "#0a0f1c", color: "#e2e8f0" }}
+        <div className="flex flex-col gap-2.5 pb-3 border-b border-white/[0.06] relative z-20">
+          {/* Linha 1: Busca rápida + Seletores + Visualização */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
+              {/* Campo de Busca */}
+              <div className="relative flex-1 min-w-[200px]">
+                <Search size={13.5} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Buscar caderno, matéria ou descrição..."
+                  className="w-full h-8 bg-[#141414] border border-white/[0.07] focus:border-white/25 rounded-lg pl-8 pr-7 text-[12px] text-slate-200 placeholder:text-slate-500 focus:outline-none transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Limpar busca"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
                   >
-                    {b.nome} {b.materia ? `(${b.materia})` : ""}
+                    <X size={12.5} />
+                  </button>
+                )}
+              </div>
+
+              {/* Filtro por Matéria */}
+              <label className="flex items-center gap-1.5 bg-[#141414] border border-white/[0.07] hover:border-white/[0.14] px-2.5 h-8 rounded-lg transition-colors w-full sm:w-auto shrink-0">
+                <Filter size={12} className="text-indigo-400 shrink-0" />
+                <select
+                  value={materiaFiltro}
+                  onChange={e => setMateriaFiltro(e.target.value)}
+                  aria-label="Filtrar por matéria"
+                  className="bg-transparent text-slate-200 text-[12px] font-normal focus:outline-none cursor-pointer border-none w-full sm:w-auto sm:max-w-[180px]"
+                  style={{ backgroundColor: "#141414", color: "#e2e8f0" }}
+                >
+                  {["Todas", ...materiasDisponiveis, "Sem matéria"].map(m => (
+                    <option key={m} value={m} style={{ backgroundColor: "#191919", color: "#e2e8f0" }}>
+                      {m === "Todas" ? `Matérias (${materiasDisponiveis.length})` : m}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {/* Acesso rápido por Caderno */}
+              <div className="flex items-center gap-1.5 bg-[#141414] border border-white/[0.07] hover:border-white/[0.14] px-2.5 h-8 rounded-lg transition-colors w-full sm:w-auto shrink-0">
+                <BookMarked size={12} className="text-indigo-400 shrink-0" />
+                <select
+                  value={cadernoFiltro}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setCadernoFiltro(val);
+                    if (val === "Todos") {
+                      setSelectedBlock(null);
+                    } else {
+                      const found = blocks.find(b => b.id === val || b.block_id === val);
+                      if (found) setSelectedBlock(found);
+                    }
+                  }}
+                  aria-label="Abrir caderno específico"
+                  className="bg-transparent text-slate-200 text-[12px] font-normal focus:outline-none cursor-pointer border-none w-full sm:w-auto sm:min-w-[130px] sm:max-w-[200px]"
+                  style={{ backgroundColor: "#141414", color: "#e2e8f0" }}
+                >
+                  <option value="Todos" style={{ backgroundColor: "#191919", color: "#e2e8f0" }}>
+                    Cadernos ({blocks.length})
                   </option>
-                ))}
-              </select>
+                  {blocks.map(b => (
+                    <option key={b.id} value={b.id} style={{ backgroundColor: "#191919", color: "#e2e8f0" }}>
+                      {b.nome} {b.materia ? `(${b.materia})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            {/* Filtro por Matéria em lista suspensa */}
-            <label className="flex items-center gap-2 bg-[#0a0f1c] border border-white/[0.08] hover:border-white/[0.16] px-3.5 py-2 rounded-xl transition-colors w-full sm:w-auto">
-              <Filter size={13} className="text-indigo-400 shrink-0" />
-              <span className="text-[11.5px] font-normal text-slate-500 shrink-0">Matéria</span>
-              <select
-                value={materiaFiltro}
-                onChange={e => setMateriaFiltro(e.target.value)}
-                aria-label="Filtrar por matéria"
-                className="bg-transparent text-slate-200 text-[12px] font-normal focus:outline-none cursor-pointer border-none w-full sm:w-auto sm:max-w-[200px]"
-                style={{ backgroundColor: "#0a0f1c", color: "#e2e8f0" }}
+            <div className="flex items-center gap-2 justify-between sm:justify-end shrink-0 flex-wrap">
+              <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.07] bg-white/[0.025] p-0.5 shrink-0 overflow-x-auto no-scrollbar">
+                <button
+                  type="button"
+                  onClick={() => setNotionViewMode("arvore")}
+                  aria-pressed={notionViewMode === "arvore"}
+                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-normal transition-colors whitespace-nowrap ${
+                    notionViewMode === "arvore"
+                      ? "bg-indigo-500/20 text-indigo-100"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <FolderTree size={12} /> Árvore
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNotionViewMode("quadros")}
+                  aria-pressed={notionViewMode === "quadros"}
+                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-normal transition-colors whitespace-nowrap ${
+                    notionViewMode === "quadros"
+                      ? "bg-indigo-500/20 text-indigo-100"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <LayoutGrid size={12} /> Quadros
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNotionViewMode("lista")}
+                  aria-pressed={notionViewMode === "lista"}
+                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-normal transition-colors whitespace-nowrap ${
+                    notionViewMode === "lista"
+                      ? "bg-indigo-500/20 text-indigo-100"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <ListTree size={12} /> Lista
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNotionViewMode("mapa")}
+                  aria-pressed={notionViewMode === "mapa"}
+                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-normal transition-colors whitespace-nowrap ${
+                    notionViewMode === "mapa"
+                      ? "bg-indigo-500/20 text-indigo-100"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <BarChart3 size={12} /> Mapa
+                </button>
+              </div>
+
+              {notionViewMode !== "quadros" && (
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (notionViewMode === "arvore") {
+                        setTreeExpandSignal(prev => ({ mode: "expand", seq: (prev?.seq ?? 0) + 1 }));
+                      } else {
+                        setMateriasListaAbertas(new Set(blocksPorMateria.keys()));
+                      }
+                    }}
+                    className="rounded-md px-2 py-1 text-[11.5px] font-normal text-slate-300 hover:bg-white/[0.05] hover:text-white transition-colors whitespace-nowrap"
+                  >
+                    Expandir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (notionViewMode === "arvore") {
+                        setTreeExpandSignal(prev => ({ mode: "collapse", seq: (prev?.seq ?? 0) + 1 }));
+                      } else {
+                        setMateriasListaAbertas(new Set());
+                      }
+                    }}
+                    className="rounded-md px-2 py-1 text-[11.5px] font-normal text-slate-400 hover:bg-white/[0.05] hover:text-white transition-colors whitespace-nowrap"
+                  >
+                    Recolher
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Linha 2: Filtros de status + Classificação + Dica inline de reordenação */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-1 w-full sm:w-auto overflow-x-auto no-scrollbar shrink-0">
+              <button
+                onClick={() => setStatusFiltro("todas")}
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-normal transition-colors whitespace-nowrap shrink-0 ${
+                  statusFiltro === "todas"
+                    ? "bg-white/[0.08] text-white"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.03]"
+                }`}
               >
-                {["Todas", ...materiasDisponiveis, "Sem matéria"].map(m => (
-                  <option key={m} value={m} style={{ backgroundColor: "#0a0f1c", color: "#e2e8f0" }}>
-                    {m === "Todas" ? `Todas as matérias (${materiasDisponiveis.length})` : m}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          {/* Filtro por Status da Questão */}
-          <div className="flex items-center gap-1 bg-[#0a0f1c] p-1 rounded-xl border border-white/[0.07] w-full sm:w-auto overflow-x-auto no-scrollbar sm:flex-wrap shrink-0">
-            <button
-              onClick={() => setStatusFiltro("todas")}
-              className={`px-3 py-1.5 rounded-lg text-[12px] font-normal border transition-colors whitespace-nowrap shrink-0 ${
-                statusFiltro === "todas"
-                  ? "bg-indigo-500/20 border-indigo-400/30 text-indigo-100"
-                  : "border-transparent text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Todas
-            </button>
-            <button
-              onClick={() => setStatusFiltro("erros")}
-              className={`px-3 py-1.5 rounded-lg text-[12px] font-normal border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                statusFiltro === "erros"
-                  ? "bg-rose-500/18 border-rose-400/28 text-rose-200"
-                  : "border-transparent text-rose-300/70 hover:text-rose-200"
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
-              <span>Últs. Erros</span>
-            </button>
-            <button
-              onClick={() => setStatusFiltro("mais_erros")}
-              className={`px-3 py-1.5 rounded-lg text-[12px] font-normal border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                statusFiltro === "mais_erros"
-                  ? "bg-amber-500/18 border-amber-400/28 text-amber-200"
-                  : "border-transparent text-amber-300/70 hover:text-amber-200"
-              }`}
-            >
-              <Flame size={12} className="shrink-0" />
-              <span>Mais Erros</span>
-            </button>
-            <button
-              onClick={() => setStatusFiltro("nao_feitas")}
-              className={`px-3 py-1.5 rounded-lg text-[12px] font-normal border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                statusFiltro === "nao_feitas"
-                  ? "bg-purple-500/18 border-purple-400/28 text-purple-200"
-                  : "border-transparent text-purple-300/70 hover:text-purple-200"
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full border border-purple-400 shrink-0" />
-              <span>Não Feitas</span>
-            </button>
-            <button
-              onClick={() => setStatusFiltro("feitas_hoje")}
-              className={`px-3 py-1.5 rounded-lg text-[12px] font-normal border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                statusFiltro === "feitas_hoje"
-                  ? "bg-sky-500/18 border-sky-400/28 text-sky-200"
-                  : "border-transparent text-sky-300/70 hover:text-sky-200"
-              }`}
-            >
-              <Clock size={12} className="shrink-0" />
-              <span>Feitas Hoje</span>
-            </button>
-          </div>
-
-          {/* Filtro por Classificação */}
-          <div className="shrink-0 relative z-30">
-            <ClassificationValidationDropdown
-              value={classificacaoFiltro}
-              onChange={setClassificacaoFiltro}
-              compact
-            />
-          </div>
-          <div className="flex items-center gap-1 rounded-xl border border-white/[0.07] bg-[#0a0f1c] p-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setNotionViewMode("quadros")}
-              aria-pressed={notionViewMode === "quadros"}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-normal border transition-colors ${
-                notionViewMode === "quadros"
-                  ? "bg-indigo-500/20 border-indigo-400/30 text-indigo-100"
-                  : "border-transparent text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <LayoutGrid size={12} /> Quadros
-            </button>
-            <button
-              type="button"
-              onClick={() => setNotionViewMode("lista")}
-              aria-pressed={notionViewMode === "lista"}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-normal border transition-colors ${
-                notionViewMode === "lista"
-                  ? "bg-indigo-500/20 border-indigo-400/30 text-indigo-100"
-                  : "border-transparent text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <ListTree size={12} /> Lista
-            </button>
-            <button
-              type="button"
-              onClick={() => setNotionViewMode("mapa")}
-              aria-pressed={notionViewMode === "mapa"}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-normal border transition-colors ${
-                notionViewMode === "mapa"
-                  ? "bg-indigo-500/20 border-indigo-400/30 text-indigo-100"
-                  : "border-transparent text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <BarChart3 size={12} /> Mapa
-            </button>
-          </div>
-          {notionViewMode !== "quadros" && (
-            <div className="flex items-center gap-1 rounded-xl border border-white/[0.07] bg-[#0a0f1c] p-1 shrink-0">
-              <button type="button" onClick={() => setMateriasListaAbertas(new Set(blocksPorMateria.keys()))} className="rounded-lg px-2.5 py-1.5 text-[11.5px] font-normal text-slate-400 hover:bg-white/[0.05] hover:text-slate-200 transition-colors">Expandir</button>
-              <button type="button" onClick={() => setMateriasListaAbertas(new Set())} className="rounded-lg px-2.5 py-1.5 text-[11.5px] font-normal text-slate-400 hover:bg-white/[0.05] hover:text-slate-200 transition-colors">Recolher</button>
+                Todas
+              </button>
+              <button
+                onClick={() => setStatusFiltro("erros")}
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-normal transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                  statusFiltro === "erros"
+                    ? "bg-rose-500/20 text-rose-200"
+                    : "text-rose-300/70 hover:text-rose-200 hover:bg-rose-500/[0.06]"
+                }`}
+              >
+                <X size={11} className="shrink-0" />
+                <span>Últs. Erros</span>
+              </button>
+              <button
+                onClick={() => setStatusFiltro("mais_erros")}
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-normal transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                  statusFiltro === "mais_erros"
+                    ? "bg-amber-500/20 text-amber-200"
+                    : "text-amber-300/70 hover:text-amber-200 hover:bg-amber-500/[0.06]"
+                }`}
+              >
+                <Flame size={11.5} className="shrink-0" />
+                <span>Mais Erros</span>
+              </button>
+              <button
+                onClick={() => setStatusFiltro("nao_feitas")}
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-normal transition-colors whitespace-nowrap shrink-0 ${
+                  statusFiltro === "nao_feitas"
+                    ? "bg-purple-500/20 text-purple-200"
+                    : "text-purple-300/70 hover:text-purple-200 hover:bg-purple-500/[0.06]"
+                }`}
+              >
+                <span>Não Feitas</span>
+              </button>
+              <button
+                onClick={() => setStatusFiltro("feitas_hoje")}
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-normal transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                  statusFiltro === "feitas_hoje"
+                    ? "bg-sky-500/20 text-sky-200"
+                    : "text-sky-300/70 hover:text-sky-200 hover:bg-sky-500/[0.06]"
+                }`}
+              >
+                <Clock size={11.5} className="shrink-0" />
+                <span>Feitas Hoje</span>
+              </button>
             </div>
-          )}
+
+            <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap relative z-30">
+              {isAdmin && blocksFiltrados.length > 0 && (
+                <span className="hidden xl:flex items-center gap-1 text-[11px] text-slate-500 whitespace-nowrap">
+                  <GripVertical size={12} className="text-indigo-400/70" />
+                  Arraste cadernos para reordenar
+                </span>
+              )}
+              <ClassificationValidationDropdown
+                value={classificacaoFiltro}
+                onChange={setClassificacaoFiltro}
+                compact
+              />
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setMateriaFiltro("Todas");
+                    setCadernoFiltro("Todos");
+                    setStatusFiltro("todas");
+                    setClassificacaoFiltro("todas");
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] font-normal text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <X size={11.5} />
+                  <span>Limpar</span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
       {selectedBlock ? (
-        <div className="flex flex-col gap-4 sm:gap-5 relative z-10">
+        <div className="flex flex-col gap-3.5 relative z-10">
           {/* Header da visão dedicada do caderno */}
-          <div className="flex items-center justify-between gap-3.5 bg-[#0d1322]/90 p-4 sm:p-5 rounded-2xl border border-white/[0.06] flex-wrap">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/[0.06] flex-wrap">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => {
                   setSelectedBlock(null);
                   setCadernoFiltro("Todos");
                 }}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] text-slate-300 hover:text-white text-[12px] font-normal transition-colors shrink-0"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] text-slate-200 hover:text-white text-[12px] font-normal transition-colors shrink-0"
               >
                 <ChevronLeft size={14} className="text-indigo-300" />
                 <span>Voltar aos Cadernos</span>
@@ -7329,14 +8609,15 @@ export default function NotionQuestionTab({ user }: { user: any }) {
               <div className="h-5 w-px bg-white/[0.08] hidden sm:block" />
 
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-indigo-500/12 border border-indigo-400/20 flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-400/20 flex items-center justify-center shrink-0">
                   <BookMarked size={15} className="text-indigo-300" />
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <h3 className="text-base sm:text-[17px] font-normal text-slate-100 truncate">{selectedBlock.nome}</h3>
+                  <div className="flex items-baseline gap-2 flex-wrap">
+                    <h3 className="text-base sm:text-[17px] font-semibold text-slate-100 truncate">{selectedBlock.nome}</h3>
                     {selectedBlock.materia && (
-                      <span className="text-[11.5px] font-normal text-indigo-300/90 bg-indigo-500/10 px-2.5 py-0.5 rounded-lg shrink-0">
+                      <span className="text-[12px] font-normal text-indigo-300/90 shrink-0">
+                        <span className="text-slate-600 mr-1.5" aria-hidden="true">·</span>
                         {selectedBlock.materia}
                       </span>
                     )}
@@ -7349,15 +8630,15 @@ export default function NotionQuestionTab({ user }: { user: any }) {
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-              <div className="flex items-center gap-1 rounded-xl border border-white/[0.07] bg-[#0a0f1c] p-1 shrink-0">
+              <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.07] bg-white/[0.025] p-0.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setNotionViewMode("quadros")}
                   aria-pressed={notionViewMode !== "mapa"}
-                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-normal border transition-colors ${
+                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-normal transition-colors whitespace-nowrap ${
                     notionViewMode !== "mapa"
-                      ? "bg-indigo-500/20 border-indigo-400/30 text-indigo-100"
-                      : "border-transparent text-slate-400 hover:text-slate-200"
+                      ? "bg-indigo-500/20 text-indigo-100"
+                      : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   <ListTree size={12} /> Caderno
@@ -7366,10 +8647,10 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                   type="button"
                   onClick={() => setNotionViewMode("mapa")}
                   aria-pressed={notionViewMode === "mapa"}
-                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-normal border transition-colors ${
+                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-normal transition-colors whitespace-nowrap ${
                     notionViewMode === "mapa"
-                      ? "bg-indigo-500/20 border-indigo-400/30 text-indigo-100"
-                      : "border-transparent text-slate-400 hover:text-slate-200"
+                      ? "bg-indigo-500/20 text-indigo-100"
+                      : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
                   <BarChart3 size={12} /> Mapa
@@ -7379,7 +8660,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                 type="button"
                 onClick={() => handlePrintCaderno(selectedBlock)}
                 title="Imprimir caderno inteiro com máximo de questões por folha e gabarito no final"
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] hover:border-white/[0.16] text-slate-300 hover:text-white text-[12px] font-normal transition-colors"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] text-slate-200 hover:text-white text-[12px] font-normal transition-colors whitespace-nowrap"
               >
                 <Printer size={13} className="text-indigo-300" />
                 <span>Imprimir Caderno</span>
@@ -7393,16 +8674,17 @@ export default function NotionQuestionTab({ user }: { user: any }) {
           </div>
 
           {/* Barra de Filtro interna do Caderno */}
-          <div className="flex items-center justify-between gap-3 flex-wrap bg-[#0d1322]/90 p-3 sm:p-3.5 rounded-2xl border border-white/[0.06] relative z-20">
+          <div className="flex items-center justify-between gap-3 flex-wrap pb-2.5 border-b border-white/[0.06] relative z-20">
             <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto">
               <span className="text-[12px] font-normal text-slate-400 flex items-center gap-1.5 shrink-0">
-                <Filter size={13} className="text-indigo-400" />
-                Filtrar questões:
+                <Filter size={12.5} className="text-indigo-400" />
+                Filtrar:
               </span>
 
               <ClassificationValidationDropdown
                 value={classificacaoFiltro}
                 onChange={setClassificacaoFiltro}
+                compact
               />
 
               {(statusFiltro !== "todas" || classificacaoFiltro !== "todas") && (
@@ -7412,22 +8694,22 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                     setStatusFiltro("todas");
                     setClassificacaoFiltro("todas");
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11.5px] font-normal text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] transition-colors"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] font-normal text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] transition-colors"
                 >
-                  <X size={12} />
+                  <X size={11.5} />
                   Limpar
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-1 bg-[#0a0f1c] p-1 rounded-xl border border-white/[0.07] w-full sm:w-auto overflow-x-auto no-scrollbar sm:flex-wrap shrink-0">
+            <div className="flex items-center gap-1 w-full sm:w-auto overflow-x-auto no-scrollbar sm:flex-wrap shrink-0">
               <button
                 type="button"
                 onClick={() => setStatusFiltro("todas")}
-                className={`px-3 py-1.5 rounded-lg text-[12px] font-normal border transition-colors shrink-0 ${
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-normal transition-colors whitespace-nowrap shrink-0 ${
                   statusFiltro === "todas"
-                    ? "bg-indigo-500/20 border-indigo-400/30 text-indigo-100"
-                    : "border-transparent text-slate-400 hover:text-slate-200"
+                    ? "bg-white/[0.08] text-white"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.03]"
                 }`}
               >
                 Todas
@@ -7435,56 +8717,55 @@ export default function NotionQuestionTab({ user }: { user: any }) {
               <button
                 type="button"
                 onClick={() => setStatusFiltro("erros")}
-                className={`px-3 py-1.5 rounded-lg text-[12px] font-normal border transition-colors shrink-0 flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-normal transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                   statusFiltro === "erros"
-                    ? "bg-rose-500/18 border-rose-400/28 text-rose-200"
-                    : "border-transparent text-rose-300/70 hover:text-rose-200"
+                    ? "bg-rose-500/20 text-rose-200"
+                    : "text-rose-300/70 hover:text-rose-200 hover:bg-rose-500/[0.06]"
                 }`}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+                <X size={11} className="shrink-0" />
                 <span>Últs. Erros</span>
               </button>
               <button
                 type="button"
                 onClick={() => setStatusFiltro("mais_erros")}
-                className={`px-3 py-1.5 rounded-lg text-[12px] font-normal border transition-colors shrink-0 flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-normal transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                   statusFiltro === "mais_erros"
-                    ? "bg-amber-500/18 border-amber-400/28 text-amber-200"
-                    : "border-transparent text-amber-300/70 hover:text-amber-200"
+                    ? "bg-amber-500/20 text-amber-200"
+                    : "text-amber-300/70 hover:text-amber-200 hover:bg-amber-500/[0.06]"
                 }`}
               >
-                <Flame size={12} className="shrink-0" />
+                <Flame size={11.5} className="shrink-0" />
                 <span>Mais Erros</span>
               </button>
               <button
                 type="button"
                 onClick={() => setStatusFiltro("nao_feitas")}
-                className={`px-3 py-1.5 rounded-lg text-[12px] font-normal border transition-colors shrink-0 flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-normal transition-colors whitespace-nowrap shrink-0 ${
                   statusFiltro === "nao_feitas"
-                    ? "bg-purple-500/18 border-purple-400/28 text-purple-200"
-                    : "border-transparent text-purple-300/70 hover:text-purple-200"
+                    ? "bg-purple-500/20 text-purple-200"
+                    : "text-purple-300/70 hover:text-purple-200 hover:bg-purple-500/[0.06]"
                 }`}
               >
-                <span className="w-1.5 h-1.5 rounded-full border border-purple-400 shrink-0" />
                 <span>Não Feitas</span>
               </button>
               <button
                 type="button"
                 onClick={() => setStatusFiltro("feitas_hoje")}
-                className={`px-3 py-1.5 rounded-lg text-[12px] font-normal border transition-colors shrink-0 flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-normal transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                   statusFiltro === "feitas_hoje"
-                    ? "bg-sky-500/18 border-sky-400/28 text-sky-200"
-                    : "border-transparent text-sky-300/70 hover:text-sky-200"
+                    ? "bg-sky-500/20 text-sky-200"
+                    : "text-sky-300/70 hover:text-sky-200 hover:bg-sky-500/[0.06]"
                 }`}
               >
-                <Clock size={12} className="shrink-0" />
+                <Clock size={11.5} className="shrink-0" />
                 <span>Feitas Hoje</span>
               </button>
             </div>
           </div>
 
           {/* Conteúdo do caderno selecionado */}
-          <div className="bg-[#0d1322]/75 border border-white/[0.06] rounded-2xl p-4 sm:p-6">
+          <div className="bg-[#202020] border border-white/[0.07] rounded-xl p-4 sm:p-5">
             <BlockViewer
               block={selectedBlock}
               user={user}
@@ -7503,47 +8784,92 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         </div>
       ) : (
         <>
-          {isAdmin && !loadingBlocks && blocksFiltrados.length > 0 && (
-            <div className="flex items-center gap-2 text-[11.5px] font-normal text-slate-400 bg-[#0d1322]/70 px-4 py-2.5 rounded-xl border border-white/[0.05] relative z-10">
-              <MoreVertical size={13} className="text-indigo-400 shrink-0" />
-              <span>Modo Admin: arraste os cadernos ou use as setas no menu para organizar a ordem dentro de cada matéria.</span>
-            </div>
-          )}
-
           {loadingBlocks ? (
             <div className="flex items-center justify-center py-20"><Loader2 className="w-6 h-6 text-indigo-400 animate-spin" /></div>
           ) : blocks.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-20 gap-3 text-center bg-[#0d1322]/70 border border-white/[0.06] rounded-2xl relative z-10">
+            <div className="flex flex-col items-center justify-center py-20 gap-3 text-center bg-[#202020] border border-white/[0.07] rounded-xl relative z-10">
               <BookMarked size={32} className="text-slate-700" />
               <p className="text-[14px] font-normal text-slate-400">Nenhum bloco cadastrado</p>
               <p className="text-[12px] font-normal text-slate-500 max-w-xs">Clique em &ldquo;Novo Bloco&rdquo; para cadastrar o ID de um bloco do Notion.</p>
             </div>
           ) : blocksFiltrados.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 gap-3 text-center bg-[#0d1322]/70 border border-white/[0.06] rounded-2xl relative z-10">
+            <div className="flex flex-col items-center justify-center py-16 gap-3 text-center bg-[#202020] border border-white/[0.07] rounded-xl relative z-10">
               <p className="text-[14px] font-normal text-slate-400">Nenhum caderno encontrado</p>
-              <button onClick={() => { setMateriaFiltro("Todas"); setCadernoFiltro("Todos"); setStatusFiltro("todas"); setClassificacaoFiltro("todas"); }} className="text-[12px] text-indigo-300 hover:text-indigo-200 font-normal px-3.5 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-400/20">Limpar filtros</button>
+              <button
+                onClick={() => {
+                  setSearchQuery("");
+                  setMateriaFiltro("Todas");
+                  setCadernoFiltro("Todos");
+                  setStatusFiltro("todas");
+                  setClassificacaoFiltro("todas");
+                }}
+                className="text-[12px] text-indigo-300 hover:text-indigo-200 font-normal px-3.5 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-400/20"
+              >
+                Limpar filtros
+              </button>
             </div>
           ) : (
-            notionViewMode !== "quadros" ? (
+            notionViewMode === "arvore" ? (
+              <div className="flex flex-col gap-2 p-3 sm:p-4 bg-[#202020] rounded-xl border border-white/[0.07] relative z-10 min-w-0">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-white/[0.06] pb-2 mb-1.5">
+                  <span className="text-xs sm:text-[11px] font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                    <Folder size={13} className="text-amber-400 fill-amber-400/90" /> Estrutura Hierárquica de Pastas
+                  </span>
+                  <span className="text-[11px] sm:text-[10.5px] text-slate-500">
+                    Clique nas pastas para expandir{isAdmin ? " · arraste cadernos para reordenar" : ""}
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  {[...blocksPorMateria.entries()].map(([materiaName, mBlocks]) => (
+                    <NotionTreeMateriaNode
+                      key={materiaName}
+                      materiaName={materiaName}
+                      blocks={mBlocks}
+                      user={user}
+                      onDelete={handleDelete}
+                      duvidasIds={duvidasIds}
+                      onToggleDuvida={handleToggleDuvida}
+                      onAnswered={handleAnswered}
+                      resultadosMap={resultadosMap}
+                      statusFiltro={statusFiltro}
+                      feitasHojeIds={feitasHojeIds}
+                      isAdmin={isAdmin}
+                      onMoveUp={(id) => handleMoveBlock(id, "up")}
+                      onMoveDown={(id) => handleMoveBlock(id, "down")}
+                      onDropBlock={handleDropBlock}
+                      onUpdateOrdem={handleSingleOrdemChange}
+                      onSelect={(b) => setSelectedBlock(b)}
+                      onPrintCaderno={handlePrintCaderno}
+                      onPrintCaso={handlePrintCaso}
+                      expandSignal={treeExpandSignal}
+                      refreshKey={refreshKey}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : notionViewMode !== "quadros" ? (
               <div className="flex flex-col gap-3 relative z-10">
                 {[...blocksPorMateria.entries()].map(([materiaName, mBlocks]) => {
                   const isOpen = materiasListaAbertas.has(materiaName);
                   return (
-                    <section key={materiaName} className="overflow-hidden rounded-2xl border border-white/[0.06] bg-[#0d1322]/85">
+                    <section key={materiaName} className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#202020]">
                       <button type="button" aria-expanded={isOpen} onClick={() => setMateriasListaAbertas(prev => {
                         const next = new Set(prev);
                         if (next.has(materiaName)) next.delete(materiaName); else next.add(materiaName);
                         return next;
                       })} className="flex w-full flex-wrap items-center justify-between gap-2.5 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.025]">
                         <span className="flex min-w-0 items-center gap-2.5">
-                          <ChevronRight size={13} className={`shrink-0 text-slate-500 transition-transform duration-150 ${isOpen ? "rotate-90" : ""}`} />
-                          <span className="h-2 w-2 shrink-0 rounded-full bg-indigo-400/80" />
-                          <span className="truncate text-[13.5px] font-normal text-slate-100">{materiaName}</span>
-                          <span className="shrink-0 text-[11.5px] font-normal text-slate-500 tabular-nums">{mBlocks.length} cadernos</span>
+                          <ChevronRight size={14} className={`shrink-0 text-slate-500 transition-transform duration-150 ${isOpen ? "rotate-90 text-indigo-300" : ""}`} />
+                          <span className="truncate text-[14px] font-medium text-slate-100">{materiaName}</span>
+                          <span className="shrink-0 text-[11.5px] font-normal text-slate-500 tabular-nums">
+                            <span className="text-slate-700 mr-1.5" aria-hidden="true">·</span>
+                            {mBlocks.length} {mBlocks.length === 1 ? "caderno" : "cadernos"}
+                          </span>
                         </span>
                         <MateriaStatsBadge blocks={mBlocks} resultadosMap={resultadosMap} duvidasIds={duvidasIds} />
                       </button>
-                      {isOpen && <div className="flex flex-col gap-2 border-t border-white/[0.05] p-3 sm:p-4">
+                      {isOpen && <div className="flex flex-col gap-2 border-t border-white/[0.06] p-3 sm:p-4">
                         {notionViewMode === "mapa" ? mBlocks.map((block, index) => (
                           <NotionBlockRowItem
                             key={block.id}
@@ -7601,25 +8927,22 @@ export default function NotionQuestionTab({ user }: { user: any }) {
               {[...blocksPorMateria.entries()].map(([materiaName, mBlocks]) => (
                 <div 
                   key={materiaName} 
-                  className="flex flex-col bg-[#0d1322]/85 border border-white/[0.06] rounded-2xl p-4 sm:p-5 gap-3 transition-colors hover:border-white/[0.11]"
+                  className="flex flex-col bg-[#202020] border border-white/[0.07] rounded-2xl p-4 sm:p-5 gap-3.5 transition-colors hover:border-white/[0.12]"
                 >
-                  <div className="flex items-center justify-between border-b border-white/[0.06] pb-3 px-0.5 flex-wrap gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-2 h-2 rounded-full bg-indigo-400/80 shrink-0" />
-                      <h3 className="text-[13.5px] font-normal text-slate-100 truncate">
+                  <div className="flex flex-col gap-2 border-b border-white/[0.06] pb-3">
+                    <div className="flex items-baseline justify-between gap-2 min-w-0">
+                      <h3 className="text-[14px] font-semibold text-slate-100 truncate">
                         {materiaName}
                       </h3>
-                    </div>
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <MateriaStatsBadge
-                        blocks={mBlocks}
-                        resultadosMap={resultadosMap}
-                        duvidasIds={duvidasIds}
-                      />
                       <span className="text-[11px] font-normal text-slate-500 tabular-nums shrink-0">
                         {mBlocks.length} caderno{mBlocks.length > 1 ? "s" : ""}
                       </span>
                     </div>
+                    <MateriaStatsBadge
+                      blocks={mBlocks}
+                      resultadosMap={resultadosMap}
+                      duvidasIds={duvidasIds}
+                    />
                   </div>
 
                   <div className="flex flex-col gap-2">

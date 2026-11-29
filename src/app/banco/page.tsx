@@ -22,6 +22,10 @@ import {
   LampDesk,
   RotateCw,
   SlidersHorizontal,
+  FolderTree,
+  Pin,
+  PinOff,
+  PanelLeft,
 } from "lucide-react";
 import { supabase, supabasePublic } from "../../lib/supabase";
 import { AuthModal } from "../../components/AuthModal";
@@ -142,6 +146,8 @@ export default function BancoPage() {
   const [isAdmin, setIsAdmin]       = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<BancoQuestion | null>(null);
   const [orgNodes, setOrgNodes]     = useState<any[]>([]);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(false);
   const [simuladosConfig, setSimuladosConfig] = useState<SimuladosConfig>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -572,41 +578,59 @@ export default function BancoPage() {
   const effectiveTab: ActiveTab =
     !isAdmin && ADMIN_ONLY_TABS.includes(activeTab) ? "simulados" : activeTab;
 
+  const isSidebarOpen = sidebarPinned || sidebarHovered;
+
+  const navTabs = useMemo(
+    () => [
+      { id: "resolver" as ActiveTab, icon: Layers, label: "Questão Ativa", badge: selectedQuestion ? "●" : null },
+      { id: "simulados" as ActiveTab, icon: ClipboardList, label: "Simulados", count: provasDisponiveis.length },
+      ...(isAdmin
+        ? [
+            { id: "notion" as ActiveTab, icon: BookMarked, label: "Notion Question" },
+            { id: "flashcards" as ActiveTab, icon: RotateCw, label: "Flashcards 3D" },
+            { id: "cadernos" as ActiveTab, icon: FolderTree, label: "Cadernos" },
+            { id: "verificador" as ActiveTab, icon: CheckCheck, label: "Confrontar IDs" },
+            { id: "admin" as ActiveTab, icon: SlidersHorizontal, label: "Admin" },
+          ]
+        : []),
+    ],
+    [isAdmin, provasDisponiveis.length, selectedQuestion]
+  );
+
   // ──────────────────────────────────────────────
   // Render
   // ──────────────────────────────────────────────
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#020617] text-slate-200 font-sans">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#191919] text-slate-200 font-sans flex flex-col">
 
       {/* Navbar */}
-      <nav className="sticky top-0 z-50 h-14 sm:h-16 border-b border-white/[0.05] bg-[#020617] px-2.5 sm:px-8 flex items-center justify-between gap-1.5 sm:gap-4 w-full">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 bg-blue-600 rounded-xl flex items-center justify-center shrink-0">
-              <GraduationCap size={16} className="text-white" />
-            </div>
-            <span className="hidden xs:inline sm:hidden text-xs font-normal text-white tracking-tight truncate">
-              Banco
+      <nav className="sticky top-0 z-50 h-14 border-b border-white/[0.06] bg-[#191919]/95 backdrop-blur-md px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 w-full">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 bg-blue-600 rounded-xl flex items-center justify-center shrink-0">
+            <GraduationCap size={16} className="text-white" />
+          </div>
+          <span className="sm:hidden text-xs font-medium text-white tracking-tight truncate">
+            Banco
+          </span>
+          <div className="hidden sm:flex items-baseline gap-2 min-w-0">
+            <h1 className="text-sm font-medium text-white tracking-tight leading-none whitespace-nowrap">
+              Banco <span className="text-blue-400">de Questões</span>
+            </h1>
+            <span className="text-slate-700 text-xs" aria-hidden="true">·</span>
+            <span className="text-[11px] font-normal text-slate-500 whitespace-nowrap">
+              Estação de Treinamento
             </span>
-            <div className="hidden sm:block">
-              <h1 className="text-sm font-normal text-white tracking-tight leading-none">
-                Banco <span className="text-blue-500">de Questões</span>
-              </h1>
-              <p className="text-[9px] font-normal text-slate-600 uppercase tracking-[0.2em] mt-0.5">
-                Estação de Treinamento
-              </p>
-            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {/* Botão Baixar Aplicativo (PWA) */}
           <PWAInstallButton />
 
           {/* Botão de Destaque Imprimir Simulado na Topbar */}
           <button
             onClick={() => setShowGlobalPrintModal(true)}
-            className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 min-h-[36px] py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-[11px] font-normal uppercase tracking-wider transition-colors shrink-0"
+            className="flex items-center gap-1.5 sm:gap-2 px-3 min-h-[34px] py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-[11.5px] font-medium transition-colors shrink-0 whitespace-nowrap"
           >
             <Printer size={13} />
             <span className="hidden sm:inline">Imprimir Simulado</span>
@@ -615,76 +639,56 @@ export default function BancoPage() {
 
           <button
             onClick={() => { fetchQuestions(); if (user) fetchUserAnswers(user.id); }}
-            className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-xl bg-white/[0.03] border border-white/[0.06] text-slate-600 hover:text-blue-400 transition-colors shrink-0"
+            className="w-8 h-8 flex items-center justify-center rounded-lg bg-white/[0.03] border border-white/[0.06] text-slate-500 hover:text-blue-400 transition-colors shrink-0"
             title="Atualizar"
           >
             <RefreshCw size={13} className={loadingQuestions ? "animate-spin" : ""} />
           </button>
 
           {user ? (
-            <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 min-h-[36px] py-1.5 bg-white/[0.03] border border-white/[0.06] rounded-xl">
+            <div className="flex items-center gap-2 px-2.5 min-h-[34px] py-1 bg-white/[0.03] border border-white/[0.06] rounded-lg">
               <div className="w-5 h-5 rounded-full bg-blue-600/30 flex items-center justify-center shrink-0">
                 <User size={10} className="text-blue-400" />
               </div>
-              <span className="hidden sm:inline text-[11px] font-normal text-slate-300 max-w-[110px] truncate">{displayName}</span>
+              <span className="hidden sm:inline text-[11.5px] font-normal text-slate-300 max-w-[120px] truncate">{displayName}</span>
             </div>
           ) : (
             <button
               onClick={() => setShowAuthModal(true)}
-              className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 min-h-[36px] py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-normal uppercase tracking-widest transition-colors shrink-0"
+              className="flex items-center gap-1.5 px-3.5 min-h-[34px] py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11.5px] font-medium transition-colors shrink-0 whitespace-nowrap"
             >
-              <Lock size={11} /> Entrar
+              <Lock size={12} /> Entrar
             </button>
           )}
         </div>
       </nav>
 
-      {/* Sub-navbar / Tab Bar Sutil */}
-      <div className="sticky top-14 sm:top-16 z-40 border-b border-white/[0.06] bg-[#020617] px-2.5 sm:px-8">
-        <div className="flex items-center gap-1 sm:gap-1.5 w-full max-w-[1920px] mx-auto overflow-x-auto py-2 no-scrollbar">
-          {[
-            { id: "resolver",   icon: <Layers size={13} />,         label: "Questão Ativa", badge: selectedQuestion ? "●" : null },
-            { id: "simulados",  icon: <ClipboardList size={13} />,  label: "Simulados", count: provasDisponiveis.length },
-            ...(isAdmin ? [
-              { id: "notion",      icon: <BookMarked size={13} />,  label: "Notion Question" },
-              { id: "flashcards",  icon: <RotateCw size={13} />,    label: "Flashcards 3D" },
-              { id: "cadernos",    icon: <Layers size={13} />,           label: "Cadernos" },
-              { id: "verificador", icon: <CheckCheck size={13} />,       label: "Confrontar IDs" },
-              { id: "admin",       icon: <SlidersHorizontal size={13} />, label: "Admin" },
-            ] : []),
-          ].map(tab => {
+      {/* Mobile Tab Strip (touch devices < md) */}
+      <div className="md:hidden sticky top-14 z-40 border-b border-white/[0.06] bg-[#191919]/95 backdrop-blur-md px-2.5">
+        <div className="flex items-center gap-1 w-full overflow-x-auto py-1.5 no-scrollbar">
+          {navTabs.map((tab) => {
+            const Icon = tab.icon;
             const isSelected = effectiveTab === tab.id;
-            const isDisabled = (tab.id === "resolver" && !selectedQuestion);
-
+            const isDisabled = tab.id === "resolver" && !selectedQuestion;
             return (
               <button
                 key={tab.id}
                 onClick={() => {
                   if (isDisabled) return;
-                  if (tab.id === "desempenho" && resolverQueue.length === 0) return;
-                  if (!isAdmin && ADMIN_ONLY_TABS.includes(tab.id as ActiveTab)) return;
-                  setActiveTab(tab.id as ActiveTab);
+                  if (!isAdmin && ADMIN_ONLY_TABS.includes(tab.id)) return;
+                  setActiveTab(tab.id);
                 }}
                 disabled={isDisabled}
-                className={`relative px-3 sm:px-3.5 py-2 sm:py-1.5 rounded-xl text-[11px] font-normal flex items-center gap-1.5 sm:gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed shrink-0 ${
+                className={`relative px-2.5 py-1.5 rounded-lg text-[11.5px] font-normal flex items-center gap-1.5 transition-colors disabled:opacity-35 disabled:cursor-not-allowed shrink-0 whitespace-nowrap ${
                   isSelected
-                    ? "bg-blue-600/15 text-blue-400 border border-blue-500/30"
+                    ? "bg-blue-500/15 text-blue-300 border border-blue-400/25"
                     : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] border border-transparent"
                 }`}
               >
-                <span className={isSelected ? "text-blue-400" : "text-slate-500"}>
-                  {tab.icon}
-                </span>
+                <Icon size={13} className={isSelected ? "text-blue-400" : "text-slate-500"} />
                 <span>{tab.label}</span>
                 {tab.count !== undefined && (
-                  <span className={`px-1.5 py-0.2 rounded-md text-[9px] font-normal tabular-nums ${
-                    isSelected ? "bg-blue-500/20 text-blue-300" : "bg-white/[0.06] text-slate-400"
-                  }`}>
-                    {tab.count}
-                  </span>
-                )}
-                {tab.badge && (
-                  <span className="text-[8px] text-blue-400">{tab.badge}</span>
+                  <span className="text-[10px] text-slate-500 tabular-nums">{tab.count}</span>
                 )}
               </button>
             );
@@ -692,8 +696,131 @@ export default function BancoPage() {
         </div>
       </div>
 
-      {/* Main */}
-      <main className="w-full max-w-[1920px] min-w-0 mx-auto px-2.5 sm:px-8 py-3 sm:py-6 overflow-x-clip">
+      {/* Workspace Body: Desktop Hover-Expandable Icon Rail + Main Content */}
+      <div className="flex flex-1 w-full min-w-0 relative">
+        {/* Desktop Sidebar Rail Placeholder (reserves compact icon width or pinned width) */}
+        <div
+          className={`hidden md:block shrink-0 transition-[width] duration-200 ease-out ${
+            sidebarPinned ? "w-[224px]" : "w-[58px]"
+          }`}
+          aria-hidden="true"
+        />
+
+        {/* Desktop Fixed Icon-Only Rail (expands smoothly on mouse hover) */}
+        <aside
+          onMouseEnter={() => setSidebarHovered(true)}
+          onMouseLeave={() => setSidebarHovered(false)}
+          aria-label="Navegação principal"
+          className={`hidden md:flex fixed top-14 left-0 bottom-0 z-40 flex-col border-r border-white/[0.06] bg-[#161616]/95 backdrop-blur-xl transition-[width,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden select-none ${
+            isSidebarOpen
+              ? "w-[224px] shadow-[16px_0_40px_rgba(0,0,0,0.6)]"
+              : "w-[58px]"
+          }`}
+        >
+          {/* Header da Barra Lateral */}
+          <div className="h-10 px-3 flex items-center justify-between border-b border-white/[0.05] shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 flex items-center justify-center shrink-0 text-slate-500">
+                <PanelLeft size={14} />
+              </div>
+              <span
+                className={`text-[11px] font-medium text-slate-400 tracking-wide whitespace-nowrap transition-opacity duration-150 ${
+                  isSidebarOpen ? "opacity-100" : "opacity-0 pointer-events-none"
+                }`}
+              >
+                Navegação
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSidebarPinned((v) => !v)}
+              title={sidebarPinned ? "Recolher automaticamente" : "Fixar barra lateral aberta"}
+              className={`w-6 h-6 rounded-md flex items-center justify-center transition-all shrink-0 ${
+                isSidebarOpen ? "opacity-100" : "opacity-0 pointer-events-none"
+              } ${
+                sidebarPinned
+                  ? "bg-blue-500/20 text-blue-300"
+                  : "text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]"
+              }`}
+            >
+              {sidebarPinned ? <PinOff size={12} /> : <Pin size={12} />}
+            </button>
+          </div>
+
+          {/* Itens de Navegação */}
+          <nav className="flex flex-col gap-1 p-2 flex-1 overflow-y-auto overflow-x-hidden no-scrollbar">
+            {navTabs.map((tab) => {
+              const Icon = tab.icon;
+              const isSelected = effectiveTab === tab.id;
+              const isDisabled = tab.id === "resolver" && !selectedQuestion;
+
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    if (isDisabled) return;
+                    if (!isAdmin && ADMIN_ONLY_TABS.includes(tab.id)) return;
+                    setActiveTab(tab.id);
+                  }}
+                  disabled={isDisabled}
+                  title={!isSidebarOpen ? tab.label : undefined}
+                  aria-current={isSelected ? "page" : undefined}
+                  className={`group/item relative h-10 px-2.5 rounded-xl flex items-center gap-3 transition-colors disabled:opacity-30 disabled:cursor-not-allowed shrink-0 whitespace-nowrap ${
+                    isSelected
+                      ? "bg-blue-500/15 text-blue-200 border border-blue-400/25"
+                      : "text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] border border-transparent"
+                  }`}
+                >
+                  <span className="relative w-5 h-5 flex items-center justify-center shrink-0">
+                    <Icon
+                      size={16}
+                      className={`transition-colors ${
+                        isSelected
+                          ? "text-blue-400"
+                          : "text-slate-400 group-hover/item:text-slate-100"
+                      }`}
+                    />
+                    {tab.badge && !isSidebarOpen && (
+                      <span
+                        className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-blue-400"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </span>
+
+                  <span
+                    className={`flex items-center justify-between flex-1 min-w-0 transition-opacity duration-150 ${
+                      isSidebarOpen ? "opacity-100" : "opacity-0 pointer-events-none"
+                    }`}
+                  >
+                    <span className="text-[12.5px] font-normal truncate">
+                      {tab.label}
+                    </span>
+                    {tab.count !== undefined && (
+                      <span
+                        className={`ml-2 text-[10.5px] tabular-nums shrink-0 ${
+                          isSelected ? "text-blue-300" : "text-slate-500"
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    )}
+                    {tab.badge && (
+                      <span className="ml-2 text-[9px] text-blue-400 shrink-0">
+                        {tab.badge}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+
+        {/* Main */}
+        <main className="flex-1 min-w-0 w-full max-w-[1860px] mx-auto px-2.5 sm:px-6 lg:px-8 py-3 sm:py-5 overflow-x-clip">
           {/* ── BANCO ── */}
           {effectiveTab === "banco" && (
             <div>
@@ -895,6 +1022,7 @@ export default function BancoPage() {
             </div>
           )}
       </main>
+      </div>
 
       <AuthModal
         isOpen={showAuthModal}

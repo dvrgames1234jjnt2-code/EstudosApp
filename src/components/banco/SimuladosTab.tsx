@@ -85,44 +85,58 @@ interface CoverPalette {
   spineBg: string;
   accentLine: string;
   bancaText: string;
+  foilBorder: string;
+  spotlightGlow: string;
 }
 
 const COVER_PALETTES: CoverPalette[] = [
   {
-    coverBg: "from-[#162136] via-[#101829] to-[#0a101d]",
-    spineBg: "bg-[#090e1a]",
-    accentLine: "bg-sky-400/35",
-    bancaText: "text-sky-300/80",
+    coverBg: "from-[#17243c] via-[#10192b] to-[#080d17]",
+    spineBg: "bg-[#09101c]",
+    accentLine: "bg-sky-300/45",
+    bancaText: "text-sky-200/90",
+    foilBorder: "border-sky-300/25",
+    spotlightGlow: "from-sky-400/20 via-sky-500/5 to-transparent",
   },
   {
-    coverBg: "from-[#152824] via-[#0f1d1a] to-[#091311]",
-    spineBg: "bg-[#08100e]",
-    accentLine: "bg-emerald-400/35",
-    bancaText: "text-emerald-300/80",
+    coverBg: "from-[#142c26] via-[#0e201c] to-[#07120f]",
+    spineBg: "bg-[#071310]",
+    accentLine: "bg-emerald-300/45",
+    bancaText: "text-emerald-200/90",
+    foilBorder: "border-emerald-300/25",
+    spotlightGlow: "from-emerald-400/20 via-emerald-500/5 to-transparent",
   },
   {
-    coverBg: "from-[#271b24] via-[#1c131a] to-[#120c11]",
-    spineBg: "bg-[#0e090d]",
-    accentLine: "bg-rose-400/35",
-    bancaText: "text-rose-300/80",
+    coverBg: "from-[#2d1923] via-[#1f1118] to-[#11080d]",
+    spineBg: "bg-[#11080d]",
+    accentLine: "bg-rose-300/45",
+    bancaText: "text-rose-200/90",
+    foilBorder: "border-rose-300/25",
+    spotlightGlow: "from-rose-400/20 via-rose-500/5 to-transparent",
   },
   {
-    coverBg: "from-[#262016] via-[#1c1710] to-[#120e0a]",
-    spineBg: "bg-[#0e0b08]",
-    accentLine: "bg-amber-400/35",
-    bancaText: "text-amber-300/80",
+    coverBg: "from-[#2c2314] via-[#1f180d] to-[#110d07]",
+    spineBg: "bg-[#110d07]",
+    accentLine: "bg-amber-300/50",
+    bancaText: "text-amber-200/90",
+    foilBorder: "border-amber-300/30",
+    spotlightGlow: "from-amber-400/20 via-amber-500/5 to-transparent",
   },
   {
-    coverBg: "from-[#1e1d33] via-[#151426] to-[#0d0c18]",
-    spineBg: "bg-[#090913]",
-    accentLine: "bg-indigo-400/35",
-    bancaText: "text-indigo-300/80",
+    coverBg: "from-[#201e3b] via-[#16152b] to-[#0b0b18]",
+    spineBg: "bg-[#0b0b18]",
+    accentLine: "bg-indigo-300/45",
+    bancaText: "text-indigo-200/90",
+    foilBorder: "border-indigo-300/25",
+    spotlightGlow: "from-indigo-400/20 via-indigo-500/5 to-transparent",
   },
   {
-    coverBg: "from-[#1b222c] via-[#131921] to-[#0c1016]",
-    spineBg: "bg-[#090c11]",
-    accentLine: "bg-slate-400/35",
-    bancaText: "text-slate-300/80",
+    coverBg: "from-[#1f2631] via-[#161b24] to-[#0b0e14]",
+    spineBg: "bg-[#0b0e14]",
+    accentLine: "bg-slate-300/45",
+    bancaText: "text-slate-200/90",
+    foilBorder: "border-slate-300/25",
+    spotlightGlow: "from-slate-300/20 via-slate-400/5 to-transparent",
   },
 ];
 
@@ -153,10 +167,12 @@ function getDisciplinaName(q: BancoQuestion): string {
 function Ebook3DCard({
   book,
   palette,
+  index,
   onClick,
 }: {
   book: SimuladoBook;
   palette: CoverPalette;
+  index: number;
   onClick: () => void;
 }) {
   const statusLabel =
@@ -164,159 +180,366 @@ function Ebook3DCard({
       ? "Concluído"
       : book.status === "em_andamento"
       ? "Em andamento"
-      : "Não iniciado";
+      : "Disponível";
+
+  const editionCode = `ED. ${String(index + 1).padStart(2, "0")}`;
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className="group relative w-full text-left pt-1 pb-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60 rounded-lg"
+      className="group relative w-full text-left flex flex-col rounded-2xl bg-[#202020] hover:bg-[#242424] border border-white/[0.07] hover:border-white/[0.15] p-2.5 sm:p-3 transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
     >
-      {/* Palco com perspectiva 3D compacto */}
-      <div
-        className="relative mx-auto w-full max-w-full sm:max-w-[138px] aspect-[3/4]"
-        style={{ perspective: "950px" }}
-      >
-        {/* Sombra na prateleira */}
+      {/* ── Vitrine 3D Iluminada ── */}
+      <div className="relative w-full pt-1.5 pb-4 flex flex-col items-center justify-center overflow-visible">
+        {/* Holofote suave de vitrine */}
         <div
           aria-hidden="true"
-          className="hidden sm:block absolute -bottom-2 left-2.5 right-1 h-3 rounded-full bg-black/75 blur-[6px] transition-transform duration-300 ease-out group-hover:scale-x-105 group-hover:opacity-90 motion-reduce:transition-none"
+          className={`pointer-events-none absolute inset-x-4 top-0 bottom-2 rounded-full bg-gradient-to-b ${palette.spotlightGlow} blur-xl opacity-65 group-hover:opacity-100 transition-opacity duration-300`}
         />
 
-        {/* Volume 3D do eBook (reto no mobile para leitura sem zoom; inclinado no desktop) */}
+        {/* Pedestal giratório circular da vitrine */}
         <div
-          style={{ transformStyle: "preserve-3d" }}
-          className="relative w-full h-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none [transform:none] sm:[transform:rotateY(-15deg)_rotateX(3deg)] sm:group-hover:[transform:rotateY(-3deg)_rotateX(0deg)_translateY(-5px)]"
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 w-[88px] sm:w-[98px] h-5 rounded-[100%] bg-gradient-to-b from-white/[0.10] via-neutral-800/40 to-black/80 border border-white/[0.14] shadow-[0_6px_16px_rgba(0,0,0,0.85)]"
         >
-          {/* Contracapa (fundo traseiro com leve saliência) */}
-          <div
-            aria-hidden="true"
-            style={{ transform: "translateZ(-6px)" }}
-            className={`hidden sm:block absolute inset-0 rounded-r-[7px] rounded-l-[2px] border border-white/[0.08] ${palette.spineBg}`}
-          />
+          <div className="absolute inset-x-3 top-1 h-[1px] rounded-full bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+          <div className="absolute inset-2 rounded-[100%] bg-black/55 blur-[3px]" />
+        </div>
 
-          {/* Bloco lateral de páginas (espessura 3D real no eixo X+) */}
+        {/* Lift hover separado do palco perspective 3D (evita achatamento preserve-3d no Chromium) */}
+        <div className="transition-transform duration-300 ease-out group-hover:-translate-y-1">
+          {/* Palco Perspectiva 3D */}
           <div
-            aria-hidden="true"
-            style={{
-              transformOrigin: "right center",
-              transform: "translateZ(6px) rotateY(-90deg)",
-              backgroundImage:
-                "repeating-linear-gradient(to right, #d4cec2 0px, #d4cec2 1px, #b4ada0 1px, #b4ada0 2px)",
-            }}
-            className="hidden sm:block absolute top-[3px] bottom-[3px] right-[1.5px] w-[12px] rounded-r-[2px] shadow-inner"
+            className="relative mx-auto w-[74px] sm:w-[82px] aspect-[3/4]"
+            style={{ perspective: "1000px" }}
           >
-            <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/35" />
-          </div>
-
-          {/* Fita marcadora para provas iniciadas ou concluídas */}
-          {book.status !== "nao_iniciado" && (
+            {/* Volume 3D girando sincronizado na vitrine */}
+            <div
+              style={{
+                transformStyle: "preserve-3d",
+              }}
+              className="vitrine-book-orbit relative w-full h-full"
+            >
+            {/* 1. Contracapa de colecionador (z = -7px) */}
             <div
               aria-hidden="true"
               style={{
-                transform: "translateZ(4px)",
-                clipPath: "polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%)",
+                transform: "translateZ(-7px) rotateY(180deg)",
+                backfaceVisibility: "hidden",
+                WebkitBackfaceVisibility: "hidden",
               }}
-              className={`absolute -bottom-2 right-3.5 w-2.5 h-3.5 ${
-                book.status === "concluido" ? "bg-emerald-500" : "bg-amber-500"
-              }`}
-            />
-          )}
-
-          {/* Capa frontal do eBook */}
-          <div
-            style={{ transform: "translateZ(6px)" }}
-            className={`relative w-full h-full rounded-lg sm:rounded-r-[7px] sm:rounded-l-[2px] bg-gradient-to-br ${palette.coverBg} border border-white/[0.11] shadow-[0_10px_22px_-10px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col justify-between p-3 sm:p-2.5`}
-          >
-            {/* Vinco físico da lombada */}
-            <div
-              aria-hidden="true"
-              className="absolute inset-y-0 left-0 w-3 bg-gradient-to-r from-black/45 via-black/15 to-transparent pointer-events-none"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-y-0 left-[8px] w-[1.5px] bg-gradient-to-r from-black/50 to-white/[0.1] pointer-events-none"
-            />
-
-            {/* Brilho diagonal sutil de capa dura */}
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-br from-white/[0.08] via-transparent to-black/25 pointer-events-none"
-            />
-
-            {/* Cabeçalho da capa: Banca e Ano */}
-            <div className="relative pl-1.5 space-y-1">
-              <div className="flex items-center justify-between gap-1 text-[10.5px] sm:text-[8.5px] tracking-[0.06em] sm:tracking-[0.1em] uppercase">
-                <span className={`truncate font-normal ${palette.bancaText}`}>
-                  {book.banca}
-                </span>
-                {book.ano && (
-                  <span className="text-white/55 sm:text-white/45 font-mono tabular-nums shrink-0">
-                    {book.ano}
-                  </span>
-                )}
+              className={`absolute inset-0 rounded-l-[7px] rounded-r-[2px] bg-gradient-to-bl ${palette.coverBg} border border-white/[0.12] p-2.5 flex flex-col justify-between overflow-hidden`}
+            >
+              <div className={`w-full h-full rounded-[4px] border ${palette.foilBorder} p-2 flex flex-col justify-between`}>
+                <div className="flex items-center justify-between text-[7px] uppercase tracking-[0.14em] text-white/45">
+                  <span>{book.banca}</span>
+                  <span className="font-mono">{editionCode}</span>
+                </div>
+                <div className="my-auto text-center space-y-1">
+                  <div className={`mx-auto w-6 h-[1px] ${palette.accentLine}`} />
+                  <p className="text-[8px] text-slate-200/80 font-medium line-clamp-2 leading-tight">
+                    {book.displayTitle}
+                  </p>
+                  <p className="text-[6.5px] text-slate-400 uppercase tracking-wider">
+                    {book.questions.length} questões
+                  </p>
+                </div>
+                <div className="flex items-center justify-between text-[6.5px] text-white/35 font-mono">
+                  <span>COLEÇÃO</span>
+                  <span>{book.ano || "PROVA"}</span>
+                </div>
               </div>
-              <div className={`h-[1px] w-7 ${palette.accentLine}`} />
             </div>
 
-            {/* Título central da Prova */}
-            <div className="relative pl-1.5 my-auto py-1 space-y-1">
-              <h3 className="text-[13px] sm:text-[11px] font-normal text-slate-100 leading-[1.35] sm:leading-[1.3] line-clamp-3 [text-wrap:balance] group-hover:text-white transition-colors">
-                {book.displayTitle}
-              </h3>
-              <p className="text-[11px] sm:text-[9.5px] text-slate-400 truncate">
-                {book.typeLabel ? `${book.typeLabel} · ${book.disciplinaPrincipal}` : book.disciplinaPrincipal}
-              </p>
+            {/* 2. Lombada 3D (x = 0, espessura 14px) */}
+            <div
+              aria-hidden="true"
+              style={{
+                transform: "rotateY(-90deg)",
+              }}
+              className={`absolute top-0 bottom-0 -left-[7px] w-[14px] ${palette.spineBg} border-y border-white/[0.14] flex flex-col items-center justify-between py-2 overflow-hidden`}
+            >
+              <div className={`w-2 h-[1.5px] ${palette.accentLine}`} />
+              <span
+                style={{ writingMode: "vertical-rl" }}
+                className={`text-[6.5px] tracking-[0.14em] uppercase font-medium ${palette.bancaText} rotate-180 truncate max-h-[75%]`}
+              >
+                {book.banca}
+              </span>
+              <div className={`w-2 h-[1.5px] ${palette.accentLine}`} />
             </div>
 
-            {/* Rodapé da capa: Progresso e Status */}
-            <div className="relative pl-1.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-1 text-[11px] sm:text-[9px] text-slate-300 sm:text-slate-400 tabular-nums">
-                <span>
-                  {book.questions.length} {book.questions.length === 1 ? "q." : "qs."}
-                </span>
-                <span className="font-mono text-slate-200 sm:text-slate-300">{book.progress}%</span>
-              </div>
+            {/* 3. Bloco lateral direito de folhas */}
+            <div
+              aria-hidden="true"
+              style={{
+                transform: "translateZ(-1px) rotateY(90deg)",
+                backgroundImage:
+                  "repeating-linear-gradient(to right, #ebe5d8 0px, #ebe5d8 1px, #cfc7b7 1px, #cfc7b7 2px)",
+              }}
+              className="absolute top-[3px] bottom-[3px] -right-[6px] w-[12px] shadow-inner"
+            />
 
-              <div className="h-[3px] sm:h-[2.5px] w-full rounded-full bg-black/40 overflow-hidden">
+            {/* 4. Topo das folhas */}
+            <div
+              aria-hidden="true"
+              style={{
+                transform: "translateZ(-1px) rotateX(90deg)",
+                backgroundImage:
+                  "repeating-linear-gradient(to bottom, #ece6da 0px, #ece6da 1px, #d1c9b9 1px, #d1c9b9 2px)",
+              }}
+              className="absolute left-[2px] right-[2px] -top-[3px] h-[12px]"
+            />
+
+            {/* 5. Base das folhas */}
+            <div
+              aria-hidden="true"
+              style={{
+                transform: "translateZ(-1px) rotateX(-90deg)",
+                backgroundImage:
+                  "repeating-linear-gradient(to bottom, #ddd6c7 0px, #ddd6c7 1px, #c2b9a8 1px, #c2b9a8 2px)",
+              }}
+              className="absolute left-[2px] right-[2px] -bottom-[3px] h-[12px]"
+            />
+
+            {/* 6. Miolo interno fixo (revelado ao abrir a capa) */}
+            <div
+              aria-hidden="true"
+              style={{ transform: "translateZ(3px)" }}
+              className="absolute inset-y-[3px] left-[2px] right-[2px] rounded-r-[4px] bg-[#f4efe4] border border-stone-300/70 p-2 flex flex-col justify-between overflow-hidden"
+            >
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[6px] font-mono text-stone-500 border-b border-stone-300/80 pb-0.5">
+                  <span>Q.01</span>
+                  <span>{book.banca}</span>
+                </div>
+                <div className="h-[2px] w-full bg-stone-400/45 rounded-full" />
+                <div className="h-[2px] w-11/12 bg-stone-400/35 rounded-full" />
+                <div className="h-[2px] w-4/5 bg-stone-400/35 rounded-full" />
+              </div>
+              <div className="space-y-1 my-auto">
+                <div className="flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full border border-stone-500/60" />
+                  <span className="h-[2px] flex-1 bg-stone-400/35 rounded-full" />
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full border border-stone-500/60" />
+                  <span className="h-[2px] w-4/5 bg-stone-400/35 rounded-full" />
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full border border-stone-500/60" />
+                  <span className="h-[2px] w-3/4 bg-stone-400/35 rounded-full" />
+                </div>
+              </div>
+              <div className="text-[5.5px] font-mono text-stone-400 text-right">p. 03</div>
+            </div>
+
+            {/* 7. Páginas animadas folheando (3 lâminas em sequência) */}
+            <div
+              aria-hidden="true"
+              style={{
+                transformOrigin: "left center",
+              }}
+              className="vitrine-page-3 absolute inset-y-[3px] left-[2px] right-[2px] rounded-r-[4px] bg-gradient-to-r from-[#e7e0d0] via-[#f6f1e7] to-[#efe9dc] border border-stone-300/75 p-1.5 flex flex-col justify-between shadow-sm"
+            >
+              <div className="space-y-1">
+                <div className="text-[5.5px] font-mono text-stone-500">Q.02</div>
+                <div className="h-[1.5px] w-full bg-stone-400/40 rounded-full" />
+                <div className="h-[1.5px] w-5/6 bg-stone-400/30 rounded-full" />
+              </div>
+              <div className="space-y-1">
+                <div className="h-[1.5px] w-3/4 bg-stone-400/35 rounded-full" />
+                <div className="h-[1.5px] w-2/3 bg-stone-400/30 rounded-full" />
+              </div>
+            </div>
+
+            <div
+              aria-hidden="true"
+              style={{
+                transformOrigin: "left center",
+              }}
+              className="vitrine-page-2 absolute inset-y-[3px] left-[2px] right-[2px] rounded-r-[4px] bg-gradient-to-r from-[#e9e2d3] via-[#f8f4eb] to-[#f1ece0] border border-stone-300/80 p-1.5 flex flex-col justify-between shadow-sm"
+            >
+              <div className="space-y-1">
+                <div className="text-[5.5px] font-mono text-stone-500">Q.01 · Caderno</div>
+                <div className="h-[1.5px] w-full bg-stone-400/45 rounded-full" />
+                <div className="h-[1.5px] w-4/5 bg-stone-400/35 rounded-full" />
+                <div className="h-[1.5px] w-11/12 bg-stone-400/30 rounded-full" />
+              </div>
+              <div className="space-y-1">
+                <div className="h-[1.5px] w-4/5 bg-stone-400/30 rounded-full" />
+                <div className="h-[1.5px] w-3/5 bg-stone-400/25 rounded-full" />
+              </div>
+            </div>
+
+            <div
+              aria-hidden="true"
+              style={{
+                transformOrigin: "left center",
+              }}
+              className="vitrine-page-1 absolute inset-y-[3px] left-[2px] right-[2px] rounded-r-[4px] bg-gradient-to-r from-[#ece6d8] via-[#faf7ef] to-[#f3eee3] border border-stone-300/85 p-1.5 flex flex-col justify-between shadow-md"
+            >
+              <div className="space-y-1">
+                <div className="flex justify-between text-[5px] font-mono text-stone-500 border-b border-stone-300/70 pb-0.5">
+                  <span>SIMULADO</span>
+                  <span>{book.questions.length}Q</span>
+                </div>
+                <div className="h-[1.5px] w-full bg-stone-400/40 rounded-full" />
+                <div className="h-[1.5px] w-5/6 bg-stone-400/30 rounded-full" />
+                <div className="h-[1.5px] w-4/5 bg-stone-400/30 rounded-full" />
+              </div>
+              <div className="text-[5px] font-mono text-stone-400 text-right">p. 01</div>
+            </div>
+
+            {/* 8. Capa frontal articulada (abre e gira junto com o livro) */}
+            <div
+              style={{
+                transformOrigin: "left center",
+                transformStyle: "preserve-3d",
+              }}
+              className="vitrine-cover-flip relative w-full h-full"
+            >
+              {/* Face externa da capa */}
+              <div
+                style={{
+                  transform: "translateZ(0.5px)",
+                  backfaceVisibility: "hidden",
+                  WebkitBackfaceVisibility: "hidden",
+                }}
+                className={`absolute inset-0 rounded-r-[7px] rounded-l-[2px] bg-gradient-to-br ${palette.coverBg} border border-white/[0.15] shadow-[0_10px_22px_-10px_rgba(0,0,0,0.85)] overflow-hidden p-2`}
+              >
+                {/* Vinco da lombada */}
                 <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    book.status === "concluido"
-                      ? "bg-emerald-400"
-                      : book.status === "em_andamento"
-                      ? "bg-amber-400"
-                      : "bg-slate-600"
-                  }`}
-                  style={{ width: `${book.progress}%` }}
+                  aria-hidden="true"
+                  className="absolute inset-y-0 left-0 w-2.5 bg-gradient-to-r from-black/50 via-black/15 to-transparent pointer-events-none"
                 />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-y-0 left-[6px] w-[1px] bg-white/[0.12] pointer-events-none"
+                />
+
+                {/* Reflexo diagonal de capa premium */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-br from-white/[0.10] via-transparent to-black/30 pointer-events-none"
+                />
+
+                {/* Fita marcadora */}
+                {book.status !== "nao_iniciado" && (
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      clipPath: "polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%)",
+                    }}
+                    className={`absolute top-0 right-2 w-2 h-3.5 ${
+                      book.status === "concluido" ? "bg-emerald-400" : "bg-amber-400"
+                    }`}
+                  />
+                )}
+
+                {/* Moldura foil interna de edição colecionador */}
+                <div
+                  className={`relative h-full w-full rounded-[4px] border ${palette.foilBorder} p-1 pl-1.5 flex flex-col justify-between`}
+                >
+                  <div className="space-y-0.5">
+                    <div className="flex items-center justify-between gap-1 text-[5.5px] uppercase tracking-[0.1em]">
+                      <span className={`truncate font-medium ${palette.bancaText}`}>
+                        {book.banca}
+                      </span>
+                    </div>
+                    <div className={`h-[1px] w-4 ${palette.accentLine}`} />
+                  </div>
+
+                  <div className="my-auto py-0.5">
+                    <h4 className="text-[7.5px] sm:text-[8px] font-medium text-slate-100 leading-[1.2] line-clamp-3 [text-wrap:balance]">
+                      {book.displayTitle}
+                    </h4>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[5.5px] font-mono text-white/50 border-t border-white/[0.08] pt-0.5">
+                    <span>{editionCode}</span>
+                    <span>{book.ano || `${book.questions.length}Q`}</span>
+                  </div>
+                </div>
               </div>
 
-              <div className="flex items-center justify-between gap-1 text-[10.5px] sm:text-[8.5px]">
-                <span
-                  className={`flex items-center gap-1 truncate ${
-                    book.status === "concluido"
-                      ? "text-emerald-300"
-                      : book.status === "em_andamento"
-                      ? "text-amber-300"
-                      : "text-slate-300 sm:text-slate-400"
-                  }`}
-                >
-                  {book.status === "concluido" ? (
-                    <CheckCircle2 size={10} className="shrink-0 sm:w-[9px] sm:h-[9px]" />
-                  ) : book.status === "em_andamento" ? (
-                    <Clock3 size={10} className="shrink-0 sm:w-[9px] sm:h-[9px]" />
-                  ) : (
-                    <BookOpen size={10} className="shrink-0 sm:w-[9px] sm:h-[9px]" />
-                  )}
-                  <span className="truncate">{statusLabel}</span>
-                </span>
-                {book.answered > 0 && (
-                  <span className="text-slate-300 sm:text-slate-400 font-mono tabular-nums shrink-0">
-                    {book.accuracy}%
+              {/* Verso interno da capa (guarda creme visível quando abre) */}
+              <div
+                aria-hidden="true"
+                style={{
+                  transform: "rotateY(180deg) translateZ(0.5px)",
+                  backfaceVisibility: "hidden",
+                  WebkitBackfaceVisibility: "hidden",
+                }}
+                className="absolute inset-0 rounded-l-[7px] rounded-r-[2px] bg-[#ebe4d5] border border-stone-300/80 p-2 flex items-center justify-center"
+              >
+                <div className="w-full h-full border border-stone-400/40 rounded-[3px] flex flex-col items-center justify-center text-center px-1.5">
+                  <span className="text-[6px] uppercase tracking-[0.18em] text-stone-500">
+                    {book.banca}
                   </span>
-                )}
+                  <span className="text-[6.5px] font-mono text-stone-400 mt-0.5">
+                    {editionCode}
+                  </span>
+                </div>
               </div>
             </div>
+          </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Informações organizadas embaixo da vitrine ── */}
+      <div className="w-full pt-2.5 border-t border-white/[0.06] flex flex-col gap-1.5 flex-1 justify-between">
+        <div className="space-y-0.5">
+          <h3 className="text-[12.5px] font-medium text-slate-100 leading-snug line-clamp-2 group-hover:text-white transition-colors">
+            {book.displayTitle}
+          </h3>
+          <p className="text-[11px] text-slate-400 truncate">
+            {[book.banca, book.typeLabel, book.ano, book.disciplinaPrincipal]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </div>
+
+        <div className="space-y-1.5 pt-0.5">
+          <div className="h-[2.5px] w-full rounded-full bg-white/[0.07] overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                book.status === "concluido"
+                  ? "bg-emerald-400"
+                  : book.status === "em_andamento"
+                  ? "bg-amber-400"
+                  : "bg-slate-600"
+              }`}
+              style={{ width: `${book.progress}%` }}
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+            <span
+              className={`flex items-center gap-1 min-w-0 truncate ${
+                book.status === "concluido"
+                  ? "text-emerald-300"
+                  : book.status === "em_andamento"
+                  ? "text-amber-300"
+                  : "text-slate-400"
+              }`}
+            >
+              {book.status === "concluido" ? (
+                <CheckCircle2 size={11} className="shrink-0" />
+              ) : book.status === "em_andamento" ? (
+                <Clock3 size={11} className="shrink-0" />
+              ) : (
+                <BookOpen size={11} className="shrink-0" />
+              )}
+              <span className="truncate">{statusLabel}</span>
+            </span>
+
+            <span className="text-slate-400 font-mono shrink-0">
+              {book.questions.length}q ·{" "}
+              {book.answered > 0 ? `${book.accuracy}%` : `${book.progress}%`}
+            </span>
           </div>
         </div>
       </div>
@@ -705,25 +928,25 @@ export default function SimuladosTab({
 
         {/* Métricas do Simulado */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="rounded-xl p-4 bg-[#0b101d] border border-white/[0.06]">
+          <div className="rounded-xl p-4 bg-[#202020] border border-white/[0.07]">
             <div className="text-xs text-slate-400 mb-1">Total de questões</div>
             <div className="text-2xl font-normal text-white tabular-nums">
               {selectedBook.questions.length}
             </div>
           </div>
-          <div className="rounded-xl p-4 bg-[#0b101d] border border-white/[0.06]">
+          <div className="rounded-xl p-4 bg-[#202020] border border-white/[0.07]">
             <div className="text-xs text-slate-400 mb-1">Respondidas</div>
             <div className="text-2xl font-normal text-slate-100 tabular-nums">
               {selectedBook.answered}
             </div>
           </div>
-          <div className="rounded-xl p-4 bg-[#0b101d] border border-white/[0.06]">
+          <div className="rounded-xl p-4 bg-[#202020] border border-white/[0.07]">
             <div className="text-xs text-slate-400 mb-1">Acertos</div>
             <div className="text-2xl font-normal text-emerald-400 tabular-nums">
               {selectedBook.correct}
             </div>
           </div>
-          <div className="rounded-xl p-4 bg-[#0b101d] border border-white/[0.06]">
+          <div className="rounded-xl p-4 bg-[#202020] border border-white/[0.07]">
             <div className="text-xs text-slate-400 mb-1">Erros</div>
             <div className="text-2xl font-normal text-rose-400 tabular-nums">
               {selectedBook.errors}
@@ -768,7 +991,7 @@ export default function SimuladosTab({
         </div>
 
         {/* Grade de Questões seguindo a coluna Ordem */}
-        <div className="bg-[#0b101d] border border-white/[0.07] rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="bg-[#202020] border border-white/[0.07] rounded-2xl p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-normal text-white">
@@ -860,7 +1083,7 @@ export default function SimuladosTab({
   return (
     <div className="w-full min-w-0 space-y-5 sm:space-y-6">
       {/* Árvore de Bancas no estilo do Explorador de Decks (Flashcards 3D) */}
-      <div className="bg-[#12141a] border border-white/[0.06] rounded-xl overflow-hidden w-full min-w-0">
+      <div className="bg-[#202020] border border-white/[0.07] rounded-xl overflow-hidden w-full min-w-0">
         {/* Barra superior da árvore + busca e filtros */}
         <div className="px-3 sm:px-3.5 pt-3.5 pb-3 border-b border-white/[0.06] space-y-2.5">
           <div className="flex items-start justify-between gap-2">
@@ -923,7 +1146,7 @@ export default function SimuladosTab({
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Buscar prova, banca, ano ou disciplina..."
-                className="w-full bg-[#0d0f14] border border-white/[0.07] rounded-lg py-1.5 pl-8 pr-7 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20 transition-colors"
+                className="w-full bg-[#141414] border border-white/[0.08] rounded-lg py-1.5 pl-8 pr-7 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20 transition-colors"
               />
               {searchTerm && (
                 <button
@@ -942,7 +1165,7 @@ export default function SimuladosTab({
                 value={bancaFilter}
                 onChange={(e) => setBancaFilter(e.target.value)}
                 aria-label="Filtrar por banca"
-                className="bg-[#0d0f14] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-white/20 transition-colors"
+                className="bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-white/20 transition-colors"
               >
                 <option value="todas">Todas as bancas</option>
                 {allBancas.map((b) => (
@@ -952,7 +1175,7 @@ export default function SimuladosTab({
                 ))}
               </select>
 
-              <div className="flex items-center bg-[#0d0f14] border border-white/[0.07] rounded-lg p-0.5 gap-0.5 overflow-x-auto no-scrollbar">
+              <div className="flex items-center bg-[#141414] border border-white/[0.08] rounded-lg p-0.5 gap-0.5 overflow-x-auto no-scrollbar">
                 {(
                   [
                     { id: "todos", label: "Todos" },
@@ -1055,15 +1278,16 @@ export default function SimuladosTab({
                     </span>
                   </button>
 
-                  {/* Ramo da árvore com linha sutil de conexão e cadernos 3D */}
+                  {/* Vitrine da coleção de simulados em 3D */}
                   {isExpanded && (
-                    <div className="ml-1.5 sm:ml-3 pl-2.5 sm:pl-3 border-l border-white/[0.07] mt-1 mb-2.5 pt-2 pb-1 pr-0.5 sm:pr-1">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8 gap-3 sm:gap-x-4 sm:gap-y-5">
-                        {shelf.books.map((book) => (
+                    <div className="ml-1.5 sm:ml-3 pl-2.5 sm:pl-3 border-l border-white/[0.07] mt-1 mb-3 pt-2.5 pb-1 pr-0.5 sm:pr-1">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
+                        {shelf.books.map((book, idx) => (
                           <Ebook3DCard
                             key={book.key}
                             book={book}
                             palette={getPaletteForBanca(shelf.banca, book.paletteIndex)}
+                            index={idx}
                             onClick={() => onSelectSimuladoKey(book.key)}
                           />
                         ))}
