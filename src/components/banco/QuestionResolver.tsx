@@ -310,6 +310,14 @@ export default function QuestionResolver({
     (question as any).Comentario;
 
   const isAnulada = isQuestaoAnulada(question);
+  const provaLabel = String(
+    question.prova || (question as any).PROVA || (question as any).Prova || ""
+  ).trim();
+  const rawAno = question.Ano ?? (question as any).ano;
+  const anoLabel =
+    rawAno !== undefined && rawAno !== null && String(rawAno).trim() !== ""
+      ? String(rawAno).trim()
+      : "";
   const alternativas: Record<string, string> = {};
   for (const letter of LETTERS) {
     const val = question[`Alternativa ${letter}` as keyof BancoQuestion] as string | undefined;
@@ -520,6 +528,19 @@ export default function QuestionResolver({
                   {question.Banca || question.banca}
                 </span>
               )}
+              {provaLabel && (
+                <span
+                  className="text-[11px] font-medium text-slate-300 bg-white/[0.04] border border-white/[0.07] px-2.5 py-1 rounded-md max-w-[260px] truncate"
+                  title={provaLabel}
+                >
+                  {provaLabel}
+                </span>
+              )}
+              {anoLabel && (
+                <span className="text-[11px] font-mono text-slate-300 bg-white/[0.04] border border-white/[0.07] px-2.5 py-1 rounded-md tabular-nums">
+                  {anoLabel}
+                </span>
+              )}
               {question.tema && question.tema !== question.materia && (
                 <span className="text-[11px] text-slate-400 bg-white/[0.03] border border-white/[0.06] px-2.5 py-1 rounded-md">
                   {question.tema}
@@ -574,12 +595,13 @@ export default function QuestionResolver({
               )}
               {isAdmin && onEditQuestion && (
                 <button
+                  type="button"
                   onClick={() => onEditQuestion(question)}
-                  className="text-[11px] font-medium text-amber-400 hover:text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-md transition-colors flex items-center gap-1.5"
+                  className="p-1.5 rounded-md text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors flex items-center justify-center"
                   title="Editar esta questão (Admin)"
+                  aria-label="Editar questão"
                 >
-                  <Pencil size={11} />
-                  Editar Questão
+                  <Pencil size={13} />
                 </button>
               )}
               {textoApoio && (
