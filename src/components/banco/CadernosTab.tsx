@@ -546,6 +546,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
   onRenameNode,
   onDeleteNode,
   onPrintNode,
+  onEditQuestao,
+  onMoveQuestao,
+  onDeleteQuestao,
   isAdmin,
   onChangeDifficulty,
   getQuestionWithCurrentDifficulty,
@@ -563,6 +566,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
   onRenameNode?: (nodeId: string, currentNome: string) => void;
   onDeleteNode?: (node: HierarchyTreeNode) => void;
   onPrintNode?: (node: HierarchyTreeNode) => void;
+  onEditQuestao?: (q: BancoQuestion) => void;
+  onMoveQuestao?: (q: BancoQuestion) => void;
+  onDeleteQuestao?: (q: BancoQuestion) => void;
   isAdmin?: boolean;
   onChangeDifficulty?: (q: BancoQuestion, difficulty: string | null) => Promise<void> | void;
   getQuestionWithCurrentDifficulty: (q: BancoQuestion) => BancoQuestion;
@@ -570,6 +576,8 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
   const { difficultyOverrides: personalClassifications, onChangeDifficulty: savePersonalClassification } = useContext(QuestionClassificationContext);
   const [isOpen, setIsOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [showNodeMenu, setShowNodeMenu] = useState(false);
+  const [openQuestionMenuId, setOpenQuestionMenuId] = useState<string | null>(null);
   const [visibleQuestionsLimit, setVisibleQuestionsLimit] = useState(60);
 
   const nextAncestors = useMemo(() => {
@@ -651,73 +659,99 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
           </span>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          {/* Botão de imprimir questões desta pasta/caso */}
-          {node.questoes.length + node.totalDescendentesQuestoes > 0 && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onPrintNode?.(node);
-              }}
-              title={`Imprimir questões de "${node.nome}" (${node.questoes.length + node.totalDescendentesQuestoes})`}
-              className="opacity-80 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-500 hover:text-indigo-400 hover:bg-white/[0.06] rounded transition-colors shrink-0"
-            >
-              <Printer size={12} />
-            </button>
-          )}
-
-          {/* Botão de adicionar subpasta inline */}
+        <div className="relative flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
           <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onAddSubfolder(node.id);
-            }}
-            title={`Adicionar subpasta dentro de "${node.nome}"`}
-            className="opacity-80 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-500 hover:text-indigo-400 hover:bg-white/[0.06] rounded transition-colors shrink-0"
+            type="button"
+            onClick={() => setShowNodeMenu(v => !v)}
+            aria-label={`Opções de "${node.nome}"`}
+            aria-expanded={showNodeMenu}
+            title="Opções da pasta"
+            className={`w-6 h-6 flex items-center justify-center rounded-md transition-colors ${
+              showNodeMenu
+                ? "bg-white/[0.10] text-white"
+                : "text-slate-500 hover:text-slate-200 hover:bg-white/[0.07]"
+            }`}
           >
-            <Plus size={13} />
+            <MoreHorizontal size={14} />
           </button>
 
-          {isAdmin && depth > 0 && onMoveNode && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onMoveNode(node);
-              }}
-              title={`Mover "${node.nome}" para outro caderno`}
-              className="opacity-80 sm:opacity-60 sm:group-hover:opacity-100 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] rounded transition-colors shrink-0"
-            >
-              <FolderInput size={12} />
-            </button>
-          )}
+          {showNodeMenu && (
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setShowNodeMenu(false)}
+              />
+              <div className="absolute right-0 top-full mt-1.5 w-52 z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
+                {node.questoes.length + node.totalDescendentesQuestoes > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNodeMenu(false);
+                      onPrintNode?.(node);
+                    }}
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                  >
+                    <Printer size={12.5} className="text-indigo-300 shrink-0" />
+                    <span>Imprimir ({node.questoes.length + node.totalDescendentesQuestoes})</span>
+                  </button>
+                )}
 
-          {isAdmin && onRenameNode && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onRenameNode(node.id, node.nome);
-              }}
-              title={`Renomear "${node.nome}"`}
-              className="opacity-80 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-500 hover:text-amber-400 hover:bg-white/[0.06] rounded transition-colors shrink-0"
-            >
-              <Pencil size={12} />
-            </button>
-          )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowNodeMenu(false);
+                    onAddSubfolder(node.id);
+                  }}
+                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                >
+                  <Plus size={12.5} className="text-indigo-300 shrink-0" />
+                  <span>Nova subpasta</span>
+                </button>
 
-          {isAdmin && onDeleteNode && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onDeleteNode(node);
-              }}
-              title={`Excluir "${node.nome}"`}
-              className="opacity-80 sm:opacity-60 sm:group-hover:opacity-100 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center sm:p-1 text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors shrink-0"
-            >
-              <Trash2 size={12} />
-            </button>
-          )}
+                {isAdmin && depth > 0 && onMoveNode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNodeMenu(false);
+                      onMoveNode(node);
+                    }}
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                  >
+                    <FolderInput size={12.5} className="text-indigo-300 shrink-0" />
+                    <span>Mover pasta</span>
+                  </button>
+                )}
 
-          <MoreHorizontal size={14} className="hidden sm:inline text-slate-500 group-hover:text-slate-300 shrink-0 ml-0.5" />
+                {isAdmin && onRenameNode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNodeMenu(false);
+                      onRenameNode(node.id, node.nome);
+                    }}
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                  >
+                    <Pencil size={12.5} className="text-amber-300 shrink-0" />
+                    <span>Renomear</span>
+                  </button>
+                )}
+
+                {isAdmin && onDeleteNode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNodeMenu(false);
+                      onDeleteNode(node);
+                    }}
+                    className="flex items-center gap-2 px-2.5 py-1.5 mt-0.5 border-t border-white/[0.06] pt-2 rounded-lg text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
+                  >
+                    <Trash2 size={12.5} className="shrink-0" />
+                    <span>Excluir</span>
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -746,6 +780,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                 onRenameNode={onRenameNode}
                 onDeleteNode={onDeleteNode}
                 onPrintNode={onPrintNode}
+                onEditQuestao={onEditQuestao}
+                onMoveQuestao={onMoveQuestao}
+                onDeleteQuestao={onDeleteQuestao}
                 isAdmin={isAdmin}
                 onChangeDifficulty={onChangeDifficulty}
                 getQuestionWithCurrentDifficulty={getQuestionWithCurrentDifficulty}
@@ -797,6 +834,11 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                       >
                         <div className="flex items-center gap-2 min-w-0 flex-1">
                           <span
+                            title={
+                              ordemVal !== undefined && ordemVal !== null && String(ordemVal).trim() !== ""
+                                ? `Questão ${ordemVal}`
+                                : "Questão"
+                            }
                             className={`w-4 h-4 flex items-center justify-center shrink-0 ${
                               isAnulada
                                 ? "text-amber-400"
@@ -808,12 +850,6 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                             }`}
                           >
                             {isAnulada ? <Ban size={12} /> : <FileText size={12.5} />}
-                          </span>
-
-                          <span className="text-[12px] font-normal tabular-nums text-slate-200 group-hover:text-white shrink-0 whitespace-nowrap">
-                            {ordemVal !== undefined && ordemVal !== null && String(ordemVal).trim() !== ""
-                              ? `Questão ${ordemVal}`
-                              : "Questão"}
                           </span>
 
                           <div className="min-w-0 flex items-center gap-2 flex-wrap sm:flex-nowrap">
@@ -860,7 +896,88 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                             </span>
                           )}
 
-                          <MoreHorizontal size={13} className="hidden sm:inline text-slate-500 group-hover:text-slate-300 shrink-0 ml-0.5" />
+                          <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenQuestionMenuId(curr => (curr === String(q.id) ? null : String(q.id)))
+                              }
+                              aria-label="Opções da questão"
+                              aria-expanded={openQuestionMenuId === String(q.id)}
+                              title="Opções da questão"
+                              className={`w-6 h-6 flex items-center justify-center rounded-md transition-colors ${
+                                openQuestionMenuId === String(q.id)
+                                  ? "bg-white/[0.10] text-white"
+                                  : "text-slate-500 hover:text-slate-200 hover:bg-white/[0.07]"
+                              }`}
+                            >
+                              <MoreHorizontal size={13} />
+                            </button>
+
+                            {openQuestionMenuId === String(q.id) && (
+                              <>
+                                <div
+                                  className="fixed inset-0 z-40"
+                                  onClick={() => setOpenQuestionMenuId(null)}
+                                />
+                                <div className="absolute right-0 top-full mt-1.5 w-44 z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenQuestionMenuId(null);
+                                      onOpenQuestion(q, node.questoes);
+                                    }}
+                                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                                  >
+                                    <Play size={11.5} className="text-indigo-300 shrink-0" />
+                                    <span>Abrir questão</span>
+                                  </button>
+
+                                  {isAdmin && onEditQuestao && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenQuestionMenuId(null);
+                                        onEditQuestao(q);
+                                      }}
+                                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                                    >
+                                      <Pencil size={11.5} className="text-amber-300 shrink-0" />
+                                      <span>Editar questão</span>
+                                    </button>
+                                  )}
+
+                                  {isAdmin && onMoveQuestao && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenQuestionMenuId(null);
+                                        onMoveQuestao(q);
+                                      }}
+                                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                                    >
+                                      <FolderInput size={11.5} className="text-indigo-300 shrink-0" />
+                                      <span>Mover pasta</span>
+                                    </button>
+                                  )}
+
+                                  {isAdmin && onDeleteQuestao && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenQuestionMenuId(null);
+                                        onDeleteQuestao(q);
+                                      }}
+                                      className="flex items-center gap-2 px-2.5 py-1.5 mt-0.5 border-t border-white/[0.06] pt-2 rounded-lg text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
+                                    >
+                                      <Trash2 size={11.5} className="shrink-0" />
+                                      <span>Excluir</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </CadernoTreeBranchItem>
@@ -946,6 +1063,7 @@ const CasoAccordion = React.memo(function CasoAccordion({
 }) {
   const [isOpen, setIsOpen] = useState(index === 0);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [showActionsMenu, setShowActionsMenu] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(60);
 
   const stats = useMemo(() => {
@@ -1058,102 +1176,111 @@ const CasoAccordion = React.memo(function CasoAccordion({
             </span>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-            {/* Ações de Admin no Caso */}
-            {isAdmin && (
-              <div className="flex items-center gap-1 opacity-95 sm:opacity-75 sm:group-hover:opacity-100 transition-opacity shrink-0 select-none">
-                {onOpenMoverCaso && (
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => onOpenMoverCaso(caso, caderno)}
-                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenMoverCaso(caso, caderno); } }}
-                    title="Mover este subcaso para outro caderno"
-                    className="inline-flex items-center gap-1 px-2 sm:px-1.5 py-1 sm:py-0.5 rounded bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/25 text-[10px] sm:text-[9.5px] font-normal text-indigo-300 transition-colors cursor-pointer"
-                  >
-                    <FolderInput size={11} />
-                    <span className="hidden sm:inline">Mover</span>
-                  </span>
-                )}
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onAddSubfolder?.(caso.id)}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onAddSubfolder?.(caso.id); } }}
-                  title="Adicionar subpasta neste caso"
-                  className="p-1.5 sm:p-1 text-slate-500 hover:text-indigo-400 hover:bg-white/[0.08] active:bg-white/[0.12] rounded transition-colors cursor-pointer inline-flex"
-                >
-                  <FolderPlus size={12} />
-                </span>
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onRenameCaso?.(caso.id, caso.nome)}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onRenameCaso?.(caso.id, caso.nome); } }}
-                  title="Renomear este caso"
-                  className="p-1.5 sm:p-1 text-slate-500 hover:text-amber-400 hover:bg-white/[0.08] active:bg-white/[0.12] rounded transition-colors cursor-pointer inline-flex"
-                >
-                  <Pencil size={12} />
-                </span>
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onDeleteCaso?.(caso.id, caso.nome, caso.questoes)}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onDeleteCaso?.(caso.id, caso.nome, caso.questoes); } }}
-                  title={caso.questoes.length > 0 ? `Excluir subpasta e suas ${caso.questoes.length} questões` : "Excluir esta subpasta/caso"}
-                  className="p-1.5 sm:p-1 text-slate-500 hover:text-rose-400 hover:bg-white/[0.08] active:bg-white/[0.12] rounded transition-colors cursor-pointer inline-flex"
-                >
-                  <Trash2 size={12} />
-                </span>
-              </div>
-            )}
+          <div className="relative flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setShowActionsMenu(v => !v)}
+              aria-label={`Opções de "${caso.nome || "Geral"}"`}
+              aria-expanded={showActionsMenu}
+              title="Opções do caso"
+              className={`w-6 h-6 flex items-center justify-center rounded-md transition-colors ${
+                showActionsMenu
+                  ? "bg-white/[0.10] text-white"
+                  : "text-slate-500 hover:text-slate-200 hover:bg-white/[0.07]"
+              }`}
+            >
+              <MoreHorizontal size={14} />
+            </button>
 
-            {/* Botão rápido para revisar erros deste caso */}
-            {stats.erros > 0 && (
-              <span
-                role="button"
-                tabIndex={0}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const errQs = caso.questoes.filter(q => userAnswers[String(q.id)]?.isCorrect === false);
-                  if (errQs.length > 0) onOpenQuestion(errQs[0], errQs);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const errQs = caso.questoes.filter(q => userAnswers[String(q.id)]?.isCorrect === false);
-                    if (errQs.length > 0) onOpenQuestion(errQs[0], errQs);
-                  }
-                }}
-                title={`Revisar ${stats.erros} erro(s) de "${caso.nome}"`}
-                className="inline-flex items-center gap-1 px-2 sm:px-1.5 py-1 sm:py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-[10px] sm:text-[9.5px] font-semibold text-rose-300 transition-colors cursor-pointer"
-              >
-                <Play size={8} fill="currentColor" /> Erros
-              </span>
-            )}
+            {showActionsMenu && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setShowActionsMenu(false)}
+                />
+                <div className="absolute right-0 top-full mt-1.5 w-52 z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
+                  {stats.erros > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowActionsMenu(false);
+                        const errQs = caso.questoes.filter(q => userAnswers[String(q.id)]?.isCorrect === false);
+                        if (errQs.length > 0) onOpenQuestion(errQs[0], errQs);
+                      }}
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
+                    >
+                      <Play size={12} fill="currentColor" className="shrink-0" />
+                      <span>Revisar erros ({stats.erros})</span>
+                    </button>
+                  )}
 
-            {/* Imprimir Questões do Caso */}
-            {caso.questoes.length > 0 && (
-              <span
-                role="button"
-                tabIndex={0}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onPrintCaso?.(caso);
-                }}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); onPrintCaso?.(caso); } }}
-                title={`Imprimir ${caso.questoes.length} questões deste caso (${caso.nome})`}
-                className="p-1.5 sm:p-1 text-slate-500 hover:text-indigo-300 hover:bg-white/[0.08] rounded transition-colors cursor-pointer inline-flex"
-              >
-                <Printer size={12} className="sm:w-[11px] sm:h-[11px]" />
-              </span>
-            )}
+                  {caso.questoes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowActionsMenu(false);
+                        onPrintCaso?.(caso);
+                      }}
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                    >
+                      <Printer size={12.5} className="text-indigo-300 shrink-0" />
+                      <span>Imprimir ({caso.questoes.length})</span>
+                    </button>
+                  )}
 
-            <ChevronDown
-              size={11}
-              className={`hidden sm:block text-slate-500/70 shrink-0 ${isOpen ? "rotate-180" : ""}`}
-            />
+                  {isAdmin && (
+                    <>
+                      {onOpenMoverCaso && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowActionsMenu(false);
+                            onOpenMoverCaso(caso, caderno);
+                          }}
+                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                        >
+                          <FolderInput size={12.5} className="text-indigo-300 shrink-0" />
+                          <span>Mover caso</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowActionsMenu(false);
+                          onAddSubfolder?.(caso.id);
+                        }}
+                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                      >
+                        <FolderPlus size={12.5} className="text-indigo-300 shrink-0" />
+                        <span>Nova subpasta</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowActionsMenu(false);
+                          onRenameCaso?.(caso.id, caso.nome);
+                        }}
+                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                      >
+                        <Pencil size={12.5} className="text-amber-300 shrink-0" />
+                        <span>Renomear</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowActionsMenu(false);
+                          onDeleteCaso?.(caso.id, caso.nome, caso.questoes);
+                        }}
+                        className="flex items-center gap-2 px-2.5 py-1.5 mt-0.5 border-t border-white/[0.06] pt-2 rounded-lg text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
+                      >
+                        <Trash2 size={12.5} className="shrink-0" />
+                        <span>Excluir</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1278,6 +1405,7 @@ function CadernoDedicatedView({
 }) {
   const [filtroStatus, setFiltroStatus] = useState<"todas" | "erros" | "mais_erros" | "nao_feitas" | "duvidas">("todas");
   const [isActionsOpen, setIsActionsOpen] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
 
   const questoesPorPlataforma = useMemo(() => {
     return caderno.questoes.filter((q) => matchesPlataforma(q, plataformaFiltro));
@@ -1350,147 +1478,121 @@ function CadernoDedicatedView({
   }, [casosFiltrados]);
 
   return (
-    <div className="flex flex-col gap-3 sm:gap-4">
-      {/* Topo da Visão Dedicada */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-[#202020] p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-white/[0.07]">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
+    <div className="flex flex-col gap-3">
+      {/* Topo limpo da Visão Dedicada */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-white/[0.06]">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
             onClick={onBack}
             title="Voltar aos Cadernos"
             aria-label="Voltar aos Cadernos"
-            className="flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.06] active:bg-white/[0.10] hover:text-white transition-colors shrink-0"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-white transition-colors shrink-0"
           >
-            <ChevronLeft size={18} className="text-indigo-400" />
+            <ChevronLeft size={16} />
           </button>
 
-          <div className="h-5 w-px bg-white/10 hidden sm:block" />
-
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <span className="text-base sm:text-lg shrink-0">📝</span>
-            <div className="flex flex-col min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <h3 className="text-sm sm:text-base font-normal text-white break-words">{caderno.nome}</h3>
-                <span className="text-[9px] sm:text-[10px] font-normal text-indigo-400/90 bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 rounded-md shrink-0 uppercase">
-                  {caderno.materia}
-                </span>
-              </div>
-              <p className="text-[10px] sm:text-[11px] text-slate-400 truncate">
-                {casosFiltrados.length} caso(s) · {stats.total} questões
-              </p>
+          <div className="flex flex-col min-w-0 flex-1">
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <h3 className="text-[15px] sm:text-base font-medium text-slate-100 truncate">{caderno.nome}</h3>
+              <span className="text-[12px] text-slate-500 tabular-nums shrink-0">
+                · {caderno.materia} · {stats.total} questões
+                {stats.pct !== null ? ` · ${stats.pct}%` : ""}
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Ações do caderno (Excluir + Revisar Erros + Resolver) */}
-        <div className="flex items-center gap-2 w-full sm:w-auto sm:ml-auto flex-wrap">
-          {isAdmin && onDeleteCaderno && (
-            <button
-              type="button"
-              onClick={() => onDeleteCaderno(caderno)}
-              title="Excluir este caderno"
-              className="flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 rounded-xl text-xs font-normal transition-colors"
-            >
-              <Trash2 size={12} />
-              <span>Excluir</span>
-            </button>
-          )}
+        {/* Ações do caderno */}
+        <div className="flex items-center gap-1.5 w-full sm:w-auto sm:ml-auto flex-wrap justify-end">
+          <button
+            type="button"
+            onClick={() => setShowFilters(v => !v)}
+            aria-expanded={showFilters}
+            className={`flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-[11.5px] transition-colors shrink-0 ${
+              showFilters || filtroStatus !== "todas" || plataformaFiltro !== "todas"
+                ? "bg-indigo-500/15 text-indigo-200"
+                : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]"
+            }`}
+          >
+            <Filter size={12} />
+            <span>Filtros</span>
+          </button>
+
           {errorQueue.length > 0 && (
             <button
               onClick={() => onOpenQuestion(errorQueue[0], errorQueue)}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors"
+              className="flex items-center justify-center gap-1.5 px-2.5 h-8 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 rounded-lg text-[11.5px] font-medium transition-colors whitespace-nowrap"
             >
-              <AlertTriangle size={12} className="text-rose-400" /> Revisar Erros ({errorQueue.length})
+              <AlertTriangle size={12} /> Revisar Erros ({errorQueue.length})
             </button>
           )}
+
           <button
             onClick={() => onTrainAll(allFilteredQueue.length > 0 ? allFilteredQueue : questoesPorPlataforma)}
             disabled={allFilteredQueue.length === 0 && questoesPorPlataforma.length === 0}
-            className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-colors"
+            className="flex items-center justify-center gap-1.5 px-3 h-8 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-lg text-[12px] font-medium transition-colors whitespace-nowrap"
           >
             <Play size={12} /> Resolver ({allFilteredQueue.length})
           </button>
-        </div>
-      </div>
 
-      {/* Barra de Filtro de Casos + Filtro de Plataforma (Qconcursos / Gran / TEC) */}
-      <div className="flex flex-col gap-2.5 bg-[#202020] p-2.5 sm:p-3 rounded-xl sm:rounded-2xl border border-white/[0.06]">
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-2.5">
-          <div className="flex items-center justify-between sm:justify-start gap-2.5 w-full lg:w-auto">
-            <div className="flex items-center gap-2 text-[10px] sm:text-[11px] font-mono tabular-nums overflow-x-auto custom-scrollbar flex-nowrap py-0.5">
-              <span className="text-slate-400">{stats.total} quest.</span>
-              <span className="text-emerald-400 flex items-center gap-0.5" title="Acertos"><Check size={11} />{stats.acertos}</span>
-              <span className="text-rose-400 flex items-center gap-0.5" title="Erros"><X size={11} />{stats.erros}</span>
-              <span className="text-amber-400 flex items-center gap-0.5" title="Dúvidas"><Flag size={10} />{stats.duvidasCount}</span>
-              <span
-                className={`px-1.5 py-0.5 rounded border text-[9px] sm:text-[10px] ${
-                  stats.pct === null
-                    ? "text-slate-500 border-white/[0.08] bg-white/[0.02]"
-                    : stats.pct >= 70
-                    ? "text-emerald-400 border-emerald-500/30 bg-emerald-500/10"
-                    : stats.pct >= 50
-                    ? "text-amber-400 border-amber-500/30 bg-amber-500/10"
-                    : "text-rose-400 border-rose-500/30 bg-rose-500/10"
-                }`}
-              >
-                {stats.pct === null ? "—" : `${stats.pct}%`}
-              </span>
-            </div>
+          <div className="relative flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsActionsOpen(open => !open)}
+              aria-label="Mais ações do caderno"
+              aria-expanded={isActionsOpen}
+              title="Mais ações"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-white transition-colors"
+            >
+              <MoreVertical size={15} />
+            </button>
 
-            <div className="relative flex items-center shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsActionsOpen(open => !open)}
-                aria-label="Mais ações do caderno"
-                aria-expanded={isActionsOpen}
-                title="Mais ações"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] bg-[#141414] text-slate-300 hover:bg-white/[0.08] active:bg-white/[0.12] hover:text-white transition-colors"
-              >
-                <MoreVertical size={16} />
-              </button>
-
-              {isActionsOpen && (
-                <div className="absolute right-0 sm:left-0 sm:right-auto top-full z-30 mt-1 flex w-60 max-w-[calc(100vw-32px)] flex-col rounded-xl border border-white/[0.10] bg-[#202020] p-1 shadow-lg">
+            {isActionsOpen && (
+              <div className="absolute right-0 top-full z-30 mt-1 flex w-56 max-w-[calc(100vw-32px)] flex-col rounded-xl border border-white/[0.10] bg-[#202020] p-1 shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsActionsOpen(false);
+                    onOpenNovaPastaModal(caderno.id);
+                  }}
+                  className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                >
+                  <FolderPlus size={14} className="text-indigo-300" /> Nova Subpasta / Caso
+                </button>
+                {caderno.questoes.length > 0 && (
                   <button
                     type="button"
                     onClick={() => {
                       setIsActionsOpen(false);
-                      onOpenNovaPastaModal(caderno.id);
+                      onPrintCaderno?.(caderno);
                     }}
-                    className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2.5 sm:py-2 text-left text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                    className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white"
                   >
-                    <FolderPlus size={14} className="text-indigo-300" /> Nova Subpasta / Caso
+                    <Printer size={14} className="text-indigo-400" /> Imprimir Caderno ({caderno.questoes.length})
                   </button>
-                  {caderno.questoes.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsActionsOpen(false);
-                        onPrintCaderno?.(caderno);
-                      }}
-                      className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2.5 sm:py-2 text-left text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white"
-                    >
-                      <Printer size={14} className="text-indigo-400" /> Imprimir Caderno ({caderno.questoes.length})
-                    </button>
-                  )}
-                  {isAdmin && onDeleteCaderno && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsActionsOpen(false);
-                        onDeleteCaderno(caderno);
-                      }}
-                      className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2.5 sm:py-2 text-left text-xs text-rose-300 hover:bg-rose-500/10 hover:text-rose-200"
-                    >
-                      <Trash2 size={14} /> Excluir Caderno
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+                )}
+                {isAdmin && onDeleteCaderno && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionsOpen(false);
+                      onDeleteCaderno(caderno);
+                    }}
+                    className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-xs text-rose-300 hover:bg-rose-500/10 hover:text-rose-200"
+                  >
+                    <Trash2 size={14} /> Excluir Caderno
+                  </button>
+                )}
+              </div>
+            )}
           </div>
+        </div>
+      </div>
 
-          {/* Filtros de Status */}
-          <div className="w-full lg:w-auto flex items-center gap-1 bg-[#141414] p-1 rounded-xl border border-white/[0.07] overflow-x-auto custom-scrollbar flex-nowrap">
+      {/* Barra de Filtro recolhível (visível ao clicar em Filtros ou com filtro ativo) */}
+      {(showFilters || filtroStatus !== "todas" || plataformaFiltro !== "todas") && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/[0.06]">
+          <div className="flex items-center gap-0.5 bg-white/[0.03] p-0.5 rounded-lg overflow-x-auto no-scrollbar">
             {[
               { id: "todas", label: "Todas" },
               { id: "erros", label: "Erros" },
@@ -1501,11 +1603,9 @@ function CadernoDedicatedView({
               <button
                 key={st.id}
                 onClick={() => setFiltroStatus(st.id as any)}
-                className={`px-2.5 sm:px-3 py-1 rounded-lg text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors whitespace-nowrap shrink-0 ${
                   filtroStatus === st.id
-                    ? st.id === "erros" || st.id === "mais_erros"
-                      ? "bg-rose-600 text-white"
-                      : "bg-indigo-600 text-white"
+                    ? "bg-white/[0.10] text-white"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -1513,26 +1613,20 @@ function CadernoDedicatedView({
               </button>
             ))}
           </div>
-        </div>
 
-        {/* Linha 2: Filtro por ID de Plataforma (Todas | Qconcursos | Gran | TEC) */}
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06] flex-wrap">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-            Filtrar por ID da plataforma:
-          </span>
-          <div className="flex items-center gap-1 bg-[#141414] p-1 rounded-xl border border-white/[0.07] overflow-x-auto custom-scrollbar flex-nowrap max-w-full">
+          <div className="flex items-center gap-1 bg-white/[0.03] p-0.5 rounded-lg overflow-x-auto no-scrollbar max-w-full">
             {[
-              { id: "todas" as PlataformaFiltro, label: `Todas (${platformCounts.todas})`, activeCls: "bg-indigo-600 text-white" },
-              { id: "qconcursos" as PlataformaFiltro, label: `Qconcursos (${platformCounts.qc})`, activeCls: "bg-amber-600 text-white" },
-              { id: "gran" as PlataformaFiltro, label: `Gran (${platformCounts.gran})`, activeCls: "bg-cyan-600 text-white" },
-              { id: "tec" as PlataformaFiltro, label: `TEC (${platformCounts.tec})`, activeCls: "bg-violet-600 text-white" },
+              { id: "todas" as PlataformaFiltro, label: `Todas (${platformCounts.todas})` },
+              { id: "qconcursos" as PlataformaFiltro, label: `QC (${platformCounts.qc})` },
+              { id: "gran" as PlataformaFiltro, label: `Gran (${platformCounts.gran})` },
+              { id: "tec" as PlataformaFiltro, label: `TEC (${platformCounts.tec})` },
             ].map((p) => (
               <button
                 key={p.id}
                 type="button"
                 onClick={() => onChangePlataformaFiltro(p.id)}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-                  plataformaFiltro === p.id ? p.activeCls : "text-slate-400 hover:text-slate-200"
+                className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                  plataformaFiltro === p.id ? "bg-white/[0.10] text-white" : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 {p.label}
@@ -1540,13 +1634,10 @@ function CadernoDedicatedView({
             ))}
           </div>
         </div>
-      </div>
+      )}
 
       {/* Lista de Casos do Caderno */}
-      <div className="flex flex-col gap-2 p-2.5 sm:p-3.5 bg-[#202020] rounded-xl border border-white/[0.06]">
-        <h4 className="text-[10px] font-normal text-slate-400 uppercase tracking-widest flex items-center gap-1.5 mb-0.5">
-          <LayoutGrid size={11} className="text-indigo-400/70" /> Casos & Questões (Ordenados por Ordem)
-        </h4>
+      <div className="flex flex-col gap-1.5">
 
         {casosFiltrados.length === 0 ? (
           <div className="py-10 text-center text-xs text-slate-500">
@@ -1830,6 +1921,8 @@ export default function CadernosTab({
   const [dificuldadeFiltro, setDificuldadeFiltro] = useState<string>("Todas");
   const [statusFiltro, setStatusFiltro] = useState<"todas" | "erros" | "mais_erros" | "nao_feitas" | "duvidas">("todas");
   const [search, setSearch] = useState("");
+  const [showFiltersPanel, setShowFiltersPanel] = useState(false);
+  const [showHeaderActionsMenu, setShowHeaderActionsMenu] = useState(false);
   const deferredSearch = useDeferredValue(search);
   const [expandedCasosView, setExpandedCasosView] = useState<Set<string>>(() => new Set());
 
@@ -3415,133 +3508,142 @@ export default function CadernosTab({
     );
   }
 
+  const activeSecondaryFilterCount =
+    (cadernoFiltro !== "Todos" ? 1 : 0) +
+    (plataformaFiltro !== "todas" ? 1 : 0) +
+    (materiaFiltro !== "Todas" ? 1 : 0) +
+    (bancaFiltro !== "Todas" ? 1 : 0) +
+    (dificuldadeFiltro !== "Todas" ? 1 : 0);
+
+  const hasAnyActiveFilter =
+    search.trim() !== "" || statusFiltro !== "todas" || activeSecondaryFilterCount > 0;
+
   return (
     <QuestionClassificationContext.Provider value={classificationContextValue}>
-    <div className="flex w-full min-w-0 max-w-[1200px] mx-auto flex-col gap-3 sm:gap-4 bg-[#191919] rounded-xl sm:rounded-2xl border border-white/[0.06] p-2.5 sm:p-4 relative overflow-x-clip">
+    <div className="flex w-full min-w-0 max-w-[1200px] mx-auto flex-col gap-3 bg-[#191919] relative overflow-x-clip">
 
-      {/* ── Toolbar Superior: Caderno de Erros ── */}
-      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 pb-3 border-b border-white/[0.07] relative z-10">
-        <div className="flex items-center gap-2 sm:gap-3 flex-wrap w-full lg:w-auto">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-xl bg-rose-600/20 border border-rose-500/30 flex items-center justify-center shrink-0">
-              <BookMarked size={14} className="text-rose-400" />
-            </div>
-            <div>
-              <h2 className="text-sm sm:text-base font-semibold text-slate-100 tracking-tight leading-tight">
-                Caderno de Erros
-              </h2>
-              <p className="text-[10px] text-slate-500 hidden sm:block">
-                Organização por nós, ordem, banca e plataforma (QC · Gran · TEC)
-              </p>
-            </div>
-          </div>
+      {/* ── Header Limpo: Cadernos ── */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-white/[0.06] relative z-10">
+        <div className="flex items-baseline gap-3 flex-wrap min-w-0">
+          <h2 className="text-[15px] sm:text-base font-medium text-slate-100 tracking-tight leading-none whitespace-nowrap">
+            Caderno de Erros
+          </h2>
 
           {user && (
-            <div className="flex items-center gap-1.5 pl-0 sm:pl-2 sm:border-l sm:border-white/10 w-full sm:w-auto overflow-x-auto custom-scrollbar flex-nowrap py-1">
-              {/* Total de questões */}
-              <span className="text-[10px] sm:text-[11px] font-normal text-slate-300 flex items-center gap-1 bg-white/[0.03] border border-white/[0.07] px-2 sm:px-2.5 py-1 rounded-lg shrink-0 tabular-nums" title="Total de questões cadastradas">
-                <BookMarked size={11} className="text-indigo-400/80" />
-                <span className="text-indigo-300 font-bold">{questions.length} quest.</span>
-              </span>
-
-              {/* Acertos */}
-              <span className="text-[10px] sm:text-[11px] font-normal text-slate-300 flex items-center gap-1 bg-white/[0.03] border border-white/[0.07] px-2 sm:px-2.5 py-1 rounded-lg shrink-0 tabular-nums" title="Total de acertos">
-                <Check size={11} className="text-emerald-400/80 stroke-[2]" />
-                <span className="text-emerald-400/90 font-medium">{acertadasCount} acertos</span>
-              </span>
-
-              {/* Erros */}
-              <span className="text-[10px] sm:text-[11px] font-normal text-slate-300 flex items-center gap-1 bg-rose-500/10 border border-rose-500/25 px-2 sm:px-2.5 py-1 rounded-lg shrink-0 tabular-nums" title="Total de erros">
-                <X size={11} className="text-rose-400 stroke-[2]" />
-                <span className="text-rose-300 font-semibold">{erradasCount} erros</span>
-              </span>
-
-              {/* Dúvidas */}
-              <span className="text-[10px] sm:text-[11px] font-normal text-slate-300 flex items-center gap-1 bg-white/[0.03] border border-white/[0.07] px-2 sm:px-2.5 py-1 rounded-lg shrink-0 tabular-nums" title="Em dúvida">
-                <Flag size={11} className="text-amber-400/80 fill-amber-400/10" />
-                <span className="text-amber-400/90 font-medium">{duvidasCount} dúvidas</span>
-              </span>
-
-              {/* Aproveitamento */}
+            <div className="flex items-center gap-2 text-[11.5px] text-slate-500 tabular-nums flex-wrap">
+              <span className="text-slate-400">{questions.length} questões</span>
+              <span aria-hidden="true">·</span>
+              <span className="text-emerald-400/85">{acertadasCount} acertos</span>
+              <span aria-hidden="true">·</span>
+              <span className="text-rose-400/85">{erradasCount} erros</span>
               {respondidasTotal > 0 && (
-                <span
-                  className={`text-[10px] sm:text-[11px] font-medium px-2 sm:px-2.5 py-1 rounded-lg border bg-white/[0.03] border-white/[0.07] shrink-0 tabular-nums ${
-                    taxaAcertoGlobal >= 70
-                      ? "text-emerald-400/90"
-                      : taxaAcertoGlobal >= 50
-                      ? "text-amber-400/90"
-                      : "text-rose-400/90"
-                  }`}
-                  title="Taxa de aproveitamento"
-                >
-                  {taxaAcertoGlobal}%
-                </span>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={
+                      taxaAcertoGlobal >= 70
+                        ? "text-emerald-400"
+                        : taxaAcertoGlobal >= 50
+                        ? "text-amber-400"
+                        : "text-rose-400"
+                    }
+                  >
+                    {taxaAcertoGlobal}%
+                  </span>
+                </>
               )}
             </div>
           )}
         </div>
 
-        {/* Ações: Revisar Todos os Erros + Modos de Visualização + Nova Pasta */}
-        <div className="flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 w-full lg:w-auto lg:ml-auto flex-wrap">
-          {allErrorQueue.length > 0 && (
-            <button
-              type="button"
-              onClick={() => handleOpenQuestionInModal(allErrorQueue[0], allErrorQueue)}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 rounded-xl text-[11px] font-bold transition-colors"
-              title="Abrir todas as questões erradas em sequência"
-            >
-              <AlertTriangle size={12} className="text-rose-400" />
-              <span>Revisar Erros ({allErrorQueue.length})</span>
-            </button>
-          )}
-
-          {/* Visualização exclusiva em Árvore */}
-
-          {isAdminState && (
-            <button
-              type="button"
-              onClick={() => setIsImportJsonOpen(true)}
-              className="flex items-center gap-1.5 px-3 min-h-[36px] sm:min-h-0 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/35 text-blue-200 rounded-xl text-xs font-bold transition-colors"
-              title="Importar questões em lote via JSON"
-            >
-              <FileJson size={13} className="text-blue-400" />
-              <span className="hidden sm:inline">Importar JSON</span>
-              <span className="sm:hidden">JSON</span>
-            </button>
-          )}
-
+        {/* Ações consolidadas em botão Opções */}
+        <div className="relative flex items-center shrink-0">
           <button
-            onClick={() => {
-              setModalDefaultParentId("");
-              setIsNovaPastaModalOpen(true);
-            }}
-            className="flex items-center gap-1.5 px-3 min-h-[36px] sm:min-h-0 py-1.5 bg-indigo-600/90 hover:bg-indigo-600 active:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors ml-auto sm:ml-0"
+            type="button"
+            onClick={() => setShowHeaderActionsMenu(v => !v)}
+            aria-expanded={showHeaderActionsMenu}
+            aria-haspopup="menu"
+            className={`flex items-center gap-1.5 px-3 h-8 rounded-lg text-[12px] font-medium transition-colors whitespace-nowrap ${
+              showHeaderActionsMenu
+                ? "bg-white/[0.10] text-white"
+                : "bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-slate-200"
+            }`}
           >
-            <FolderPlus size={13} />
-            <span className="hidden sm:inline">Nova Pasta / Caderno</span>
-            <span className="sm:hidden">Nova Pasta</span>
+            <MoreHorizontal size={14} />
+            <span>Opções</span>
+            <ChevronDown size={12} className={`transition-transform duration-150 ${showHeaderActionsMenu ? "rotate-180" : ""}`} />
           </button>
+
+          {showHeaderActionsMenu && (
+            <>
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setShowHeaderActionsMenu(false)}
+              />
+              <div className="absolute right-0 top-full mt-1.5 w-56 z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowHeaderActionsMenu(false);
+                    setModalDefaultParentId("");
+                    setIsNovaPastaModalOpen(true);
+                  }}
+                  className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] text-indigo-200 hover:bg-indigo-500/15 text-left transition-colors"
+                >
+                  <FolderPlus size={13.5} className="text-indigo-300 shrink-0" />
+                  <span>Nova Pasta</span>
+                </button>
+
+                {allErrorQueue.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHeaderActionsMenu(false);
+                      handleOpenQuestionInModal(allErrorQueue[0], allErrorQueue);
+                    }}
+                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
+                  >
+                    <AlertTriangle size={13.5} className="shrink-0" />
+                    <span>Revisar Erros ({allErrorQueue.length})</span>
+                  </button>
+                )}
+
+                {isAdminState && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHeaderActionsMenu(false);
+                      setIsImportJsonOpen(true);
+                    }}
+                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors border-t border-white/[0.06] mt-0.5 pt-2"
+                  >
+                    <FileJson size={13.5} className="text-slate-300 shrink-0" />
+                    <span>Importar JSON</span>
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </div>
 
-      {/* ── Barra Superior de Controles e Filtros ── */}
-      <div className="flex flex-col gap-2.5 sm:gap-3 bg-[#202020] p-2.5 sm:p-3 rounded-xl border border-white/[0.06] relative z-10">
-        {/* Linha 1: Controles de Busca, Caderno e Filtro de Status */}
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5 flex-1">
-            {/* Campo de Busca (inclui IDs, Banca, Prova e Cadernos) */}
-            <div className="relative w-full sm:w-64">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+      {/* ── Barra de Busca & Filtros Compacta ── */}
+      <div className="flex flex-col gap-2 pb-2.5 border-b border-white/[0.06] relative z-10">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-1 min-w-0 flex-wrap sm:flex-nowrap">
+            <div className="relative flex-1 min-w-[180px] sm:max-w-[260px]">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Buscar caderno, ID (QC/Gran/TEC) ou banca..."
+                placeholder="Buscar caderno, ID ou banca..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                className="w-full bg-[#141414] border border-white/[0.08] hover:border-white/[0.16] rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/50 transition-colors font-normal"
+                className="w-full h-8 bg-white/[0.03] border border-white/[0.07] focus:border-white/20 rounded-lg pl-8 pr-7 text-[12px] text-slate-200 placeholder:text-slate-500 focus:outline-none transition-colors"
               />
               {search && (
                 <button
                   onClick={() => setSearch("")}
+                  aria-label="Limpar busca"
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
                 >
                   <X size={12} />
@@ -3549,181 +3651,168 @@ export default function CadernosTab({
               )}
             </div>
 
-            {/* Select Dropdown de Cadernos */}
-            <div className="flex items-center gap-1.5 bg-[#141414] border border-white/[0.08] hover:border-white/[0.16] px-2.5 py-1.5 rounded-xl transition-colors w-full sm:w-auto">
-              <BookMarked size={13} className="text-indigo-400 shrink-0" />
-              <select
-                value={cadernoFiltro}
-                onChange={e => {
-                  const val = e.target.value;
-                  setCadernoFiltro(val);
-                  if (val !== "Todos") {
-                    const found = unfilteredCadernos.find(c => c.nome === val);
-                    if (found) setSelectedCadernoId(found.id);
-                  }
+            <button
+              type="button"
+              onClick={() => setShowFiltersPanel(v => !v)}
+              aria-expanded={showFiltersPanel}
+              className={`flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-[12px] transition-colors whitespace-nowrap shrink-0 ${
+                showFiltersPanel || activeSecondaryFilterCount > 0
+                  ? "bg-indigo-500/15 text-indigo-200 border border-indigo-400/25"
+                  : "bg-white/[0.03] border border-white/[0.07] text-slate-300 hover:text-white hover:bg-white/[0.06]"
+              }`}
+            >
+              <Filter size={12} />
+              <span>Filtros</span>
+              {activeSecondaryFilterCount > 0 && (
+                <span className="text-[11px] font-medium text-indigo-300 tabular-nums">
+                  ({activeSecondaryFilterCount})
+                </span>
+              )}
+            </button>
+
+            {hasAnyActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setMateriaFiltro("Todas");
+                  setCadernoFiltro("Todos");
+                  setPlataformaFiltro("todas");
+                  setBancaFiltro("Todas");
+                  setDificuldadeFiltro("Todas");
+                  setStatusFiltro("todas");
                 }}
-                className="bg-transparent text-slate-200 text-xs font-medium focus:outline-none cursor-pointer border-none w-full sm:max-w-[200px] truncate"
-                style={{ backgroundColor: "#141414", color: "#e2e8f0" }}
+                className="flex items-center gap-1 px-2 h-8 rounded-lg text-[11.5px] text-slate-400 hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
               >
-                <option value="Todos" className="bg-[#191919] text-slate-200">
-                  Todos os Cadernos ({unfilteredCadernos.length})
-                </option>
-                {unfilteredCadernos.map(c => (
-                  <option key={c.id} value={c.nome} className="bg-[#191919] text-slate-200">
-                    {c.nome} ({c.materia})
-                  </option>
-                ))}
-              </select>
-            </div>
+                <X size={12} />
+                <span>Limpar</span>
+              </button>
+            )}
           </div>
 
-          {/* Segmented Control de Status com scroll horizontal touch no mobile */}
-          <div className="flex items-center gap-1 bg-[#141414] p-1 rounded-xl border border-white/[0.07] overflow-x-auto custom-scrollbar flex-nowrap shrink-0">
-            <button
-              onClick={() => setStatusFiltro("todas")}
-              className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                statusFiltro === "todas" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Todas
-            </button>
-            <button
-              onClick={() => setStatusFiltro("erros")}
-              className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                statusFiltro === "erros" ? "bg-rose-500/20 text-rose-300 border border-rose-500/30" : "text-slate-400 hover:text-rose-300"
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
-              <span>Erros</span>
-            </button>
-            <button
-              onClick={() => setStatusFiltro("mais_erros")}
-              className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                statusFiltro === "mais_erros" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-slate-400 hover:text-amber-300"
-              }`}
-            >
-              <Flame size={12} className="text-amber-400 shrink-0" />
-              <span>Mais Erros</span>
-            </button>
-            <button
-              onClick={() => setStatusFiltro("nao_feitas")}
-              className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                statusFiltro === "nao_feitas" ? "bg-purple-500/20 text-purple-300 border border-purple-500/30" : "text-slate-400 hover:text-purple-300"
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full border border-purple-400 shrink-0" />
-              <span>Não Feitas</span>
-            </button>
-            <button
-              onClick={() => setStatusFiltro("duvidas")}
-              className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                statusFiltro === "duvidas" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" : "text-slate-400 hover:text-amber-300"
-              }`}
-            >
-              <Flag size={11} className="text-amber-400 fill-amber-400/20 shrink-0" />
-              <span>Dúvidas</span>
-            </button>
+          {/* Segmented Control de Status */}
+          <div className="flex items-center gap-0.5 bg-white/[0.03] p-0.5 rounded-lg overflow-x-auto no-scrollbar shrink-0">
+            {[
+              { id: "todas", label: "Todas" },
+              { id: "erros", label: "Erros" },
+              { id: "mais_erros", label: "Mais Erros" },
+              { id: "nao_feitas", label: "Não Feitas" },
+              { id: "duvidas", label: "Dúvidas" },
+            ].map((st) => (
+              <button
+                key={st.id}
+                onClick={() => setStatusFiltro(st.id as any)}
+                className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors whitespace-nowrap shrink-0 ${
+                  statusFiltro === st.id
+                    ? "bg-white/[0.10] text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Linha 2: Plataforma (Todas / Qconcursos / Gran / TEC) + Matéria + Banca */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-2.5 border-t border-white/[0.06]">
-          {/* Filtro de Plataforma por ID */}
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[10px] font-medium text-slate-500 uppercase tracking-wider shrink-0">
-              Plataforma:
-            </span>
-            <div className="flex items-center gap-1 bg-[#141414] p-1 rounded-xl border border-white/[0.07] overflow-x-auto custom-scrollbar flex-nowrap max-w-full">
-              {[
-                { id: "todas" as PlataformaFiltro, label: `Todas (${platformCounts.todas})`, activeCls: "bg-indigo-600 text-white" },
-                { id: "qconcursos" as PlataformaFiltro, label: `Qconcursos (${platformCounts.qc})`, activeCls: "bg-amber-600 text-white" },
-                { id: "gran" as PlataformaFiltro, label: `Gran (${platformCounts.gran})`, activeCls: "bg-cyan-600 text-white" },
-                { id: "tec" as PlataformaFiltro, label: `TEC (${platformCounts.tec})`, activeCls: "bg-violet-600 text-white" },
-              ].map((plat) => (
-                <button
-                  key={plat.id}
-                  type="button"
-                  onClick={() => setPlataformaFiltro(plat.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-                    plataformaFiltro === plat.id ? plat.activeCls : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  {plat.label}
-                </button>
+        {/* Filtros Secundários (exibidos somente quando "Filtros" é expandido) */}
+        {showFiltersPanel && (
+          <div className="flex flex-wrap items-center gap-2 pt-1.5">
+            <select
+              aria-label="Filtrar por caderno"
+              value={cadernoFiltro}
+              onChange={e => {
+                const val = e.target.value;
+                setCadernoFiltro(val);
+                if (val !== "Todos") {
+                  const found = unfilteredCadernos.find(c => c.nome === val);
+                  if (found) setSelectedCadernoId(found.id);
+                }
+              }}
+              className="h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 text-[11.5px] text-slate-200 focus:outline-none cursor-pointer max-w-[200px]"
+            >
+              <option value="Todos" className="bg-[#191919] text-slate-200">
+                Todos os cadernos ({unfilteredCadernos.length})
+              </option>
+              {unfilteredCadernos.map(c => (
+                <option key={c.id} value={c.nome} className="bg-[#191919] text-slate-200">
+                  {c.nome} ({c.materia})
+                </option>
               ))}
-            </div>
-          </div>
+            </select>
 
-          {/* Selects de Matéria e Banca */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 flex-1 sm:flex-initial">
-              <label htmlFor="cadernos-materia-filtro" className="text-[10px] font-medium text-slate-500 uppercase tracking-wider shrink-0 flex items-center gap-1">
-                <Filter size={10} /> Matéria:
-              </label>
-              <select
-                id="cadernos-materia-filtro"
-                value={materiaFiltro}
-                onChange={e => setMateriaFiltro(e.target.value)}
-                className="w-full sm:w-auto max-w-full bg-[#141414] border border-white/[0.08] hover:border-white/[0.16] rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300 focus:outline-none focus:border-indigo-500/50 cursor-pointer"
-                style={{ backgroundColor: "#141414", color: "#cbd5e1" }}
-              >
-                {["Todas", ...materiasDisponiveis].map(m => (
-                  <option key={m} value={m} className="bg-[#191919] text-slate-200">
-                    {m === "Todas" ? "Todas as matérias" : m}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <select
+              aria-label="Filtrar por plataforma"
+              value={plataformaFiltro}
+              onChange={e => setPlataformaFiltro(e.target.value as PlataformaFiltro)}
+              className="h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 text-[11.5px] text-slate-200 focus:outline-none cursor-pointer"
+            >
+              <option value="todas" className="bg-[#191919] text-slate-200">
+                Todas as plataformas ({platformCounts.todas})
+              </option>
+              <option value="qconcursos" className="bg-[#191919] text-slate-200">
+                Qconcursos ({platformCounts.qc})
+              </option>
+              <option value="gran" className="bg-[#191919] text-slate-200">
+                Gran ({platformCounts.gran})
+              </option>
+              <option value="tec" className="bg-[#191919] text-slate-200">
+                TEC ({platformCounts.tec})
+              </option>
+            </select>
+
+            <select
+              id="cadernos-materia-filtro"
+              aria-label="Filtrar por matéria"
+              value={materiaFiltro}
+              onChange={e => setMateriaFiltro(e.target.value)}
+              className="h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 text-[11.5px] text-slate-200 focus:outline-none cursor-pointer max-w-[190px]"
+            >
+              {["Todas", ...materiasDisponiveis].map(m => (
+                <option key={m} value={m} className="bg-[#191919] text-slate-200">
+                  {m === "Todas" ? "Todas as matérias" : m}
+                </option>
+              ))}
+            </select>
 
             {bancasDisponiveis.length > 0 && (
-              <div className="flex items-center gap-1.5 flex-1 sm:flex-initial">
-                <label htmlFor="cadernos-banca-filtro" className="text-[10px] font-medium text-slate-500 uppercase tracking-wider shrink-0">
-                  Banca:
-                </label>
-                <select
-                  id="cadernos-banca-filtro"
-                  value={bancaFiltro}
-                  onChange={e => setBancaFiltro(e.target.value)}
-                  className="w-full sm:w-auto max-w-full bg-[#141414] border border-white/[0.08] hover:border-white/[0.16] rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300 focus:outline-none focus:border-indigo-500/50 cursor-pointer"
-                  style={{ backgroundColor: "#141414", color: "#cbd5e1" }}
-                >
-                  {["Todas", ...bancasDisponiveis].map(b => (
-                    <option key={b} value={b} className="bg-[#191919] text-slate-200">
-                      {b === "Todas" ? "Todas as bancas" : b}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="flex items-center gap-1.5 flex-1 sm:flex-initial">
-              <label htmlFor="cadernos-dificuldade-filtro" className="text-[10px] font-medium text-slate-500 uppercase tracking-wider shrink-0">
-                Dificuldade:
-              </label>
               <select
-                id="cadernos-dificuldade-filtro"
-                value={dificuldadeFiltro}
-                onChange={e => setDificuldadeFiltro(e.target.value)}
-                className="w-full sm:w-auto max-w-full bg-[#141414] border border-white/[0.08] hover:border-white/[0.16] rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300 focus:outline-none focus:border-indigo-500/50 cursor-pointer"
-                style={{ backgroundColor: "#141414", color: "#cbd5e1" }}
+                id="cadernos-banca-filtro"
+                aria-label="Filtrar por banca"
+                value={bancaFiltro}
+                onChange={e => setBancaFiltro(e.target.value)}
+                className="h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 text-[11.5px] text-slate-200 focus:outline-none cursor-pointer max-w-[180px]"
               >
-                <option value="Todas" className="bg-[#191919] text-slate-200">Todas</option>
-                <option value="personalizadas" className="bg-[#191919] text-slate-200">Minhas marcações</option>
-                {USER_DIFFICULTY_LEVELS.map(lvl => (
-                  <option key={lvl.value} value={lvl.value} className="bg-[#191919] text-slate-200">
-                    {lvl.emoji} {lvl.label}
+                {["Todas", ...bancasDisponiveis].map(b => (
+                  <option key={b} value={b} className="bg-[#191919] text-slate-200">
+                    {b === "Todas" ? "Todas as bancas" : b}
                   </option>
                 ))}
               </select>
-            </div>
+            )}
+
+            <select
+              id="cadernos-dificuldade-filtro"
+              aria-label="Filtrar por dificuldade"
+              value={dificuldadeFiltro}
+              onChange={e => setDificuldadeFiltro(e.target.value)}
+              className="h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 text-[11.5px] text-slate-200 focus:outline-none cursor-pointer max-w-[180px]"
+            >
+              <option value="Todas" className="bg-[#191919] text-slate-200">Todas as dificuldades</option>
+              <option value="personalizadas" className="bg-[#191919] text-slate-200">Minhas marcações</option>
+              {USER_DIFFICULTY_LEVELS.map(lvl => (
+                <option key={lvl.value} value={lvl.value} className="bg-[#191919] text-slate-200">
+                  {lvl.emoji} {lvl.label}
+                </option>
+              ))}
+            </select>
           </div>
-        </div>
+        )}
       </div>
 
       {/* ── VISUALIZAÇÃO EXCLUSIVA EM ÁRVORE HIERÁRQUICA ── */}
       {treeRoots.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 gap-3 text-center bg-[#202020] border border-white/[0.06] rounded-2xl relative z-10">
-          <BookOpen size={32} className="text-slate-700" />
+        <div className="flex flex-col items-center justify-center py-20 gap-3 text-center relative z-10">
+          <BookOpen size={28} className="text-slate-700" />
           <p className="text-xs font-medium text-slate-400">
             Nenhum caderno ou questão encontrada
           </p>
@@ -3738,22 +3827,13 @@ export default function CadernosTab({
               setDificuldadeFiltro("Todas");
               setStatusFiltro("todas");
             }}
-            className="text-[11px] text-indigo-400 hover:text-indigo-300 font-medium"
+            className="text-[11.5px] text-indigo-400 hover:text-indigo-300 font-medium"
           >
             Limpar filtros
           </button>
         </div>
       ) : (
-        <div className="flex flex-col gap-2 p-3 sm:p-4 bg-[#202020] rounded-xl border border-white/[0.06] relative z-10 min-w-0">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-white/[0.06] pb-2 mb-2">
-            <span className="text-xs sm:text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-              <span>📁</span> Estrutura Hierárquica de Pastas
-            </span>
-            <span className="text-[11px] sm:text-[10px] text-slate-400 sm:text-slate-500 italic">
-              Arraste e solte questões em qualquer pasta para alterar a vinculação
-            </span>
-          </div>
-
+        <div className="flex flex-col gap-1 relative z-10 min-w-0">
           <div className="flex flex-col gap-1">
             {treeRoots.map(rootNode => (
               <TreeNodeItem
@@ -3810,6 +3890,9 @@ export default function CadernosTab({
                   });
                 }}
                 onPrintNode={handlePrintNode}
+                onEditQuestao={handleEditQuestao}
+                onMoveQuestao={handleOpenMoveModal}
+                onDeleteQuestao={handleDeleteQuestao}
                 isAdmin={isAdminState}
                 onChangeDifficulty={handleChangeDifficulty}
                 getQuestionWithCurrentDifficulty={getQuestionWithCurrentDifficulty}
