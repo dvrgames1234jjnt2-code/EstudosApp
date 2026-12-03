@@ -2689,18 +2689,56 @@ export default function CadernosTab({
     [plataformaFiltro, bancaFiltro, statusFiltro, dificuldadeFiltro, effectiveDifficultyOverrides, userAnswers, duvidas]
   );
 
+const USER_DIFFICULTY_RANK: Record<string, number> = {
+  'fácil': 1,
+  'facil': 1,
+  'média': 2,
+  'media': 2,
+  'difícil': 3,
+  'dificil': 3,
+  'ultrahard': 4,
+  'atenção': 5,
+  'atencao': 5,
+  'lacuna': 6,
+  'treinar': 7,
+  'dominada': 8,
+  'bônus': 9,
+  'bonus': 9,
+};
+
+function getQuestionDifficultyRank(q: BancoQuestion, diffOverrides: Map<string, string>): number {
+  const override = diffOverrides.get(String(q.id));
+  const raw = override || q.dificuldade || '';
+  const normalized = normalizeDifficultyLabel(raw) || raw;
+  const lower = normalized.toLowerCase().trim();
+  return USER_DIFFICULTY_RANK[lower] ?? 50;
+}
+
+function getCorrectnessPriority(qId: string, answersMap: Record<string, QuestionStats>): number {
+  const st = answersMap[qId];
+  if (!st) return 2; // Pendente
+  if (st.isCorrect === false || (st.errorCount || 0) > 0) return 1; // Errou
+  return 3; // Acertou
+}
+
   // ── 2. Montar Estrutura Hierárquica em Árvore Completa (com proteção anti-ciclo e cache separado) ──
   const buildHierarchyFromQuestions = useCallback(
     (sourceQuestions: BancoQuestion[], sortByErrors: boolean, answersMap: Record<string, QuestionStats>) => {
       const sortList = (list: BancoQuestion[]) => {
-        if (sortByErrors) {
-          return [...list].sort((a, b) => {
-            const errDiff = (answersMap[String(b.id)]?.errorCount || 0) - (answersMap[String(a.id)]?.errorCount || 0);
-            if (errDiff !== 0) return errDiff;
-            return compareQuestoesByOrdem(a, b);
-          });
-        }
-        return sortQuestoesByOrdem(list);
+        return [...list].sort((a, b) => {
+          // 1. Dificuldade colocada pelo usuário
+          const rankA = getQuestionDifficultyRank(a, effectiveDifficultyOverrides);
+          const rankB = getQuestionDifficultyRank(b, effectiveDifficultyOverrides);
+          if (rankA !== rankB) return rankA - rankB;
+
+          // 2. Dentro das ordenações pelo que acertou ou errou (Errou -> Pendente -> Acertou)
+          const prioA = getCorrectnessPriority(String(a.id), answersMap);
+          const prioB = getCorrectnessPriority(String(b.id), answersMap);
+          if (prioA !== prioB) return prioA - prioB;
+
+          // 3. Ordem por número/ordem padrão
+          return compareQuestoesByOrdem(a, b);
+        });
       };
 
       const nodeMap = new Map<string, HierarchyTreeNode>();
