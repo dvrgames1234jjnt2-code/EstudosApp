@@ -11,8 +11,8 @@ import {
   moveDeck,
   recordCardReview,
   reorderDecks,
-  seedExampleTree,
   StoreValidationError,
+  syncLocalSnapshot,
   updateCard,
   updateDeck,
 } from '@/lib/flashcardTreeStore';
@@ -94,8 +94,8 @@ export async function POST(req: NextRequest) {
         const snapshot = await importTreeStructure(body);
         return NextResponse.json({ snapshot });
       }
-      case 'seedExamples': {
-        const snapshot = await seedExampleTree(Boolean(body.reset));
+      case 'syncSnapshot': {
+        const snapshot = await syncLocalSnapshot(body);
         return NextResponse.json({ snapshot });
       }
       default:

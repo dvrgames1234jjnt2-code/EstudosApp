@@ -1,4 +1,5 @@
 import { promises as fs } from 'fs';
+import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
@@ -14,7 +15,6 @@ import {
 } from '@/types/flashcardTree';
 import {
   collectSubtreeDeckIds,
-  createBancoBrasilExampleSeed,
   isDeckDescendantOrSelf,
   sortDecks,
 } from '@/lib/flashcardTreeEngine';
@@ -27,6 +27,11 @@ interface LocalStoreData {
 
 const DATA_DIR = path.join(process.cwd(), '.data');
 const DATA_FILE = path.join(DATA_DIR, 'flashcards-tree.json');
+const TMP_DATA_FILE = path.join(os.tmpdir(), 'simuladosbb-flashcards-tree.json');
+
+const globalForFlashcards = globalThis as typeof globalThis & {
+  __flashcardTreeMemoryStore?: LocalStoreData;
+};
 
 let cachedSupabaseReady: boolean | null = null;
 let lastSupabaseCheck = 0;
@@ -69,9 +74,9 @@ async function isSupabaseHierarchicalReady(): Promise<boolean> {
   }
 }
 
-async function readLocalStore(): Promise<LocalStoreData> {
+async function tryReadJsonFile(filePath: string): Promise<LocalStoreData | null> {
   try {
-    const raw = await fs.readFile(DATA_FILE, 'utf8');
+    const raw = await fs.readFile(filePath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<LocalStoreData>;
     if (Array.isArray(parsed.decks) && Array.isArray(parsed.flashcards)) {
       return {
@@ -81,24 +86,55 @@ async function readLocalStore(): Promise<LocalStoreData> {
       };
     }
   } catch {
-    // Arquivo ainda não existe — cria seed inicial
+    // Arquivo não existe ou sem permissão — segue fallback
+  }
+  return null;
+}
+
+async function tryWriteJsonFile(filePath: string, data: LocalStoreData): Promise<boolean> {
+  try {
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    const tmpFile = `${filePath}.tmp`;
+    await fs.writeFile(tmpFile, JSON.stringify(data, null, 2), 'utf8');
+    await fs.rename(tmpFile, filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readLocalStore(): Promise<LocalStoreData> {
+  if (globalForFlashcards.__flashcardTreeMemoryStore) {
+    return globalForFlashcards.__flashcardTreeMemoryStore;
   }
 
-  const seeded = createBancoBrasilExampleSeed(() => crypto.randomUUID());
-  const initial: LocalStoreData = {
-    decks: seeded.decks,
-    flashcards: seeded.flashcards,
+  const fromPrimary = await tryReadJsonFile(DATA_FILE);
+  if (fromPrimary) {
+    globalForFlashcards.__flashcardTreeMemoryStore = fromPrimary;
+    return fromPrimary;
+  }
+
+  const fromTmp = await tryReadJsonFile(TMP_DATA_FILE);
+  if (fromTmp) {
+    globalForFlashcards.__flashcardTreeMemoryStore = fromTmp;
+    return fromTmp;
+  }
+
+  const empty: LocalStoreData = {
+    decks: [],
+    flashcards: [],
     reviews: [],
   };
-  await writeLocalStore(initial);
-  return initial;
+  globalForFlashcards.__flashcardTreeMemoryStore = empty;
+  return empty;
 }
 
 async function writeLocalStore(data: LocalStoreData): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const tmpFile = `${DATA_FILE}.tmp`;
-  await fs.writeFile(tmpFile, JSON.stringify(data, null, 2), 'utf8');
-  await fs.rename(tmpFile, DATA_FILE);
+  globalForFlashcards.__flashcardTreeMemoryStore = data;
+  const wrotePrimary = await tryWriteJsonFile(DATA_FILE, data);
+  if (!wrotePrimary) {
+    await tryWriteJsonFile(TMP_DATA_FILE, data);
+  }
 }
 
 export class StoreValidationError extends Error {
@@ -124,17 +160,9 @@ export async function getTreeSnapshot(): Promise<FlashcardTreeSnapshot> {
     ]);
 
     if (!dRes.error && !fRes.error && !rRes.error) {
-      let decks = (dRes.data ?? []) as DeckRecord[];
-      let flashcards = (fRes.data ?? []) as FlashcardRecord[];
+      const decks = (dRes.data ?? []) as DeckRecord[];
+      const flashcards = (fRes.data ?? []) as FlashcardRecord[];
       const reviews = (rRes.data ?? []) as CardReviewRecord[];
-
-      if (decks.length === 0) {
-        const seeded = createBancoBrasilExampleSeed(() => crypto.randomUUID());
-        await sb.from('decks').insert(seeded.decks);
-        await sb.from('flashcards').insert(seeded.flashcards);
-        decks = seeded.decks;
-        flashcards = seeded.flashcards;
-      }
 
       return { decks, flashcards, reviews, storageBackend: 'supabase' };
     }
@@ -806,28 +834,25 @@ export async function importTreeStructure(input: {
   return getTreeSnapshot();
 }
 
-export async function seedExampleTree(reset = false): Promise<FlashcardTreeSnapshot> {
-  const seeded = createBancoBrasilExampleSeed(() => crypto.randomUUID());
-
+export async function syncLocalSnapshot(input: {
+  snapshot?: Partial<FlashcardTreeSnapshot>;
+}): Promise<FlashcardTreeSnapshot> {
   if (await isSupabaseHierarchicalReady()) {
-    const sb = getServerSupabase()!;
-    if (reset) {
-      await sb.from('decks').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-    }
-    await sb.from('decks').insert(seeded.decks);
-    await sb.from('flashcards').insert(seeded.flashcards);
     return getTreeSnapshot();
   }
 
-  const store = await readLocalStore();
-  if (reset) {
-    store.decks = seeded.decks;
-    store.flashcards = seeded.flashcards;
-    store.reviews = [];
-  } else {
-    store.decks.push(...seeded.decks);
-    store.flashcards.push(...seeded.flashcards);
+  const current = await readLocalStore();
+  if (current.decks.length === 0 && input.snapshot && Array.isArray(input.snapshot.decks)) {
+    const restored: LocalStoreData = {
+      decks: input.snapshot.decks,
+      flashcards: Array.isArray(input.snapshot.flashcards)
+        ? input.snapshot.flashcards
+        : [],
+      reviews: Array.isArray(input.snapshot.reviews)
+        ? input.snapshot.reviews
+        : [],
+    };
+    await writeLocalStore(restored);
   }
-  await writeLocalStore(store);
   return getTreeSnapshot();
 }

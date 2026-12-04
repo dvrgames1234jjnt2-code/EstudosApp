@@ -35,7 +35,6 @@ import {
   apiMoveDeck,
   apiRecordReview,
   apiReorderDecks,
-  apiSeedExamples,
   apiUpdateCard,
   apiUpdateDeck,
   exportTreeJson,
@@ -44,7 +43,7 @@ import {
 } from '@/services/flashcardTreeClient';
 import DeckTreeSidebar from './DeckTreeSidebar';
 import DeckContentPanel from './DeckContentPanel';
-import DeckStudySession, { StudyQueueItem } from './DeckStudySession';
+import DeckStudySession, { StudyGameMode, StudyQueueItem } from './DeckStudySession';
 import {
   CardFormModal,
   CardQuickPreviewModal,
@@ -117,6 +116,7 @@ export default function FlashcardsView() {
   const [studySession, setStudySession] = useState<{
     title: string;
     items: StudyQueueItem[];
+    initialMode: StudyGameMode;
   } | null>(null);
 
   const loadSnapshot = useCallback(async () => {
@@ -432,7 +432,11 @@ export default function FlashcardsView() {
 
   /* ── Estudo 3D ──────────────────────────────────────────── */
   const startStudy = useCallback(
-    (title: string, cardsToStudy: FlashcardRecord[]) => {
+    (
+      title: string,
+      cardsToStudy: FlashcardRecord[],
+      initialMode: StudyGameMode = 'classic'
+    ) => {
       if (cardsToStudy.length === 0) return;
       const items: StudyQueueItem[] = cardsToStudy.map((card) => {
         const node = tree.nodeMap.get(card.deck_id);
@@ -442,7 +446,7 @@ export default function FlashcardsView() {
           deckPath: node?.fullPath ?? 'Raiz',
         };
       });
-      setStudySession({ title, items });
+      setStudySession({ title, items, initialMode });
     },
     [tree.nodeMap]
   );
@@ -453,7 +457,7 @@ export default function FlashcardsView() {
       if (!node) return;
       const branchIds = new Set(collectSubtreeDeckIds(decks, deckId));
       const branchCards = flashcards.filter((c) => branchIds.has(c.deck_id));
-      startStudy(node.deck.name, branchCards);
+      startStudy(node.deck.name, branchCards, 'classic');
     },
     [decks, flashcards, startStudy, tree.nodeMap]
   );
@@ -474,7 +478,7 @@ export default function FlashcardsView() {
     []
   );
 
-  /* ── Import / Export / Exemplos ─────────────────────────── */
+  /* ── Import / Export ─────────────────────────────────────── */
   const handleExportJson = async (rootDeckId: string | null) => {
     setErrorBanner(null);
     try {
@@ -521,24 +525,6 @@ export default function FlashcardsView() {
         }
         return next;
       });
-    }
-  };
-
-  const handleSeedExamples = async () => {
-    setErrorBanner(null);
-    try {
-      const res = await apiSeedExamples(false);
-      setSnapshot(res.snapshot);
-      const nextExpanded = computeDefaultExpanded(res.snapshot.decks);
-      setExpandedIds((prev) => new Set([...prev, ...nextExpanded]));
-      if (!selectedDeckId) {
-        const roots = sortDecks(res.snapshot.decks.filter((d) => !d.parent_id));
-        if (roots[0]) setSelectedDeckId(roots[0].id);
-      }
-    } catch (err) {
-      setErrorBanner(
-        err instanceof Error ? err.message : 'Falha ao carregar exemplos.'
-      );
     }
   };
 
@@ -627,7 +613,6 @@ export default function FlashcardsView() {
             onStudyBranch={handleStudyBranch}
             onExportBranch={(id) => void handleExportJson(id)}
             onOpenImportExport={() => setModal({ type: 'import-export' })}
-            onSeedExamples={() => void handleSeedExamples()}
             onDropDeck={(movingId, targetParentId) =>
               void handleMoveDeck(movingId, targetParentId)
             }
@@ -677,7 +662,6 @@ export default function FlashcardsView() {
                 onStudyBranch={handleStudyBranch}
                 onExportBranch={(id) => void handleExportJson(id)}
                 onOpenImportExport={() => setModal({ type: 'import-export' })}
-                onSeedExamples={() => void handleSeedExamples()}
                 onDropDeck={(movingId, targetParentId) =>
                   void handleMoveDeck(movingId, targetParentId)
                 }
@@ -732,7 +716,6 @@ export default function FlashcardsView() {
           onMoveCardsModal={(cardIds) => setModal({ type: 'move-cards', cardIds })}
           onDeleteCards={(cardIds) => void handleDeleteCards(cardIds)}
           onStudyCards={startStudy}
-          onSeedExamples={() => void handleSeedExamples()}
           setDraggingCardIds={setDraggingCardIds}
         />
       </div>
@@ -860,6 +843,8 @@ export default function FlashcardsView() {
           title={studySession.title}
           items={studySession.items}
           allDecks={decks}
+          allFlashcards={flashcards}
+          initialMode={studySession.initialMode}
           onRecordReview={handleRecordReview}
           onExit={() => setStudySession(null)}
         />

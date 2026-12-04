@@ -7,15 +7,35 @@ import {
 const API_ENDPOINT = '/api/flashcards-tree';
 const CACHE_KEY = 'flashcards-tree-snapshot-v1';
 
-async function postAction<T extends { snapshot: FlashcardTreeSnapshot }>(
-  payload: Record<string, unknown>
-): Promise<T> {
-  const res = await fetch(API_ENDPOINT, {
+async function sendPost(payload: Record<string, unknown>): Promise<Response> {
+  return fetch(API_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  const data = await res.json();
+}
+
+async function postAction<T extends { snapshot: FlashcardTreeSnapshot }>(
+  payload: Record<string, unknown>
+): Promise<T> {
+  let res = await sendPost(payload);
+  let data = await res.json();
+
+  // Recupera estado se um container efêmero reiniciou vazio no modo local
+  if (!res.ok && res.status === 404 && payload.action !== 'syncSnapshot') {
+    const cached = readSnapshotFromCache();
+    if (cached && cached.decks.length > 0) {
+      const syncRes = await sendPost({
+        action: 'syncSnapshot',
+        snapshot: cached,
+      });
+      if (syncRes.ok) {
+        res = await sendPost(payload);
+        data = await res.json();
+      }
+    }
+  }
+
   if (!res.ok) {
     throw new Error(data.error || 'Erro ao executar operação');
   }
@@ -43,14 +63,50 @@ export function readSnapshotFromCache(): FlashcardTreeSnapshot | null {
   }
 }
 
+export async function apiSyncLocalSnapshot(snapshot: FlashcardTreeSnapshot) {
+  return postAction<{ snapshot: FlashcardTreeSnapshot }>({
+    action: 'syncSnapshot',
+    snapshot: {
+      decks: snapshot.decks,
+      flashcards: snapshot.flashcards,
+      reviews: snapshot.reviews,
+    },
+  });
+}
+
 export async function fetchTreeSnapshot(): Promise<FlashcardTreeSnapshot> {
-  const res = await fetch(API_ENDPOINT, { cache: 'no-store' });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Erro ao carregar decks');
+  try {
+    const res = await fetch(API_ENDPOINT, { cache: 'no-store' });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Erro ao carregar decks');
+    }
+    const serverSnapshot = data as FlashcardTreeSnapshot;
+
+    if (
+      serverSnapshot.storageBackend === 'local-file' &&
+      serverSnapshot.decks.length === 0
+    ) {
+      const cached = readSnapshotFromCache();
+      if (cached && cached.decks.length > 0) {
+        try {
+          const synced = await apiSyncLocalSnapshot(cached);
+          return synced.snapshot;
+        } catch {
+          return cached;
+        }
+      }
+    }
+
+    saveSnapshotToCache(serverSnapshot);
+    return serverSnapshot;
+  } catch (err) {
+    const cached = readSnapshotFromCache();
+    if (cached) {
+      return cached;
+    }
+    throw err;
   }
-  saveSnapshotToCache(data as FlashcardTreeSnapshot);
-  return data as FlashcardTreeSnapshot;
 }
 
 export async function exportTreeJson(rootDeckId?: string | null): Promise<TreeExportPayload> {
@@ -184,12 +240,5 @@ export function apiImportTree(input: {
   return postAction<{ snapshot: FlashcardTreeSnapshot }>({
     action: 'importTree',
     ...input,
-  });
-}
-
-export function apiSeedExamples(reset = false) {
-  return postAction<{ snapshot: FlashcardTreeSnapshot }>({
-    action: 'seedExamples',
-    reset,
   });
 }

@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useMemo, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { BookOpen, ChevronRight, GraduationCap, Clock, CheckCircle2, User, LogOut, Mail, KeyRound, Loader2, Lock, X, ShieldCheck, Timer, AlertCircle, Bookmark, ArrowLeft, History, Trophy, Target, Zap, Shield, Activity, Edit2, Check, Scissors, FileText, Brain } from "lucide-react";
+import { BookOpen, ChevronRight, GraduationCap, Clock, CheckCircle2, User, LogOut, KeyRound, Loader2, Lock, X, ShieldCheck, Timer, AlertCircle, Bookmark, ArrowLeft, History, Trophy, Target, Zap, Shield, Activity, Edit2, Check, Scissors, FileText, Brain } from "lucide-react";
 import { supabase } from "../../lib/supabase";
+import { AuthModal, type AuthStep } from "../../components/AuthModal";
 import simuladoData from "../../data/simulado.json";
 import { DialogOverlay, initDialog, showConfirm } from "../../components/Dialog";
 import { Rascunho } from "../../components/Rascunho";
@@ -112,59 +113,10 @@ function SimuladoContent() {
 
   // Auth Modal State
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [otpToken, setOtpToken] = useState("");
-  const [authMode, setAuthMode] = useState<'password' | 'otp'>('password');
-  const [authStep, setAuthStep] = useState<'input' | 'verify_otp' | 'success'>('input');
-  const [isSignUp, setIsSignUp] = useState(false);
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState("");
+  const [authInitialStep, setAuthInitialStep] = useState<AuthStep>("signin");
   const [dialogState, setDialogState] = useState<any>({ open: false, type: 'info' });
 
   useEffect(() => { initDialog(setDialogState); }, []);
-
-  const handleAuth = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthLoading(true);
-    setAuthError("");
-    
-    const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
-
-    try {
-      if (isSignUp) {
-        const { error } = await supabase.auth.signUp({
-          email: authEmail,
-          password: authPassword,
-          options: {
-            data: { display_name: authEmail.split('@')[0] },
-            emailRedirectTo: redirectTo
-          }
-        });
-        if (error) throw error;
-        setAuthStep('success');
-      } else if (authMode === 'otp') {
-        const { error } = await supabase.auth.signInWithOtp({
-          email: authEmail,
-          options: { emailRedirectTo: redirectTo }
-        });
-        if (error) throw error;
-        setAuthStep('success');
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: authEmail,
-          password: authPassword
-        });
-        if (error) throw error;
-        setShowAuthModal(false);
-        window.location.reload();
-      }
-    } catch (err: any) {
-      setAuthError(err.message || "Erro ao autenticar");
-    } finally {
-      setAuthLoading(false);
-    }
-  };
   
   const formatMarkdown = (text: string) => {
     if (!text) return "";
@@ -283,8 +235,12 @@ function SimuladoContent() {
 
     fetchSimulado();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
+      if (event === "PASSWORD_RECOVERY") {
+        setAuthInitialStep("recovery");
+        setShowAuthModal(true);
+      }
       if (session?.user) {
         fetchHistory(session.user.id);
         fetchActiveAttempt(session.user.id);
@@ -1281,56 +1237,14 @@ function SimuladoContent() {
       {gameState === 'playing' && renderPlaying()}
       {gameState === 'finished' && renderFinished()}
 
-      {showAuthModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
-          <div onClick={() => setShowAuthModal(false)} className="absolute inset-0 bg-black/80"/>
-          <div className="relative w-full max-w-sm bg-[#202020] border border-white/10 rounded-[32px] p-10 shadow-lg flex flex-col">
-            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-blue-500 to-transparent" />
-            <button onClick={() => {setShowAuthModal(false); setAuthStep('input');}} className="absolute right-6 top-6 text-slate-600 hover:text-white"><X className="w-5 h-5"/></button>
-            
-            {authStep === 'success' ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center py-6">
-                <div className="w-16 h-16 bg-emerald-500/10 rounded-full flex items-center justify-center mb-6 border border-emerald-500/20"><Mail className="w-8 h-8 text-emerald-500" /></div>
-                <h3 className="text-xl font-bold text-white mb-2">Verifique seu E-mail</h3>
-                <p className="text-xs text-slate-400 mb-8 leading-relaxed">Enviamos um link para:<br/><span className="text-blue-400 font-bold">{authEmail}</span></p>
-                <button onClick={() => setShowAuthModal(false)} className="px-8 py-3 bg-white/5 hover:bg-white/10 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors">Entendi</button>
-              </div>
-            ) : (
-              <div>
-                <div className="text-center mb-8">
-                  <div className="w-12 h-12 bg-blue-600/10 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-blue-600/20"><Lock className="w-5 h-5 text-blue-500" /></div>
-                  <h3 className="text-lg font-bold text-white tracking-tight">{isSignUp ? 'Nova Identidade' : 'Acesso Restrito'}</h3>
-                </div>
-                <div className="flex p-1 bg-white/[0.02] border border-white/5 rounded-xl mb-6">
-                  <button onClick={() => {setAuthMode('password'); setAuthStep('input');}} className={`flex-1 py-2 text-[8px] font-black uppercase tracking-widest rounded-lg transition-colors ${authMode==='password' ? 'bg-blue-600 text-white' : 'text-slate-500'}`}>Senha</button>
-                  <button onClick={() => {setAuthMode('otp'); setAuthStep('input'); setIsSignUp(false);}} className={`flex-1 py-2 text-[8px] font-black uppercase tracking-widest rounded-lg transition-colors ${authMode==='otp' ? 'bg-blue-600 text-white' : 'text-slate-500'}`}>Código</button>
-                </div>
-                {authError && <p className="text-[10px] text-red-500 font-bold mb-4 text-center">{authError}</p>}
-                <form onSubmit={handleAuth} className="space-y-3">
-                  <div className="space-y-1">
-                    <label className="text-[8px] font-black text-slate-700 uppercase tracking-widest ml-1">E-mail</label>
-                    <input type="email" placeholder="nome@exemplo.com" required value={authEmail} onChange={(e)=>setAuthEmail(e.target.value)} className="w-full bg-white/[0.02] border border-white/10 rounded-xl py-3.5 px-4 text-sm outline-none focus:border-blue-600/50 transition-colors"/>
-                  </div>
-                  {authMode === 'password' || isSignUp ? (
-                    <div className="space-y-1">
-                      <label className="text-[8px] font-black text-slate-700 uppercase tracking-widest ml-1">Senha</label>
-                      <input type="password" placeholder="••••••••" required value={authPassword} onChange={(e)=>setAuthPassword(e.target.value)} className="w-full bg-white/[0.02] border border-white/10 rounded-xl py-3.5 px-4 text-sm outline-none focus:border-blue-600/50 transition-colors"/>
-                    </div>
-                  ) : null}
-                  <button type="submit" disabled={authLoading} className="w-full py-4 bg-gradient-to-r from-blue-700 to-blue-600 text-white rounded-xl font-black uppercase tracking-widest text-[9px] flex items-center justify-center">
-                    {authLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : (isSignUp ? 'Finalizar Cadastro' : 'Entrar Agora')}
-                  </button>
-                  {authMode === 'password' && (
-                    <button type="button" onClick={() => setIsSignUp(!isSignUp)} className="w-full text-[8px] font-black text-slate-600 uppercase tracking-widest mt-4 hover:text-slate-400 transition-colors">
-                      {isSignUp ? 'Já tenho uma conta' : 'Criar nova conta'}
-                    </button>
-                  )}
-                </form>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      <AuthModal
+        isOpen={showAuthModal}
+        initialStep={authInitialStep}
+        onClose={() => {
+          setShowAuthModal(false);
+          setAuthInitialStep("signin");
+        }}
+      />
 
       {/* Custom dialog — replaces all native alert/confirm */}
       <DialogOverlay state={dialogState} />

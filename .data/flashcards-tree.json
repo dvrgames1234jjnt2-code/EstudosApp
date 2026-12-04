@@ -1,0 +1,381 @@
+{
+  "decks": [
+    {
+      "id": "96aef135-2c9e-4188-bb51-ed9987353a2e",
+      "name": "CMN",
+      "parent_id": "543a711b-480d-4b6a-b6d0-a48d6f508e84",
+      "description": "Conselho Monetário Nacional — órgão máximo normativo",
+      "position": 0,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "f24fe4c3-cddc-4008-b960-abfb738c70e4",
+      "name": "Competências",
+      "parent_id": "96aef135-2c9e-4188-bb51-ed9987353a2e",
+      "description": "Atribuições legais do CMN",
+      "position": 0,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "cb65a627-5a97-4730-a65d-f4e3fa0af167",
+      "name": "Conceitos",
+      "parent_id": "feb1ed70-65dc-4809-8614-3d220f3ad08d",
+      "description": "Definição do crime e papel do COAF",
+      "position": 0,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "ab29fe47-c11b-4230-af47-fc09f1833c03",
+      "name": "CONCURSO BANCO DO BRASIL",
+      "parent_id": null,
+      "description": "Estrutura completa de revisão com níveis hierárquicos ilimitados",
+      "position": 0,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "e9f34197-cb31-424f-8234-74567b058d56",
+      "name": "Conhecimentos Bancários",
+      "parent_id": "ab29fe47-c11b-4230-af47-fc09f1833c03",
+      "description": "SFN, produtos financeiros e prevenção à lavagem de dinheiro",
+      "position": 0,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "cf065ba4-edc4-4da7-a58d-ba52c31da575",
+      "name": "Crédito",
+      "parent_id": "475f632c-e72d-4824-ab04-36f8e221d055",
+      "description": "Modalidades de crédito e garantias",
+      "position": 0,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "504c314b-a96b-493f-b950-e8c37c0eb19f",
+      "name": "Matemática Básica",
+      "parent_id": "0f23bee7-916e-49e5-89a4-a8fc8e34432b",
+      "description": "Porcentagem, razão, proporção e conjuntos",
+      "position": 0,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "2e8cc859-1420-4938-9478-44d77a78aac3",
+      "name": "Morfologia",
+      "parent_id": "38095bcb-2d15-4b49-9643-5a639780d17f",
+      "description": "Classes gramaticais e pronomes",
+      "position": 0,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "543a711b-480d-4b6a-b6d0-a48d6f508e84",
+      "name": "Sistema Financeiro Nacional",
+      "parent_id": "e9f34197-cb31-424f-8234-74567b058d56",
+      "description": "Órgãos normativos, supervisores e executores",
+      "position": 0,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "37f6fde2-d826-4603-a549-c9bf10ada4bc",
+      "name": "Banco Central",
+      "parent_id": "543a711b-480d-4b6a-b6d0-a48d6f508e84",
+      "description": "Autoridade monetária e supervisora prudencial",
+      "position": 1,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "403aa7ae-cbce-4c73-9fd1-cbc970a13fa1",
+      "name": "Composição",
+      "parent_id": "96aef135-2c9e-4188-bb51-ed9987353a2e",
+      "description": "Membros atuais do Conselho Monetário Nacional",
+      "position": 1,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "a2f7eb0d-e72f-4b28-8fd5-802aa0c1638c",
+      "name": "Fases",
+      "parent_id": "feb1ed70-65dc-4809-8614-3d220f3ad08d",
+      "description": "Etapas clássicas do processo de lavagem",
+      "position": 1,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "bd97c0ef-5a15-4963-9133-f476b7581015",
+      "name": "Investimentos",
+      "parent_id": "475f632c-e72d-4824-ab04-36f8e221d055",
+      "description": "Renda fixa, títulos bancários e tributação",
+      "position": 1,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "0f23bee7-916e-49e5-89a4-a8fc8e34432b",
+      "name": "Matemática",
+      "parent_id": "ab29fe47-c11b-4230-af47-fc09f1833c03",
+      "description": "Fundamentos aritméticos e matemática financeira aplicada",
+      "position": 1,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "bbc0fed1-6e3d-4df7-a337-627814d50298",
+      "name": "Matemática Financeira",
+      "parent_id": "0f23bee7-916e-49e5-89a4-a8fc8e34432b",
+      "description": "Regimes de capitalização e sistemas de amortização",
+      "position": 1,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "475f632c-e72d-4824-ab04-36f8e221d055",
+      "name": "Produtos Bancários",
+      "parent_id": "e9f34197-cb31-424f-8234-74567b058d56",
+      "description": "Operações ativas de crédito e captação/investimentos",
+      "position": 1,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "241184e4-2cff-4c81-a6dd-70e4d7338ad6",
+      "name": "Sintaxe",
+      "parent_id": "38095bcb-2d15-4b49-9643-5a639780d17f",
+      "description": "Regência, crase e pontuação",
+      "position": 1,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "cf5173fb-af5d-45a0-84d0-e38a386d0b83",
+      "name": "CVM",
+      "parent_id": "543a711b-480d-4b6a-b6d0-a48d6f508e84",
+      "description": "Comissão de Valores Mobiliários",
+      "position": 2,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "feb1ed70-65dc-4809-8614-3d220f3ad08d",
+      "name": "Lavagem de Dinheiro",
+      "parent_id": "e9f34197-cb31-424f-8234-74567b058d56",
+      "description": "Lei nº 9.613/1998 e Circular BACEN nº 3.978/2020",
+      "position": 2,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "56f0137c-67d3-465b-bf92-0a0cfe2063e2",
+      "name": "Legislação",
+      "parent_id": "feb1ed70-65dc-4809-8614-3d220f3ad08d",
+      "description": "Obrigações de compliance e prazos de guarda",
+      "position": 2,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "82c90bcf-b59a-44ed-90db-78054634c704",
+      "name": "Ortografia",
+      "parent_id": "38095bcb-2d15-4b49-9643-5a639780d17f",
+      "description": "Porquês, acentuação e emprego do hífen",
+      "position": 2,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "38095bcb-2d15-4b49-9643-5a639780d17f",
+      "name": "Português",
+      "parent_id": "ab29fe47-c11b-4230-af47-fc09f1833c03",
+      "description": "Gramática aplicada a textos e interpretação",
+      "position": 2,
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    }
+  ],
+  "flashcards": [
+    {
+      "id": "7daace3d-2f65-4a25-9544-d73f5a0289a1",
+      "deck_id": "ab29fe47-c11b-4230-af47-fc09f1833c03",
+      "front": "Qual é a natureza jurídica do Banco do Brasil S.A.?",
+      "back": "Sociedade de economia mista, integrante da Administração Pública Indireta, com controle acionário da União e ações negociadas em bolsa.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "1e009ba3-ae69-4b5c-90cb-15945cd24906",
+      "deck_id": "e9f34197-cb31-424f-8234-74567b058d56",
+      "front": "Como se divide estruturalmente o Sistema Financeiro Nacional (SFN)?",
+      "back": "Em órgãos normativos (CMN, CNSP, CNPC), entidades supervisoras (BACEN, CVM, SUSEP, PREVIC) e operadores (bancos, corretoras, seguradoras, etc.).",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "0c15a06b-50b4-479c-acde-20e3888a9f25",
+      "deck_id": "96aef135-2c9e-4188-bb51-ed9987353a2e",
+      "front": "O Conselho Monetário Nacional (CMN) executa operações bancárias ou fiscaliza bancos?",
+      "back": "Não. O CMN é um órgão exclusivamente normativo e deliberativo; a execução e fiscalização cabem ao Banco Central (BACEN) e à CVM.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "318bb347-c94d-4929-a942-5ab06440ad58",
+      "deck_id": "f24fe4c3-cddc-4008-b960-abfb738c70e4",
+      "front": "Quem define a meta para a inflação no Brasil e quem a persegue?",
+      "back": "O CMN define a meta de inflação (junto ao intervalo de tolerância), e o Banco Central (via COPOM/Selic) executa a política monetária para cumpri-la.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "7b8987f7-76db-4fae-826c-d5fd67f1eac2",
+      "deck_id": "f24fe4c3-cddc-4008-b960-abfb738c70e4",
+      "front": "Cite 3 competências centrais do CMN.",
+      "back": "1) Adaptar o volume dos meios de pagamento; 2) Regular o valor interno e externo da moeda; 3) Disciplinar o crédito e normatizar as instituições financeiras.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "75acc291-5ba4-4267-91b7-fdf6ffcad466",
+      "deck_id": "403aa7ae-cbce-4c73-9fd1-cbc970a13fa1",
+      "front": "Quem compõe atualmente o Conselho Monetário Nacional (CMN)?",
+      "back": "Três membros: Ministro da Fazenda (Presidente do Conselho), Ministro do Planejamento e Orçamento, e Presidente do Banco Central do Brasil.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "5e397bf9-b132-4be9-a10e-ce78b12e6274",
+      "deck_id": "37f6fde2-d826-4603-a549-c9bf10ada4bc",
+      "front": "Quais são os 3 instrumentos clássicos de política monetária do BACEN?",
+      "back": "1) Recolhimento compulsório; 2) Operações de redesconto (empréstimos de liquidez); 3) Operações de mercado aberto (Open Market — compra e venda de títulos públicos).",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "399b7343-244a-4b3a-84f0-d9dcc8fffd2d",
+      "deck_id": "37f6fde2-d826-4603-a549-c9bf10ada4bc",
+      "front": "Para conter a inflação (política monetária contracionista), o que o BACEN faz com a taxa Selic e o compulsório?",
+      "back": "Eleva a taxa básica de juros (Selic) e aumenta a alíquota do depósito compulsório, reduzindo a liquidez e a demanda agregada.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "dc52d4ae-f537-4df9-97c2-c8e319243ed4",
+      "deck_id": "cf5173fb-af5d-45a0-84d0-e38a386d0b83",
+      "front": "Qual é o foco principal de fiscalização da Comissão de Valores Mobiliários (CVM)?",
+      "back": "O mercado de capitais e valores mobiliários (ações, debêntures, fundos de investimento, derivativos e companhias abertas).",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "c2e36a46-385c-4ef1-8b4d-33fcc98857b0",
+      "deck_id": "cf065ba4-edc4-4da7-a58d-ba52c31da575",
+      "front": "Qual a diferença jurídica entre Aval e Fiança em garantias pessoais?",
+      "back": "O aval é garantia típica de títulos de crédito (autônoma, solidária e formal); a fiança decorre de contrato acessório e admite benefício de ordem (se não renunciado).",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "8f2b2245-2d49-4ec6-98ca-51afd7c4a0aa",
+      "deck_id": "cf065ba4-edc4-4da7-a58d-ba52c31da575",
+      "front": "Na alienação fiduciária de imóvel, com quem fica a propriedade resolúvel até a quitação?",
+      "back": "Com o credor fiduciário (banco), enquanto o devedor fiduciante permanece com a posse direta do bem.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "929104ba-63ee-44f2-893e-3fb7d95382b5",
+      "deck_id": "bd97c0ef-5a15-4963-9133-f476b7581015",
+      "front": "Quais títulos de captação imobiliária e do agronegócio possuem isenção de IR para Pessoa Física?",
+      "back": "LCI (Letra de Crédito Imobiliário) e LCA (Letra de Crédito do Agronegócio), além de contarem com cobertura do FGC dentro do limite regulamentar.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "df150c2f-0ff9-4907-9ae5-8bed317bffea",
+      "deck_id": "bd97c0ef-5a15-4963-9133-f476b7581015",
+      "front": "Qual é o limite padrão de cobertura do FGC por CPF/CNPJ e instituição financeira?",
+      "back": "Até R$ 250.000,00 por CPF/CNPJ por instituição ou conglomerado financeiro, observado o teto global de R$ 1 milhão a cada 4 anos.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "248bebb8-1d5d-475f-9bb6-303465fe3933",
+      "deck_id": "cb65a627-5a97-4730-a65d-f4e3fa0af167",
+      "front": "O que caracteriza o crime de lavagem de dinheiro segundo a Lei nº 9.613/1998?",
+      "back": "Ocultar ou dissimular a natureza, origem, localização, disposição, movimentação ou propriedade de bens, direitos ou valores provenientes de infração penal.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "f22c6c38-9139-495f-bba5-c209fb71e3b5",
+      "deck_id": "a2f7eb0d-e72f-4b28-8fd5-802aa0c1638c",
+      "front": "Quais são as 3 fases da lavagem de dinheiro (modelo COI)?",
+      "back": "1) Colocação (Placement): inserção no sistema financeiro; 2) Ocultação/Estratificação (Layering): quebra de rastreio em múltiplas transações; 3) Integração (Integration): retorno à economia com aparência lícita.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "d99f531c-1e07-4dc7-8e19-a4e7ae7fa040",
+      "deck_id": "56f0137c-67d3-465b-bf92-0a0cfe2063e2",
+      "front": "Qual é o prazo máximo para comunicar operações suspeitas ao COAF e o prazo de guarda cadastral na Circular BACEN 3.978/20?",
+      "back": "Comunicação ao COAF até o dia útil seguinte à decisão (24h após análise conclusiva); guarda de registros e cadastros por no mínimo 10 anos.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "fa40f264-6d74-4755-9381-3ad357e9d1e3",
+      "deck_id": "504c314b-a96b-493f-b950-e8c37c0eb19f",
+      "front": "Dois descontos sucessivos de 20% equivalem a um desconto único de quanto?",
+      "back": "36% — pois (1 − 0,20) × (1 − 0,20) = 0,80 × 0,80 = 0,64, ou seja, redução total de 1 − 0,64 = 0,36 (36%).",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "35b5b059-e120-4e86-b700-95b98503d54d",
+      "deck_id": "bbc0fed1-6e3d-4df7-a337-627814d50298",
+      "front": "Qual é a principal diferença entre o sistema SAC e a Tabela Price (Sistema Francês)?",
+      "back": "No SAC a amortização é constante e as prestações são decrescentes; na Tabela Price a prestação é constante, com juros decrescentes e amortização crescente.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "8eafef8a-db0d-489e-a2aa-d008d6ec655f",
+      "deck_id": "bbc0fed1-6e3d-4df7-a337-627814d50298",
+      "front": "Como converter uma taxa nominal anual de 24% a.a. capitalizada mensalmente em taxa efetiva mensal?",
+      "back": "Divide-se proporcionalmente pelo número de períodos de capitalização no ano: 24% / 12 = 2% ao mês (taxa efetiva mensal).",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "506f5818-c474-4963-b938-d7581e01bf84",
+      "deck_id": "2e8cc859-1420-4938-9478-44d77a78aac3",
+      "front": "Quando o pronome relativo \"cujo\" deve ser utilizado e por que não admite artigo depois dele?",
+      "back": "\"Cujo\" indica posse entre dois substantivos (antecedente possuidor e consequente possuído) e já traz valor determinativo, sendo incorreto escrever \"cujo o\" ou \"cujo a\".",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "09a5da3b-2592-4840-85df-558bd4697de4",
+      "deck_id": "241184e4-2cff-4c81-a6dd-70e4d7338ad6",
+      "front": "Qual a diferença de regência do verbo \"assistir\" nos sentidos de \"ver/presenciar\" e \"ajudar/prestar assistência\"?",
+      "back": "No sentido de ver/presenciar é VTI com preposição \"a\" (assistir ao filme); no sentido de ajudar/socorrer é VTD (assistir o paciente).",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    },
+    {
+      "id": "46d89d07-7765-4789-abbb-ce426bf0c7e7",
+      "deck_id": "82c90bcf-b59a-44ed-90db-78054634c704",
+      "front": "Quando se usa \"por quê\" (separado e com acento)?",
+      "back": "Em final de frase ou isolado antes de pontuação (ex.: \"Não veio por quê?\"), pois o \"que\" torna-se tônico em posição final.",
+      "created_at": "2026-11-29T21:52:00.384Z",
+      "updated_at": "2026-11-29T21:52:00.384Z"
+    }
+  ],
+  "reviews": []
+}

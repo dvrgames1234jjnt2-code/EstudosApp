@@ -25,9 +25,12 @@ import {
   FolderTree,
   Menu,
   X,
+  LogOut,
+  KeyRound,
+  Check,
 } from "lucide-react";
 import { supabase, supabasePublic } from "../../lib/supabase";
-import { AuthModal } from "../../components/AuthModal";
+import { AuthModal, type AuthStep } from "../../components/AuthModal";
 import QuestionsTable, { BancoQuestion } from "../../components/banco/QuestionsTable";
 import QuestionResolver from "../../components/banco/QuestionResolver";
 import FixationDashboardView from "../../components/fixacao/FixationDashboardView";
@@ -125,6 +128,12 @@ export default function BancoPage() {
   const [user, setUser]             = useState<any>(null);
   const [loadingUser, setLoadingUser] = useState(true);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authInitialStep, setAuthInitialStep] = useState<AuthStep>("signin");
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [editingProfileName, setEditingProfileName] = useState(false);
+  const [profileNameDraft, setProfileNameDraft] = useState("");
+  const [savingProfileName, setSavingProfileName] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
   const [showGlobalPrintModal, setShowGlobalPrintModal] = useState(false);
 
   // Data
@@ -242,11 +251,37 @@ export default function BancoPage() {
         setUser(null);
         setLoadingUser(false);
       });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
+      if (event === "PASSWORD_RECOVERY") {
+        setAuthInitialStep("recovery");
+        setShowAuthModal(true);
+      }
     });
     return () => subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+        setEditingProfileName(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setAccountMenuOpen(false);
+        setEditingProfileName(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    window.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, [accountMenuOpen]);
 
   // ── Fetch questions ───────────────────────
   const fetchQuestions = useCallback(async (silent = false) => {
@@ -629,6 +664,30 @@ export default function BancoPage() {
     return supabase.auth.signInWithPassword({ email, password: password || "" });
   };
 
+  const handleSaveProfileName = async () => {
+    const trimmed = profileNameDraft.trim();
+    if (!trimmed || savingProfileName) return;
+    setSavingProfileName(true);
+    try {
+      const { data, error } = await supabase.auth.updateUser({
+        data: { display_name: trimmed, full_name: trimmed },
+      });
+      if (!error && data.user) {
+        setUser(data.user);
+        setEditingProfileName(false);
+      }
+    } finally {
+      setSavingProfileName(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAccountMenuOpen(false);
+    setEditingProfileName(false);
+    await supabase.auth.signOut();
+    setUser(null);
+  };
+
   const displayName = user?.user_metadata?.display_name || user?.email?.split("@")[0] || "Usuário";
 
   // QuestionsTable usa { isCorrect, answer, timestamp } — extraímos da última resposta
@@ -758,16 +817,117 @@ export default function BancoPage() {
           </button>
 
           {user ? (
-            <div className="flex items-center gap-2 px-2.5 min-h-[34px] py-1 bg-white/[0.03] border border-white/[0.06] rounded-lg">
-              <div className="w-5 h-5 rounded-full bg-blue-600/30 flex items-center justify-center shrink-0">
-                <User size={10} className="text-blue-400" />
-              </div>
-              <span className="hidden sm:inline text-[11.5px] font-normal text-slate-300 max-w-[120px] truncate">{displayName}</span>
+            <div ref={accountMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountMenuOpen((v) => !v);
+                  setEditingProfileName(false);
+                  setProfileNameDraft(displayName);
+                }}
+                aria-expanded={accountMenuOpen}
+                aria-label="Menu da conta"
+                className="flex items-center gap-2 px-2.5 min-h-[34px] py-1 bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] rounded-lg transition-colors"
+              >
+                <div className="w-5 h-5 rounded-full bg-blue-600/30 flex items-center justify-center shrink-0">
+                  <User size={10} className="text-blue-400" />
+                </div>
+                <span className="hidden sm:inline text-[11.5px] font-normal text-slate-200 max-w-[120px] truncate">
+                  {displayName}
+                </span>
+                <ChevronDown
+                  size={12}
+                  className={`text-slate-400 transition-transform ${accountMenuOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+
+              {accountMenuOpen && (
+                <div className="absolute right-0 mt-2 w-64 bg-[#202020] border border-white/[0.09] rounded-xl shadow-2xl p-2 z-[70]">
+                  <div className="px-2.5 py-2 border-b border-white/[0.06] space-y-0.5">
+                    {editingProfileName ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={profileNameDraft}
+                          onChange={(e) => setProfileNameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void handleSaveProfileName();
+                            if (e.key === "Escape") setEditingProfileName(false);
+                          }}
+                          className="flex-1 min-w-0 bg-[#161616] border border-white/[0.1] rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-500/60"
+                          placeholder="Seu nome"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveProfileName()}
+                          disabled={savingProfileName || !profileNameDraft.trim()}
+                          aria-label="Salvar nome"
+                          className="w-7 h-7 rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center shrink-0 disabled:opacity-40"
+                        >
+                          {savingProfileName ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-white truncate">
+                          {displayName}
+                        </span>
+                        {isAdmin && (
+                          <span className="text-[10px] text-blue-400 font-medium shrink-0">
+                            Admin
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+                  </div>
+
+                  <div className="pt-1.5 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileNameDraft(displayName);
+                        setEditingProfileName(true);
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-lg text-xs text-slate-300 hover:text-white hover:bg-white/[0.05] flex items-center gap-2 transition-colors"
+                    >
+                      <User size={13} className="text-slate-400" />
+                      <span>Alterar nome</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        setAuthInitialStep("recovery");
+                        setShowAuthModal(true);
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-lg text-xs text-slate-300 hover:text-white hover:bg-white/[0.05] flex items-center gap-2 transition-colors"
+                    >
+                      <KeyRound size={13} className="text-slate-400" />
+                      <span>Definir ou alterar senha</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleSignOut()}
+                      className="w-full text-left px-2.5 py-2 rounded-lg text-xs text-rose-300 hover:text-rose-200 hover:bg-rose-500/10 flex items-center gap-2 transition-colors"
+                    >
+                      <LogOut size={13} />
+                      <span>Sair da conta</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <button
-              onClick={() => setShowAuthModal(true)}
-              className="flex items-center gap-1.5 px-3.5 min-h-[34px] py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11.5px] font-medium transition-colors shrink-0 whitespace-nowrap"
+              onClick={() => {
+                setAuthInitialStep("signin");
+                setShowAuthModal(true);
+              }}
+              className="flex items-center gap-1.5 px-3.5 min-h-[34px] py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-[11.5px] font-medium transition-colors shrink-0 whitespace-nowrap"
             >
               <Lock size={12} /> Entrar
             </button>
@@ -887,13 +1047,16 @@ export default function BancoPage() {
                     <div className="mb-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-blue-600/10 border border-blue-500/20">
                       <div className="flex items-center gap-2.5">
                         <Lock size={14} className="text-blue-400 shrink-0" />
-                        <p className="text-[11px] text-slate-400">
-                          Faça login para salvar seu progresso e ver seu histórico de respostas.
+                        <p className="text-xs text-slate-300">
+                          Entre com e-mail, senha ou código para salvar seu progresso e histórico.
                         </p>
                       </div>
                       <button
-                        onClick={() => setShowAuthModal(true)}
-                        className="shrink-0 px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-black text-[10px] uppercase tracking-widest transition-colors"
+                        onClick={() => {
+                          setAuthInitialStep("signin");
+                          setShowAuthModal(true);
+                        }}
+                        className="shrink-0 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors"
                       >
                         Entrar
                       </button>
@@ -1088,7 +1251,11 @@ export default function BancoPage() {
 
       <AuthModal
         isOpen={showAuthModal}
-        onClose={() => setShowAuthModal(false)}
+        initialStep={authInitialStep}
+        onClose={() => {
+          setShowAuthModal(false);
+          setAuthInitialStep("signin");
+        }}
         onAuthSuccess={handleAuthSuccess}
       />
 

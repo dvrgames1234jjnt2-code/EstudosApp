@@ -186,9 +186,197 @@ button, a, select, input, textarea, label {
   will-change: transform;
 }
 
+@keyframes fcDealNext {
+  0% {
+    opacity: 0;
+    transform: translate3d(-48px, 6px, 0) scale(0.92) rotateZ(-2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotateZ(0deg);
+  }
+}
+
+@keyframes fcDealPrev {
+  0% {
+    opacity: 0;
+    transform: translate3d(48px, 6px, 0) scale(0.92) rotateZ(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotateZ(0deg);
+  }
+}
+
+@keyframes fcXpFloat {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.88);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.04);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(0, -14px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -24px, 0) scale(0.95);
+  }
+}
+
+@keyframes fcCardShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-6px, 0, 0);
+  }
+  45% {
+    transform: translate3d(6px, 0, 0);
+  }
+  70% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  85% {
+    transform: translate3d(3px, 0, 0);
+  }
+}
+
+.fc-deal-next {
+  animation: fcDealNext 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.fc-deal-prev {
+  animation: fcDealPrev 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.fc-xp-float {
+  animation: fcXpFloat 850ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.fc-card-shake {
+  animation: fcCardShake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes fcDeckEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes fcDeckPeekFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+.fc-deck-enter {
+  animation: fcDeckEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.fc-deck-peek-float {
+  animation: fcDeckPeekFloat 3.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes fcCardFlyRight {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotateZ(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(105px, -22px, 0) scale(0.68) rotateZ(5deg);
+  }
+}
+
+@keyframes fcCardFlyWrong {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotateZ(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(105px, 28px, 0) scale(0.68) rotateZ(-5deg);
+  }
+}
+
+@keyframes fcLegoSnap {
+  0% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  28% {
+    transform: translate3d(-5px, 2px, 0) scale3d(1.03, 0.94, 1);
+  }
+  62% {
+    transform: translate3d(2px, -1px, 0) scale3d(0.99, 1.02, 1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+}
+
+@keyframes fcLegoBadgePop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.75);
+  }
+  30% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -16px, 0) scale(0.94);
+  }
+}
+
+.fc-card-fly-right {
+  animation: fcCardFlyRight 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.fc-card-fly-wrong {
+  animation: fcCardFlyWrong 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.fc-lego-snap {
+  animation: fcLegoSnap 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  will-change: transform;
+}
+
+.fc-lego-badge-pop {
+  animation: fcLegoBadgePop 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .flashcard-3d-inner {
     transition-duration: 120ms !important;
+  }
+  .fc-deal-next,
+  .fc-deal-prev,
+  .fc-xp-float,
+  .fc-card-shake,
+  .fc-deck-enter,
+  .fc-deck-peek-float,
+  .fc-card-fly-right,
+  .fc-card-fly-wrong,
+  .fc-lego-snap,
+  .fc-lego-badge-pop {
+    animation: none !important;
   }
   .vitrine-book-orbit {
     animation: none !important;

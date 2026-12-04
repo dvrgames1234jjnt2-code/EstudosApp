@@ -671,7 +671,7 @@ export function CardQuickPreviewModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl space-y-3"
+        className="w-full max-w-2xl space-y-3"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 px-1">
@@ -694,7 +694,7 @@ export function CardQuickPreviewModal({
           frontLabel="Pergunta"
           backLabel="Resposta"
           hint="Toque no cartão para girar em 3D"
-          className="h-[340px] sm:h-[380px]"
+          className="aspect-[16/10] min-h-[260px] max-h-[60dvh]"
         />
       </div>
     </div>
@@ -900,7 +900,7 @@ export function ImportExportModal({
                   Armazenamento ativo:{' '}
                   {storageBackend === 'supabase'
                     ? 'Supabase PostgreSQL'
-                    : 'Persistência local (JSON)'}
+                    : 'Persistência local + cache do navegador'}
                 </span>
               </div>
               <button

@@ -12,7 +12,6 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Upload,
-  Sparkles,
   Copy,
   FolderInput,
   Pencil,
@@ -50,7 +49,6 @@ interface DeckTreeSidebarProps {
   onStudyBranch: (deckId: string) => void;
   onExportBranch: (deckId: string | null) => void;
   onOpenImportExport: () => void;
-  onSeedExamples: () => void;
   onDropDeck: (movingDeckId: string, targetParentId: string | null) => void;
   onDropCardsToDeck: (cardIds: string[], targetDeckId: string) => void;
   onReorderSibling: (deck: DeckRecord, direction: 'up' | 'down') => void;
@@ -435,7 +433,6 @@ export default function DeckTreeSidebar({
   onStudyBranch,
   onExportBranch,
   onOpenImportExport,
-  onSeedExamples,
   onDropDeck,
   onDropCardsToDeck,
   onReorderSibling,
@@ -633,14 +630,6 @@ export default function DeckTreeSidebar({
                   >
                     Criar primeiro deck
                   </button>
-                  <button
-                    type="button"
-                    onClick={onSeedExamples}
-                    className="w-full py-1.5 px-3 rounded-md border border-white/[0.08] hover:bg-white/[0.04] text-xs text-slate-400 hover:text-slate-200 transition-colors flex items-center justify-center gap-1.5"
-                  >
-                    <Sparkles size={12} />
-                    <span>Carregar exemplos</span>
-                  </button>
                 </div>
               </div>
             ) : (
@@ -696,11 +685,11 @@ export default function DeckTreeSidebar({
         </button>
         <button
           type="button"
-          onClick={onSeedExamples}
+          onClick={() => onCreateDeck(null)}
           className="hover:text-slate-200 transition-colors"
-          title="Adicionar árvore de exemplos Banco do Brasil"
+          title="Criar novo deck na raiz"
         >
-          + Exemplos
+          + Novo deck
         </button>
       </div>
     </aside>
