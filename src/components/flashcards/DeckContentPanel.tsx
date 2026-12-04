@@ -26,23 +26,44 @@ import {
   Flame,
   RotateCcw,
   Box,
+  Clock,
+  Tag,
+  Check,
+  AlertTriangle,
+  ArrowUpDown,
 } from 'lucide-react';
 import {
-  CardReviewRecord,
+  CardHistoryMetrics,
   DeckRecord,
   DeckTreeNode,
+  EXTRA_CLASSIFICATION_PRESETS,
   FlashcardRecord,
 } from '@/types/flashcardTree';
 import {
   BuiltTreeResult,
   collectSubtreeDeckIds,
+  getExtraClassificationMeta,
+  normalizeClassifications,
 } from '@/lib/flashcardTreeEngine';
 import Flashcard3D, { Flashcard3DProps } from './Flashcard3D';
 import DeckBox3D from './DeckBox3D';
 import { StudyGameMode } from './DeckStudySession';
 import { playCardFlipSound } from '@/lib/flashcardAudio';
 
-type CardStatusFilter = 'all' | 'new' | 'pending' | 'mastered';
+type UnseenFilter = 'all' | 'unseen' | 'stale_7d' | 'days_2_6' | 'recent';
+type PerformanceFilter =
+  | 'all'
+  | 'critico'
+  | 'with_errors'
+  | 'atencao'
+  | 'consolidado'
+  | 'last_wrong';
+type CardSortMode =
+  | 'oldest_unseen'
+  | 'most_errors'
+  | 'least_correct'
+  | 'lowest_accuracy'
+  | 'newest_created';
 type CardViewMode = 'decks' | 'cards' | 'list';
 
 interface DeckContentPanelProps {
@@ -70,6 +91,7 @@ interface DeckContentPanelProps {
   onPreviewCard: (card: FlashcardRecord, deckPath: string) => void;
   onMoveCardsModal: (cardIds: string[]) => void;
   onDeleteCards: (cardIds: string[]) => void;
+  onUpdateCardClassifications: (cardId: string, classifications: string[]) => Promise<void>;
   onStudyCards: (
     title: string,
     cards: FlashcardRecord[],
@@ -89,42 +111,215 @@ function formatActivityDate(iso: string | null): string {
   });
 }
 
-function formatReviewInfo(review: CardReviewRecord | undefined): {
-  label: string;
-  tone: string;
-  cardTone: NonNullable<Flashcard3DProps['statusTone']>;
-  filterBucket: Exclude<CardStatusFilter, 'all'>;
-} {
-  if (!review) {
-    return {
-      label: 'Novo',
-      tone: 'text-slate-400',
-      cardTone: 'neutral',
-      filterBucket: 'new',
-    };
+function getCardToneFromMetrics(
+  metrics: CardHistoryMetrics | undefined
+): NonNullable<Flashcard3DProps['statusTone']> {
+  if (!metrics) return 'neutral';
+  if (metrics.autoClass === 'consolidado') return 'mastered';
+  if (
+    metrics.autoClass === 'critico' ||
+    metrics.autoClass === 'atencao' ||
+    metrics.autoClass === 'esquecido'
+  ) {
+    return 'learning';
   }
-  if (review.review_status === 'mastered') {
-    return {
-      label: 'Dominado',
-      tone: 'text-emerald-400',
-      cardTone: 'mastered',
-      filterBucket: 'mastered',
-    };
-  }
-  if (review.review_status === 'reviewing') {
-    return {
-      label: 'Em revisão',
-      tone: 'text-blue-300',
-      cardTone: 'reviewing',
-      filterBucket: 'pending',
-    };
-  }
-  return {
-    label: 'Aprendendo',
-    tone: 'text-amber-400',
-    cardTone: 'learning',
-    filterBucket: 'pending',
+  if (metrics.autoClass === 'recente') return 'reviewing';
+  return 'neutral';
+}
+
+function sortCardsByMode(
+  cards: FlashcardRecord[],
+  mode: CardSortMode,
+  metricsByCardId: Map<string, CardHistoryMetrics>
+): FlashcardRecord[] {
+  const copy = [...cards];
+  const lastSeenMs = (cardId: string): number => {
+    const iso = metricsByCardId.get(cardId)?.lastSeenAt;
+    if (!iso) return -1; // Nunca visto vem antes na ordenação "Mais tempo sem ver"
+    const parsed = Date.parse(iso);
+    return Number.isNaN(parsed) ? -1 : parsed;
   };
+
+  copy.sort((a, b) => {
+    const mA = metricsByCardId.get(a.id);
+    const mB = metricsByCardId.get(b.id);
+
+    if (mode === 'oldest_unseen') {
+      const tA = lastSeenMs(a.id);
+      const tB = lastSeenMs(b.id);
+      if (tA !== tB) return tA - tB;
+      return Date.parse(a.created_at) - Date.parse(b.created_at);
+    }
+
+    if (mode === 'most_errors') {
+      const eA = mA?.errorCount ?? 0;
+      const eB = mB?.errorCount ?? 0;
+      if (eA !== eB) return eB - eA;
+      return lastSeenMs(a.id) - lastSeenMs(b.id);
+    }
+
+    if (mode === 'least_correct') {
+      const cA = mA?.correctCount ?? 0;
+      const cB = mB?.correctCount ?? 0;
+      if (cA !== cB) return cA - cB;
+      return (mB?.errorCount ?? 0) - (mA?.errorCount ?? 0);
+    }
+
+    if (mode === 'lowest_accuracy') {
+      const accA = mA?.accuracyPct ?? -1;
+      const accB = mB?.accuracyPct ?? -1;
+      if (accA !== accB) return accA - accB;
+      return (mB?.errorCount ?? 0) - (mA?.errorCount ?? 0);
+    }
+
+    // newest_created
+    return (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0);
+  });
+
+  return copy;
+}
+
+interface QuickTagMenuProps {
+  card: FlashcardRecord;
+  isOpen: boolean;
+  onToggleOpen: () => void;
+  onUpdateClassifications: (cardId: string, classifications: string[]) => Promise<void>;
+}
+
+function QuickTagMenu({
+  card,
+  isOpen,
+  onToggleOpen,
+  onUpdateClassifications,
+}: QuickTagMenuProps) {
+  const [customInput, setCustomInput] = useState('');
+  const [saving, setSaving] = useState(false);
+  const currentTags = normalizeClassifications(card.classifications);
+
+  const toggleTag = async (tagId: string) => {
+    if (saving) return;
+    setSaving(true);
+    const next = currentTags.includes(tagId)
+      ? currentTags.filter((t) => t !== tagId)
+      : [...currentTags, tagId];
+    try {
+      await onUpdateClassifications(card.id, next);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const addCustomTag = async () => {
+    const clean = customInput.trim();
+    if (!clean || saving) return;
+    setSaving(true);
+    const next = currentTags.includes(clean) ? currentTags : [...currentTags, clean];
+    setCustomInput('');
+    try {
+      await onUpdateClassifications(card.id, next);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const customTags = currentTags.filter(
+    (id) => !EXTRA_CLASSIFICATION_PRESETS.some((p) => p.id === id)
+  );
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={onToggleOpen}
+        title="Gerenciar classificações extras"
+        className={`h-6 px-2 rounded-md border text-[10.5px] inline-flex items-center gap-1 transition-colors ${
+          isOpen
+            ? 'border-blue-400/50 bg-blue-500/15 text-blue-200'
+            : 'border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] text-slate-300'
+        }`}
+      >
+        <Tag size={10} />
+        <span>Classificar</span>
+      </button>
+
+      {isOpen && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute right-0 bottom-full mb-1.5 z-40 w-72 rounded-xl border border-white/[0.12] bg-[#16181f] shadow-2xl p-3 space-y-2.5"
+        >
+          <div className="flex items-center justify-between text-[11px] text-slate-300">
+            <span className="font-medium">Classificações extras</span>
+            <button
+              type="button"
+              onClick={onToggleOpen}
+              className="text-slate-500 hover:text-white"
+              aria-label="Fechar classificações"
+            >
+              <X size={13} />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {EXTRA_CLASSIFICATION_PRESETS.map((preset) => {
+              const active = currentTags.includes(preset.id);
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void toggleTag(preset.id)}
+                  className={`px-2 py-1 rounded-md border text-[10.5px] inline-flex items-center gap-1 transition-all ${
+                    active
+                      ? preset.chipCls
+                      : 'border-white/[0.08] bg-[#1e212a] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {active && <Check size={10} />}
+                  <span>{preset.shortLabel}</span>
+                </button>
+              );
+            })}
+            {customTags.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                disabled={saving}
+                onClick={() => void toggleTag(tag)}
+                className="px-2 py-1 rounded-md border border-blue-400/40 bg-blue-500/15 text-blue-200 text-[10.5px] inline-flex items-center gap-1"
+              >
+                <Check size={10} />
+                <span>{tag}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 pt-1 border-t border-white/[0.06]">
+            <input
+              type="text"
+              value={customInput}
+              onChange={(e) => setCustomInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void addCustomTag();
+                }
+              }}
+              placeholder="Nova classificação..."
+              className="flex-1 min-w-0 bg-[#101217] border border-white/[0.09] rounded-md px-2 py-1 text-[11px] text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-blue-400/50"
+            />
+            <button
+              type="button"
+              disabled={!customInput.trim() || saving}
+              onClick={() => void addCustomTag()}
+              className="px-2 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-[10.5px] font-medium disabled:opacity-40"
+            >
+              Criar
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function DeckContentPanel({
@@ -152,12 +347,17 @@ export default function DeckContentPanel({
   onPreviewCard,
   onMoveCardsModal,
   onDeleteCards,
+  onUpdateCardClassifications,
   onStudyCards,
   setDraggingCardIds,
 }: DeckContentPanelProps) {
   const [cardViewMode, setCardViewMode] = useState<CardViewMode>('decks');
-  const [statusFilter, setStatusFilter] = useState<CardStatusFilter>('all');
+  const [unseenFilter, setUnseenFilter] = useState<UnseenFilter>('all');
+  const [performanceFilter, setPerformanceFilter] = useState<PerformanceFilter>('all');
+  const [extraTagFilter, setExtraTagFilter] = useState<string | null>(null);
+  const [sortMode, setSortMode] = useState<CardSortMode>('oldest_unseen');
   const [flippedCardIds, setFlippedCardIds] = useState<Set<string>>(() => new Set());
+  const [openTagMenuCardId, setOpenTagMenuCardId] = useState<string | null>(null);
 
   const handleToggleFlipGridCard = useCallback((cardId: string, nextFlipped: boolean) => {
     playCardFlipSound(true);
@@ -189,44 +389,140 @@ export default function DeckContentPanel({
     return cardScopeMode === 'own' ? ownCards : branchCards;
   }, [selectedNode, cardScopeMode, ownCards, branchCards]);
 
-  const statusCounts = useMemo(() => {
-    const counts = { all: scopedBaseCards.length, new: 0, pending: 0, mastered: 0 };
+  // Contadores de Vistos Passados e Desempenho no escopo ativo
+  const filterCounts = useMemo(() => {
+    const unseen = {
+      all: scopedBaseCards.length,
+      unseen: 0,
+      stale_7d: 0,
+      days_2_6: 0,
+      recent: 0,
+    };
+    const perf = {
+      all: scopedBaseCards.length,
+      critico: 0,
+      with_errors: 0,
+      atencao: 0,
+      consolidado: 0,
+      last_wrong: 0,
+    };
+    const extraCounts = new Map<string, number>();
+
     for (const card of scopedBaseCards) {
-      const info = formatReviewInfo(tree.reviewByCardId.get(card.id));
-      counts[info.filterBucket] += 1;
+      const m = tree.metricsByCardId.get(card.id);
+      if (!m) continue;
+
+      if (m.unseenBucket === 'unseen') unseen.unseen += 1;
+      else if (m.unseenBucket === 'recent') unseen.recent += 1;
+      else if (m.unseenBucket === 'days_2_6') unseen.days_2_6 += 1;
+      else unseen.stale_7d += 1;
+
+      if (m.autoClass === 'critico') perf.critico += 1;
+      if (m.errorCount > 0) perf.with_errors += 1;
+      if (m.autoClass === 'atencao') perf.atencao += 1;
+      if (m.autoClass === 'consolidado') perf.consolidado += 1;
+      if (m.lastOutcome === 'wrong') perf.last_wrong += 1;
+
+      for (const tag of m.extraClassifications) {
+        extraCounts.set(tag, (extraCounts.get(tag) ?? 0) + 1);
+      }
     }
-    return counts;
-  }, [scopedBaseCards, tree.reviewByCardId]);
+
+    return { unseen, perf, extraCounts };
+  }, [scopedBaseCards, tree.metricsByCardId]);
+
+  const availableExtraTags = useMemo(() => {
+    const presetIds = new Set<string>(EXTRA_CLASSIFICATION_PRESETS.map((p) => p.id));
+    const list: { id: string; shortLabel: string; chipCls: string; count: number }[] = [];
+
+    for (const preset of EXTRA_CLASSIFICATION_PRESETS) {
+      list.push({
+        id: preset.id,
+        shortLabel: preset.shortLabel,
+        chipCls: preset.chipCls,
+        count: filterCounts.extraCounts.get(preset.id) ?? 0,
+      });
+    }
+
+    for (const [tag, count] of filterCounts.extraCounts.entries()) {
+      if (!presetIds.has(tag)) {
+        const meta = getExtraClassificationMeta(tag);
+        list.push({
+          id: tag,
+          shortLabel: meta.shortLabel,
+          chipCls: meta.chipCls,
+          count,
+        });
+      }
+    }
+
+    return list;
+  }, [filterCounts.extraCounts]);
+
+  const hasActiveFilters =
+    unseenFilter !== 'all' ||
+    performanceFilter !== 'all' ||
+    extraTagFilter !== null ||
+    contextualQuery.trim().length > 0;
 
   const visibleCards = useMemo(() => {
     if (!selectedNode) return [];
-    const byStatus =
-      statusFilter === 'all'
-        ? scopedBaseCards
-        : scopedBaseCards.filter(
-            (card) =>
-              formatReviewInfo(tree.reviewByCardId.get(card.id)).filterBucket ===
-              statusFilter
-          );
 
-    const q = contextualQuery.trim().toLowerCase();
-    if (!q) return byStatus;
+    const filtered = scopedBaseCards.filter((card) => {
+      const m = tree.metricsByCardId.get(card.id);
+      if (!m) return true;
 
-    return byStatus.filter((card) => {
-      const originPath = tree.nodeMap.get(card.deck_id)?.fullPath ?? '';
-      return (
-        card.front.toLowerCase().includes(q) ||
-        card.back.toLowerCase().includes(q) ||
-        originPath.toLowerCase().includes(q)
-      );
+      if (unseenFilter === 'unseen' && m.unseenBucket !== 'unseen') return false;
+      if (unseenFilter === 'recent' && m.unseenBucket !== 'recent') return false;
+      if (unseenFilter === 'days_2_6' && m.unseenBucket !== 'days_2_6') return false;
+      if (
+        unseenFilter === 'stale_7d' &&
+        (m.daysUnseen === null || m.daysUnseen < 7)
+      ) {
+        return false;
+      }
+
+      if (performanceFilter === 'critico' && m.autoClass !== 'critico') return false;
+      if (performanceFilter === 'with_errors' && m.errorCount === 0) return false;
+      if (performanceFilter === 'atencao' && m.autoClass !== 'atencao') return false;
+      if (performanceFilter === 'consolidado' && m.autoClass !== 'consolidado')
+        return false;
+      if (performanceFilter === 'last_wrong' && m.lastOutcome !== 'wrong') return false;
+
+      if (extraTagFilter && !m.extraClassifications.includes(extraTagFilter)) {
+        return false;
+      }
+
+      const q = contextualQuery.trim().toLowerCase();
+      if (q) {
+        const originPath = tree.nodeMap.get(card.deck_id)?.fullPath ?? '';
+        const tagMatch = m.extraClassifications.some((t) =>
+          getExtraClassificationMeta(t).label.toLowerCase().includes(q)
+        );
+        if (
+          !card.front.toLowerCase().includes(q) &&
+          !card.back.toLowerCase().includes(q) &&
+          !originPath.toLowerCase().includes(q) &&
+          !tagMatch
+        ) {
+          return false;
+        }
+      }
+
+      return true;
     });
+
+    return sortCardsByMode(filtered, sortMode, tree.metricsByCardId);
   }, [
     selectedNode,
-    statusFilter,
     scopedBaseCards,
-    contextualQuery,
-    tree.reviewByCardId,
+    tree.metricsByCardId,
     tree.nodeMap,
+    unseenFilter,
+    performanceFilter,
+    extraTagFilter,
+    contextualQuery,
+    sortMode,
   ]);
 
   const matchingSubdecksInContext = useMemo(() => {
@@ -263,17 +559,27 @@ export default function DeckContentPanel({
       isSubdeckBranch: boolean;
       cards: FlashcardRecord[];
       masteredCount: number;
+      unseenCount: number;
+      staleCount: number;
+      errorCardsCount: number;
       subdeckCount: number;
     }
 
-    const countMastered = (cards: FlashcardRecord[]) =>
-      cards.reduce(
-        (acc, c) =>
-          tree.reviewByCardId.get(c.id)?.review_status === 'mastered'
-            ? acc + 1
-            : acc,
-        0
-      );
+    const summarizeCards = (cards: FlashcardRecord[]) => {
+      let masteredCount = 0;
+      let unseenCount = 0;
+      let staleCount = 0;
+      let errorCardsCount = 0;
+      for (const c of cards) {
+        const m = tree.metricsByCardId.get(c.id);
+        if (!m) continue;
+        if (m.autoClass === 'consolidado') masteredCount += 1;
+        if (m.unseenBucket === 'unseen') unseenCount += 1;
+        if (m.daysUnseen !== null && m.daysUnseen >= 7) staleCount += 1;
+        if (m.errorCount > 0) errorCardsCount += 1;
+      }
+      return { masteredCount, unseenCount, staleCount, errorCardsCount };
+    };
 
     const packs: DeckPack[] = [];
     const hasFilterText = contextualQuery.trim().length > 0;
@@ -293,7 +599,7 @@ export default function DeckContentPanel({
           isOwnGroup: true,
           isSubdeckBranch: false,
           cards: ownFiltered,
-          masteredCount: countMastered(ownFiltered),
+          ...summarizeCards(ownFiltered),
           subdeckCount: 0,
         });
       }
@@ -301,14 +607,14 @@ export default function DeckContentPanel({
       for (const child of selectedNode.children) {
         const subtreeIds = new Set(collectSubtreeDeckIds(allDecks, child.deck.id));
         const childCards = visibleCards.filter((c) => subtreeIds.has(c.deck_id));
-        if (statusFilter === 'all' || childCards.length > 0) {
+        if (!hasActiveFilters || childCards.length > 0) {
           packs.push({
             key: `branch-${child.deck.id}`,
             deck: child.deck,
             isOwnGroup: false,
             isSubdeckBranch: true,
             cards: childCards,
-            masteredCount: countMastered(childCards),
+            ...summarizeCards(childCards),
             subdeckCount: child.stats.totalSubdecksCount,
           });
         }
@@ -316,7 +622,6 @@ export default function DeckContentPanel({
       return packs;
     }
 
-    // Sem subdecks diretos, modo "Próprios" ou busca contextual ativa
     const cardsByDeck = new Map<string, FlashcardRecord[]>();
     for (const card of visibleCards) {
       const bucket = cardsByDeck.get(card.deck_id) ?? [];
@@ -326,8 +631,7 @@ export default function DeckContentPanel({
 
     if (
       cardsByDeck.size === 0 &&
-      statusFilter === 'all' &&
-      !hasFilterText &&
+      !hasActiveFilters &&
       selectedNode.children.length === 0
     ) {
       packs.push({
@@ -337,6 +641,9 @@ export default function DeckContentPanel({
         isSubdeckBranch: false,
         cards: [],
         masteredCount: 0,
+        unseenCount: 0,
+        staleCount: 0,
+        errorCardsCount: 0,
         subdeckCount: 0,
       });
       return packs;
@@ -351,7 +658,7 @@ export default function DeckContentPanel({
         isOwnGroup: deckId === selectedNode.deck.id,
         isSubdeckBranch: deckId !== selectedNode.deck.id,
         cards,
-        masteredCount: countMastered(cards),
+        ...summarizeCards(cards),
         subdeckCount: 0,
       });
     }
@@ -361,25 +668,39 @@ export default function DeckContentPanel({
     allDecks,
     cardScopeMode,
     contextualQuery,
+    hasActiveFilters,
     selectedNode,
-    statusFilter,
+    tree.metricsByCardId,
     tree.nodeMap,
-    tree.reviewByCardId,
     visibleCards,
   ]);
+
+  const clearAllFilters = () => {
+    setUnseenFilter('all');
+    setPerformanceFilter('all');
+    setExtraTagFilter(null);
+    onContextualQueryChange('');
+  };
 
   /* ──────────────────────────────────────────────────────────
    * MODO VISÃO GERAL (nenhum deck selecionado)
    * ────────────────────────────────────────────────────────── */
   if (!selectedNode) {
-    const globalMasteryPct =
+    const globalConsolidadoPct =
       tree.globalStats.totalCards > 0
         ? Math.round(
             (tree.globalStats.masteredCards / tree.globalStats.totalCards) * 100
           )
         : 0;
-    const unmasteredGlobalCards = allFlashcards.filter(
-      (c) => tree.reviewByCardId.get(c.id)?.review_status !== 'mastered'
+    const globalOldestQueue = sortCardsByMode(
+      allFlashcards,
+      'oldest_unseen',
+      tree.metricsByCardId
+    );
+    const globalErrorCards = sortCardsByMode(
+      allFlashcards.filter((c) => (tree.metricsByCardId.get(c.id)?.errorCount ?? 0) > 0),
+      'most_errors',
+      tree.metricsByCardId
     );
 
     return (
@@ -388,15 +709,28 @@ export default function DeckContentPanel({
           <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
             <div className="space-y-1.5">
               <h2 className="text-lg sm:text-xl font-light tracking-tight text-white">
-                Flashcards Hierárquicos
+                Flashcards · Vistos Passados
               </h2>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-400 font-light tabular-nums">
                 <span>{tree.globalStats.totalDecks} decks</span>
                 <span className="text-slate-600">·</span>
                 <span>{tree.globalStats.totalCards} cards</span>
                 <span className="text-slate-600">·</span>
+                <span className="text-amber-300/90">
+                  {tree.globalStats.unseenCards} nunca vistos
+                </span>
+                <span className="text-slate-600">·</span>
+                <span className="text-orange-300/90">
+                  {tree.globalStats.staleCards} +7d sem ver
+                </span>
+                <span className="text-slate-600">·</span>
+                <span className="text-rose-300/90">
+                  {tree.globalStats.errorCards} c/ erros
+                </span>
+                <span className="text-slate-600">·</span>
                 <span className="text-emerald-400/90">
-                  {tree.globalStats.masteredCards} dominados ({globalMasteryPct}%)
+                  ✓ {tree.globalStats.totalCorrectSum} acertos / ✕{' '}
+                  {tree.globalStats.totalErrorSum} erros
                 </span>
                 <span className="text-slate-600">·</span>
                 <span>
@@ -418,7 +752,7 @@ export default function DeckContentPanel({
                 type="button"
                 disabled={allFlashcards.length < 2}
                 onClick={() =>
-                  onStudyCards('Quiz · Todos os Decks', allFlashcards, 'quiz')
+                  onStudyCards('Quiz · Todos os Decks', globalOldestQueue, 'quiz')
                 }
                 className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#242424] hover:bg-white/[0.07] text-xs text-slate-200 disabled:opacity-35 flex items-center gap-1.5 transition-colors"
               >
@@ -429,50 +763,59 @@ export default function DeckContentPanel({
                 type="button"
                 disabled={allFlashcards.length < 2}
                 onClick={() =>
-                  onStudyCards('Pares · Todos os Decks', allFlashcards, 'match')
+                  onStudyCards('Pares · Todos os Decks', globalOldestQueue, 'match')
                 }
                 className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#242424] hover:bg-white/[0.07] text-xs text-slate-200 disabled:opacity-35 flex items-center gap-1.5 transition-colors"
               >
                 <Grid2X2 size={13} className="text-emerald-400" />
-                <span>Combinar Pares</span>
+                <span>Pares</span>
               </button>
-              {unmasteredGlobalCards.length > 0 &&
-                unmasteredGlobalCards.length < allFlashcards.length && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onStudyCards(
-                        'Pendentes · Todos os Decks',
-                        unmasteredGlobalCards,
-                        'classic'
-                      )
-                    }
-                    className="px-3 py-2 rounded-lg border border-amber-500/30 bg-amber-500/[0.08] hover:bg-amber-500/[0.15] text-xs text-amber-200 flex items-center gap-1.5 transition-colors"
-                  >
-                    <Flame size={13} />
-                    <span>Pendentes ({unmasteredGlobalCards.length})</span>
-                  </button>
-                )}
+              {globalErrorCards.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onStudyCards(
+                      'Mais Errados · Todos os Decks',
+                      globalErrorCards,
+                      'classic'
+                    )
+                  }
+                  className="px-3 py-2 rounded-lg border border-rose-500/35 bg-rose-500/[0.1] hover:bg-rose-500/[0.18] text-xs text-rose-200 flex items-center gap-1.5 transition-colors"
+                >
+                  <AlertTriangle size={13} />
+                  <span>Mais Errados ({globalErrorCards.length})</span>
+                </button>
+              )}
               <button
                 type="button"
-                disabled={allFlashcards.length === 0}
+                disabled={globalOldestQueue.length === 0}
                 onClick={() =>
-                  onStudyCards('Todos os Decks', allFlashcards, 'classic')
+                  onStudyCards(
+                    'Vistos Passados · Mais Antigos',
+                    globalOldestQueue,
+                    'classic'
+                  )
                 }
                 className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium disabled:opacity-40 flex items-center gap-1.5 transition-colors"
               >
-                <Play size={13} />
-                <span>Jogar 3D ({allFlashcards.length})</span>
+                <Clock size={13} />
+                <span>Jogar Mais Antigos ({globalOldestQueue.length})</span>
               </button>
             </div>
           </div>
 
           {tree.globalStats.totalCards > 0 && (
             <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
+                <span>Consolidados ({globalConsolidadoPct}%)</span>
+                <span>
+                  {tree.globalStats.masteredCards} de {tree.globalStats.totalCards} cards
+                </span>
+              </div>
               <div className="h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-blue-600 via-blue-400 to-emerald-400 rounded-full transition-[width] duration-500"
-                  style={{ width: `${globalMasteryPct}%` }}
+                  style={{ width: `${globalConsolidadoPct}%` }}
                 />
               </div>
             </div>
@@ -483,7 +826,7 @@ export default function DeckContentPanel({
           <div className="py-16 text-center space-y-3">
             <Layers size={24} className="mx-auto text-slate-500 stroke-[1.4]" />
             <p className="text-sm text-slate-300 font-light">
-              Crie um deck raiz na barra lateral ou pelo botão acima para começar.
+              Nenhum card fictício por aqui. Crie um deck raiz na barra lateral ou pelo botão acima para começar os seus próprios flashcards.
             </p>
           </div>
         ) : (
@@ -517,8 +860,9 @@ export default function DeckContentPanel({
                     onClick={(e) => e.stopPropagation()}
                   >
                     <span className="text-xs text-slate-400 font-light tabular-nums">
-                      {root.stats.totalSubdecksCount} subdecks ·{' '}
-                      {root.stats.totalCardsCount} cards
+                      {root.stats.totalCardsCount} cards ·{' '}
+                      {root.stats.unseenCount} nunca vistos ·{' '}
+                      {root.stats.errorCardsCount} c/ erros
                     </span>
 
                     <div className="flex items-center gap-1">
@@ -547,13 +891,14 @@ export default function DeckContentPanel({
                           const ids = new Set(
                             collectSubtreeDeckIds(allDecks, root.deck.id)
                           );
-                          onStudyCards(
-                            root.deck.name,
+                          const sorted = sortCardsByMode(
                             allFlashcards.filter((c) => ids.has(c.deck_id)),
-                            'classic'
+                            'oldest_unseen',
+                            tree.metricsByCardId
                           );
+                          onStudyCards(root.deck.name, sorted, 'classic');
                         }}
-                        title="Jogar este ramo"
+                        title="Jogar este ramo (mais antigos primeiro)"
                         className="px-2.5 py-1 rounded bg-blue-600/20 hover:bg-blue-600/35 border border-blue-500/30 text-xs text-blue-200 disabled:opacity-30 flex items-center gap-1"
                       >
                         <Play size={11} />
@@ -574,13 +919,22 @@ export default function DeckContentPanel({
    * MODO DECK SELECIONADO
    * ────────────────────────────────────────────────────────── */
   const { deck, stats, breadcrumb, children } = selectedNode;
-  const unmasteredBranchCards = branchCards.filter(
-    (c) => tree.reviewByCardId.get(c.id)?.review_status !== 'mastered'
+
+  const branchOldestQueue = sortCardsByMode(
+    branchCards,
+    'oldest_unseen',
+    tree.metricsByCardId
   );
-  const masteredBranchCount = branchCards.length - unmasteredBranchCards.length;
-  const branchMasteryPct =
+  const branchErrorQueue = sortCardsByMode(
+    branchCards.filter(
+      (c) => (tree.metricsByCardId.get(c.id)?.errorCount ?? 0) > 0
+    ),
+    'most_errors',
+    tree.metricsByCardId
+  );
+  const branchConsolidadoPct =
     branchCards.length > 0
-      ? Math.round((masteredBranchCount / branchCards.length) * 100)
+      ? Math.round((stats.masteredCount / branchCards.length) * 100)
       : 0;
 
   return (
@@ -618,7 +972,7 @@ export default function DeckContentPanel({
         })}
       </nav>
 
-      {/* Cabeçalho do Deck + Lançadores de Modos de Jogo */}
+      {/* Cabeçalho do Deck + Lançadores de Vistos Passados */}
       <div className="border-b border-white/[0.06] pb-5 space-y-4">
         <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4">
           <div className="min-w-0 space-y-1.5">
@@ -644,30 +998,25 @@ export default function DeckContentPanel({
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1 text-xs text-slate-400 font-light tabular-nums">
               <span>
                 <strong className="font-normal text-slate-200">
-                  {stats.ownCardsCount}
-                </strong>{' '}
-                cards próprios
-              </span>
-              <span className="text-slate-600">·</span>
-              <span>
-                <strong className="font-normal text-slate-200">
-                  {stats.descendantCardsCount}
-                </strong>{' '}
-                de subdecks
-              </span>
-              <span className="text-slate-600">·</span>
-              <span>
-                <strong className="font-normal text-slate-200">
                   {stats.totalCardsCount}
                 </strong>{' '}
-                no ramo
+                cards ({stats.ownCardsCount} próprios)
               </span>
               <span className="text-slate-600">·</span>
-              <span>
-                <strong className="font-normal text-slate-200">
-                  {stats.directSubdecksCount}
-                </strong>{' '}
-                subdecks diretos ({stats.totalSubdecksCount} totais)
+              <span className="text-amber-300/90">
+                {stats.unseenCount} nunca vistos
+              </span>
+              <span className="text-slate-600">·</span>
+              <span className="text-orange-300/90">
+                {stats.staleCount} +7d sem ver
+              </span>
+              <span className="text-slate-600">·</span>
+              <span className="text-rose-300/90">
+                {stats.errorCardsCount} c/ erros
+              </span>
+              <span className="text-slate-600">·</span>
+              <span className="text-emerald-400/90">
+                ✓ {stats.totalCorrectSum} / ✕ {stats.totalErrorSum}
               </span>
               <span className="text-slate-600">·</span>
               <span>
@@ -696,23 +1045,12 @@ export default function DeckContentPanel({
               <span>Novo subdeck</span>
             </button>
 
-            {stats.ownCardsCount > 0 && stats.descendantCardsCount > 0 && (
-              <button
-                type="button"
-                onClick={() =>
-                  onStudyCards(`${deck.name} (Próprios)`, ownCards, 'classic')
-                }
-                className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#242424] hover:bg-white/[0.07] text-xs text-slate-200 flex items-center gap-1.5 transition-colors"
-              >
-                <Play size={12} />
-                <span>Só próprios ({ownCards.length})</span>
-              </button>
-            )}
-
             <button
               type="button"
               disabled={branchCards.length === 0 || allFlashcards.length < 2}
-              onClick={() => onStudyCards(`${deck.name} · Quiz`, branchCards, 'quiz')}
+              onClick={() =>
+                onStudyCards(`${deck.name} · Quiz`, branchOldestQueue, 'quiz')
+              }
               title="Jogar modo Quiz com alternativas"
               className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#242424] hover:bg-white/[0.07] text-xs text-slate-200 disabled:opacity-35 flex items-center gap-1.5 transition-colors"
             >
@@ -723,7 +1061,9 @@ export default function DeckContentPanel({
             <button
               type="button"
               disabled={branchCards.length < 2}
-              onClick={() => onStudyCards(`${deck.name} · Pares`, branchCards, 'match')}
+              onClick={() =>
+                onStudyCards(`${deck.name} · Pares`, branchOldestQueue, 'match')
+              }
               title="Jogar modo Combinar Pares"
               className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#242424] hover:bg-white/[0.07] text-xs text-slate-200 disabled:opacity-35 flex items-center gap-1.5 transition-colors"
             >
@@ -731,54 +1071,73 @@ export default function DeckContentPanel({
               <span>Pares</span>
             </button>
 
-            {unmasteredBranchCards.length > 0 &&
-              unmasteredBranchCards.length < branchCards.length && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onStudyCards(
-                      `${deck.name} · Pendentes`,
-                      unmasteredBranchCards,
-                      'classic'
-                    )
-                  }
-                  className="px-3 py-2 rounded-lg border border-amber-500/30 bg-amber-500/[0.08] hover:bg-amber-500/[0.15] text-xs text-amber-200 flex items-center gap-1.5 transition-colors"
-                >
-                  <Flame size={13} />
-                  <span>Pendentes ({unmasteredBranchCards.length})</span>
-                </button>
-              )}
+            {branchErrorQueue.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  onStudyCards(
+                    `${deck.name} · Mais Errados`,
+                    branchErrorQueue,
+                    'classic'
+                  )
+                }
+                className="px-3 py-2 rounded-lg border border-rose-500/35 bg-rose-500/[0.1] hover:bg-rose-500/[0.18] text-xs text-rose-200 flex items-center gap-1.5 transition-colors"
+              >
+                <Flame size={13} />
+                <span>Treinar Erros ({branchErrorQueue.length})</span>
+              </button>
+            )}
+
+            {hasActiveFilters && visibleCards.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  onStudyCards(`${deck.name} · Filtro`, visibleCards, 'classic')
+                }
+                className="px-3 py-2 rounded-lg border border-sky-500/35 bg-sky-500/[0.12] hover:bg-sky-500/[0.2] text-xs text-sky-200 flex items-center gap-1.5 transition-colors"
+              >
+                <Play size={12} />
+                <span>Jogar Filtro ({visibleCards.length})</span>
+              </button>
+            )}
 
             <button
               type="button"
-              disabled={branchCards.length === 0}
-              onClick={() => onStudyCards(deck.name, branchCards, 'classic')}
+              disabled={branchOldestQueue.length === 0}
+              onClick={() =>
+                onStudyCards(
+                  `${deck.name} · Vistos Passados`,
+                  branchOldestQueue,
+                  'classic'
+                )
+              }
               className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium disabled:opacity-35 flex items-center gap-1.5 transition-colors"
             >
-              <Play size={13} />
-              <span>Jogar 3D ({branchCards.length})</span>
+              <Clock size={13} />
+              <span>Mais Antigos ({branchOldestQueue.length})</span>
             </button>
           </div>
         </div>
 
-        {/* Progresso de domínio do ramo */}
+        {/* Barra de Consolidação + Resumo Histórico */}
         {branchCards.length > 0 && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
               <span>
-                Domínio do ramo:{' '}
+                Consolidados no ramo:{' '}
                 <strong className="text-emerald-300 font-medium">
-                  {branchMasteryPct}%
+                  {branchConsolidadoPct}%
                 </strong>
               </span>
               <span>
-                {masteredBranchCount} dominados · {unmasteredBranchCards.length} pendentes
+                {stats.masteredCount} consolidados · {stats.unseenCount} nunca vistos ·{' '}
+                {stats.errorCardsCount} com erros
               </span>
             </div>
             <div className="h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-blue-600 via-blue-400 to-emerald-400 rounded-full transition-[width] duration-500"
-                style={{ width: `${branchMasteryPct}%` }}
+                style={{ width: `${branchConsolidadoPct}%` }}
               />
             </div>
           </div>
@@ -846,8 +1205,8 @@ export default function DeckContentPanel({
                   onClick={(e) => e.stopPropagation()}
                 >
                   <span className="text-[11px] text-slate-500 font-light tabular-nums">
-                    {child.stats.ownCardsCount} próprios ·{' '}
-                    {child.stats.totalCardsCount} no ramo
+                    {child.stats.totalCardsCount} cards · {child.stats.unseenCount}{' '}
+                    nunca vistos · {child.stats.errorCardsCount} c/ erros
                   </span>
                   <div className="flex items-center gap-0.5">
                     <button
@@ -875,11 +1234,12 @@ export default function DeckContentPanel({
                         const ids = new Set(
                           collectSubtreeDeckIds(allDecks, child.deck.id)
                         );
-                        onStudyCards(
-                          child.deck.name,
+                        const sorted = sortCardsByMode(
                           allFlashcards.filter((c) => ids.has(c.deck_id)),
-                          'classic'
+                          'oldest_unseen',
+                          tree.metricsByCardId
                         );
+                        onStudyCards(child.deck.name, sorted, 'classic');
                       }}
                       title="Jogar subdeck"
                       className="w-6 h-6 rounded flex items-center justify-center text-blue-400 hover:text-blue-200 hover:bg-blue-500/15 disabled:opacity-25"
@@ -894,9 +1254,9 @@ export default function DeckContentPanel({
         </div>
       )}
 
-      {/* Barra de controle dos Flashcards (Escopo + Status + Modo de Visão + Busca) */}
+      {/* ── PAINEL DE CLASSIFICAÇÃO, VISTOS PASSADOS, ERROS/ACERTOS E CLASSIFICAÇÕES EXTRAS ── */}
       <div className="space-y-3">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
             {/* Próprios vs Consolidado */}
             <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#141414] p-0.5">
@@ -924,33 +1284,35 @@ export default function DeckContentPanel({
               </button>
             </div>
 
-            {/* Filtro por status de domínio */}
-            <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#141414] p-0.5 overflow-x-auto max-w-full">
-              {(
-                [
-                  { id: 'all', label: 'Todos', count: statusCounts.all },
-                  { id: 'new', label: 'Novos', count: statusCounts.new },
-                  { id: 'pending', label: 'Pendentes', count: statusCounts.pending },
-                  { id: 'mastered', label: 'Dominados', count: statusCounts.mastered },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`px-2.5 py-1.5 rounded-md text-[11px] transition-colors tabular-nums whitespace-nowrap ${
-                    statusFilter === tab.id
-                      ? 'bg-blue-600 text-white font-medium'
-                      : 'text-slate-400 hover:text-slate-200 font-light'
-                  }`}
-                >
-                  {tab.label} ({tab.count})
-                </button>
-              ))}
+            {/* Ordenação por Vistos Passados / Erros / Acertos */}
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#141414] px-2.5 py-1">
+              <ArrowUpDown size={12} className="text-blue-400 shrink-0" />
+              <select
+                aria-label="Ordenar flashcards"
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as CardSortMode)}
+                className="bg-transparent text-[11px] text-slate-200 focus:outline-none cursor-pointer pr-1"
+              >
+                <option value="oldest_unseen" className="bg-[#181818]">
+                  Ordenar: Mais tempo sem ver
+                </option>
+                <option value="most_errors" className="bg-[#181818]">
+                  Ordenar: Mais erros primeiro
+                </option>
+                <option value="least_correct" className="bg-[#181818]">
+                  Ordenar: Menos acertos primeiro
+                </option>
+                <option value="lowest_accuracy" className="bg-[#181818]">
+                  Ordenar: Menor % de acerto
+                </option>
+                <option value="newest_created" className="bg-[#181818]">
+                  Ordenar: Recém-criados
+                </option>
+              </select>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Alternador de visualização: Baralhos 3D vs Cartões 3D vs Lista */}
             <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#141414] p-0.5 shrink-0">
               <button
@@ -995,7 +1357,7 @@ export default function DeckContentPanel({
             </div>
 
             {/* Pesquisa contextual no ramo */}
-            <div className="relative flex-1 sm:w-64">
+            <div className="relative flex-1 sm:w-60">
               <Search
                 size={13}
                 className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
@@ -1004,7 +1366,7 @@ export default function DeckContentPanel({
                 type="text"
                 value={contextualQuery}
                 onChange={(e) => onContextualQueryChange(e.target.value)}
-                placeholder="Filtrar cards neste ramo..."
+                placeholder="Filtrar texto ou tag..."
                 className="w-full bg-[#141414] border border-white/[0.08] rounded-lg py-1.5 pl-8 pr-7 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20"
               />
               {contextualQuery && (
@@ -1018,6 +1380,107 @@ export default function DeckContentPanel({
                 </button>
               )}
             </div>
+          </div>
+        </div>
+
+        {/* Linha 2 de Filtros: Tempo Sem Ver + Desempenho (Erros / Acertos) */}
+        <div className="rounded-xl border border-white/[0.06] bg-[#18191f] p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10.5px] uppercase tracking-[0.1em] text-slate-500 flex items-center gap-1 mr-1">
+              <Clock size={11} />
+              <span>Tempo sem ver:</span>
+            </span>
+            {(
+              [
+                { id: 'all', label: 'Todos', count: filterCounts.unseen.all },
+                { id: 'unseen', label: 'Nunca vistos', count: filterCounts.unseen.unseen },
+                { id: 'stale_7d', label: '+7d sem ver', count: filterCounts.unseen.stale_7d },
+                { id: 'days_2_6', label: '2–6 dias', count: filterCounts.unseen.days_2_6 },
+                { id: 'recent', label: 'Recentes (<48h)', count: filterCounts.unseen.recent },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setUnseenFilter(item.id)}
+                className={`px-2 py-1 rounded-md text-[11px] tabular-nums transition-colors ${
+                  unseenFilter === item.id
+                    ? 'bg-blue-600 text-white font-medium'
+                    : 'bg-[#121318] border border-white/[0.06] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {item.label} ({item.count})
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10.5px] uppercase tracking-[0.1em] text-slate-500 flex items-center gap-1 mr-1">
+              <AlertTriangle size={11} />
+              <span>Desempenho:</span>
+            </span>
+            {(
+              [
+                { id: 'all', label: 'Todos', count: filterCounts.perf.all },
+                { id: 'critico', label: 'Críticos', count: filterCounts.perf.critico },
+                { id: 'with_errors', label: 'Com erros', count: filterCounts.perf.with_errors },
+                { id: 'last_wrong', label: 'Errou por último', count: filterCounts.perf.last_wrong },
+                { id: 'atencao', label: 'Em atenção', count: filterCounts.perf.atencao },
+                { id: 'consolidado', label: 'Consolidados', count: filterCounts.perf.consolidado },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setPerformanceFilter(item.id)}
+                className={`px-2 py-1 rounded-md text-[11px] tabular-nums transition-colors ${
+                  performanceFilter === item.id
+                    ? 'bg-slate-100 text-slate-950 font-medium'
+                    : 'bg-[#121318] border border-white/[0.06] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {item.label} ({item.count})
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.05]">
+            <span className="text-[10.5px] uppercase tracking-[0.1em] text-slate-500 flex items-center gap-1 mr-1">
+              <Tag size={11} />
+              <span>Classificações extras:</span>
+            </span>
+            {availableExtraTags.map((tag) => {
+              const active = extraTagFilter === tag.id;
+              return (
+                <button
+                  key={tag.id}
+                  type="button"
+                  onClick={() =>
+                    setExtraTagFilter(active ? null : tag.id)
+                  }
+                  className={`px-2 py-0.5 rounded-md border text-[10.5px] tabular-nums transition-all ${
+                    active
+                      ? tag.chipCls
+                      : tag.count > 0
+                      ? 'border-white/[0.1] bg-[#121318] text-slate-300 hover:border-white/25'
+                      : 'border-white/[0.05] bg-[#121318]/60 text-slate-500 hover:text-slate-300'
+                  }`}
+                >
+                  {tag.shortLabel}
+                  {tag.count > 0 ? ` (${tag.count})` : ''}
+                </button>
+              );
+            })}
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="ml-auto px-2 py-0.5 rounded-md text-[10.5px] text-blue-300 hover:text-white underline-offset-2 hover:underline"
+              >
+                Limpar filtros
+              </button>
+            )}
           </div>
         </div>
 
@@ -1053,8 +1516,10 @@ export default function DeckContentPanel({
               <button
                 type="button"
                 onClick={() => {
-                  const chosen = allFlashcards.filter((c) =>
-                    selectedCardIds.has(c.id)
+                  const chosen = sortCardsByMode(
+                    allFlashcards.filter((c) => selectedCardIds.has(c.id)),
+                    sortMode,
+                    tree.metricsByCardId
                   );
                   onStudyCards(`Seleção (${chosen.length})`, chosen, 'classic');
                 }}
@@ -1109,22 +1574,20 @@ export default function DeckContentPanel({
         {(cardViewMode === 'decks' ? deckPacks.length === 0 : visibleCards.length === 0) ? (
           <div className="rounded-lg border border-dashed border-white/[0.08] py-12 px-4 text-center space-y-2.5">
             <p className="text-xs sm:text-sm text-slate-400 font-light">
-              {contextualQuery
-                ? 'Nenhum flashcard corresponde ao filtro neste ramo.'
-                : statusFilter !== 'all'
-                ? 'Nenhum flashcard nesta categoria de revisão.'
+              {hasActiveFilters
+                ? 'Nenhum flashcard corresponde aos filtros de tempo sem ver, desempenho ou classificação.'
                 : cardScopeMode === 'own' && stats.descendantCardsCount > 0
                 ? 'Este deck não possui cards diretos, mas possui cards nos subdecks.'
                 : 'Nenhum flashcard neste deck ainda.'}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2">
-              {statusFilter !== 'all' ? (
+              {hasActiveFilters ? (
                 <button
                   type="button"
-                  onClick={() => setStatusFilter('all')}
+                  onClick={clearAllFilters}
                   className="px-3 py-1.5 rounded-md bg-white/[0.07] hover:bg-white/[0.12] text-xs text-slate-200 transition-colors"
                 >
-                  Mostrar todos os status
+                  Limpar todos os filtros
                 </button>
               ) : (
                 <button
@@ -1195,9 +1658,9 @@ export default function DeckContentPanel({
 
               <span className="hidden sm:inline">
                 {cardViewMode === 'decks'
-                  ? 'Passe o mouse para folhear as cartas ou clique na caixinha para abrir o baralho'
+                  ? 'Passe o mouse para folhear ou clique na caixinha para abrir'
                   : cardViewMode === 'cards'
-                  ? 'Clique em qualquer cartão para girar em 3D ou arraste para outro deck'
+                  ? 'Clique no cartão para girar em 3D ou classifique abaixo'
                   : 'Arraste pelo ícone lateral para mover para outro deck'}
               </span>
             </div>
@@ -1214,6 +1677,9 @@ export default function DeckContentPanel({
                       description={pack.deck.description}
                       cardCount={pack.cards.length}
                       masteredCount={pack.masteredCount}
+                      unseenCount={pack.unseenCount}
+                      staleCount={pack.staleCount}
+                      errorCardsCount={pack.errorCardsCount}
                       subdeckCount={pack.subdeckCount}
                       previewFront={pack.cards[0]?.front}
                       isOwnGroup={pack.isOwnGroup}
@@ -1313,10 +1779,9 @@ export default function DeckContentPanel({
                   const originNode = tree.nodeMap.get(card.deck_id);
                   const originPath = originNode?.fullPath ?? deck.name;
                   const isChecked = selectedCardIds.has(card.id);
-                  const reviewInfo = formatReviewInfo(
-                    tree.reviewByCardId.get(card.id)
-                  );
+                  const metrics = tree.metricsByCardId.get(card.id);
                   const isFlippedCard = flippedCardIds.has(card.id);
+                  const extraTags = metrics?.extraClassifications ?? [];
 
                   return (
                     <div
@@ -1425,13 +1890,73 @@ export default function DeckContentPanel({
                           isOwn ? deck.name : originNode?.deck.name ?? deck.name
                         }
                         backLabel="Resposta"
-                        statusLabel={reviewInfo.label}
-                        statusTone={reviewInfo.cardTone}
+                        statusLabel={metrics?.unseenLabel ?? 'Nunca visto'}
+                        statusTone={getCardToneFromMetrics(metrics)}
                         cardCounter={`#${String(idx + 1).padStart(2, '0')}`}
                         hint="Clique para virar em 3D"
                         compact
                         className="aspect-[16/10] min-h-[195px]"
                       />
+
+                      {/* Rodapé de Vistos Passados, Acertos/Erros e Classificações Extras */}
+                      <div className="px-1 pt-0.5 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] tabular-nums">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {metrics && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded border font-medium ${metrics.autoClassCls}`}
+                              >
+                                {metrics.autoClassLabel}
+                              </span>
+                            )}
+                            <span className="text-emerald-300/90 font-medium">
+                              ✓ {metrics?.correctCount ?? 0}
+                            </span>
+                            <span className="text-rose-300/90 font-medium">
+                              ✕ {metrics?.errorCount ?? 0}
+                            </span>
+                            {metrics?.accuracyPct !== null && metrics?.accuracyPct !== undefined && (
+                              <span className="text-slate-400">
+                                ({metrics.accuracyPct}%)
+                              </span>
+                            )}
+                          </div>
+
+                          <QuickTagMenu
+                            card={card}
+                            isOpen={openTagMenuCardId === card.id}
+                            onToggleOpen={() =>
+                              setOpenTagMenuCardId((prev) =>
+                                prev === card.id ? null : card.id
+                              )
+                            }
+                            onUpdateClassifications={onUpdateCardClassifications}
+                          />
+                        </div>
+
+                        {extraTags.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {extraTags.map((tagId) => {
+                              const meta = getExtraClassificationMeta(tagId);
+                              return (
+                                <button
+                                  key={tagId}
+                                  type="button"
+                                  onClick={() =>
+                                    setExtraTagFilter(
+                                      extraTagFilter === tagId ? null : tagId
+                                    )
+                                  }
+                                  title="Filtrar por esta classificação"
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] ${meta.chipCls}`}
+                                >
+                                  {meta.shortLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -1443,9 +1968,8 @@ export default function DeckContentPanel({
                   const originNode = tree.nodeMap.get(card.deck_id);
                   const originPath = originNode?.fullPath ?? deck.name;
                   const isChecked = selectedCardIds.has(card.id);
-                  const reviewInfo = formatReviewInfo(
-                    tree.reviewByCardId.get(card.id)
-                  );
+                  const metrics = tree.metricsByCardId.get(card.id);
+                  const extraTags = metrics?.extraClassifications ?? [];
 
                   return (
                     <div
@@ -1512,9 +2036,36 @@ export default function DeckContentPanel({
                             </button>
                           )}
 
-                          <span className={`ml-auto text-[11px] ${reviewInfo.tone}`}>
-                            {reviewInfo.label}
+                          {metrics && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded border text-[10.5px] font-medium ${metrics.autoClassCls}`}
+                            >
+                              {metrics.autoClassLabel}
+                            </span>
+                          )}
+
+                          <span className="text-slate-400 tabular-nums">
+                            {metrics?.unseenLabel ?? 'Nunca visto'}
                           </span>
+
+                          <div className="ml-auto flex items-center gap-2 tabular-nums">
+                            <span className="text-emerald-300/90 font-medium">
+                              ✓ {metrics?.correctCount ?? 0}
+                            </span>
+                            <span className="text-rose-300/90 font-medium">
+                              ✕ {metrics?.errorCount ?? 0}
+                            </span>
+                            <QuickTagMenu
+                              card={card}
+                              isOpen={openTagMenuCardId === card.id}
+                              onToggleOpen={() =>
+                                setOpenTagMenuCardId((prev) =>
+                                  prev === card.id ? null : card.id
+                                )
+                              }
+                              onUpdateClassifications={onUpdateCardClassifications}
+                            />
+                          </div>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-5">
@@ -1536,6 +2087,28 @@ export default function DeckContentPanel({
                             </p>
                           </div>
                         </div>
+
+                        {extraTags.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {extraTags.map((tagId) => {
+                              const meta = getExtraClassificationMeta(tagId);
+                              return (
+                                <button
+                                  key={tagId}
+                                  type="button"
+                                  onClick={() =>
+                                    setExtraTagFilter(
+                                      extraTagFilter === tagId ? null : tagId
+                                    )
+                                  }
+                                  className={`px-1.5 py-0.5 rounded border text-[10px] ${meta.chipCls}`}
+                                >
+                                  {meta.shortLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-col sm:flex-row items-center gap-0.5 shrink-0">

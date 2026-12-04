@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import {
   GraduationCap,
   Layers,
@@ -28,21 +29,45 @@ import {
   LogOut,
   KeyRound,
   Check,
+  Home,
+  CalendarClock,
 } from "lucide-react";
 import { supabase, supabasePublic } from "../../lib/supabase";
 import { AuthModal, type AuthStep } from "../../components/AuthModal";
-import QuestionsTable, { BancoQuestion } from "../../components/banco/QuestionsTable";
-import QuestionResolver from "../../components/banco/QuestionResolver";
-import FixationDashboardView from "../../components/fixacao/FixationDashboardView";
-import { PrintSimuladoModal } from "../../components/banco/PrintSimuladoModal";
-import NotionQuestionTab from "../../components/banco/NotionQuestionTab";
-import CadernosTab from "../../components/banco/CadernosTab";
-import { ModalEditarQuestao } from "../../components/banco/ModalEditarQuestao";
-import VerificadorIDsTab from "../../components/banco/VerificadorIDsTab";
-import StudyCorner3DTab from "../../components/banco/StudyCorner3DTab";
-import FlashcardsView from "../../components/flashcards/FlashcardsView";
+import type { BancoQuestion } from "../../components/banco/QuestionsTable";
 import SimuladosTab from "../../components/banco/SimuladosTab";
-import AdminManagerTab from "../../components/banco/AdminManagerTab";
+import HomeDashboardTab from "../../components/banco/HomeDashboardTab";
+import { formatLocalDateKey, type RawAnswerHistoryRow } from "../../lib/homeDashboardData";
+import {
+  computeLiveTimerMetrics,
+  DEFAULT_STUDY_CYCLE_CONFIG,
+  type ActiveTimerState,
+  type CompletedPendingSession,
+  type PomodoroPhase,
+  type StudyCycleConfig,
+  type StudyPlanEntry,
+  type StudyPlanStatus,
+  type StudyTimeSession,
+} from "../../types/studyPlanner";
+import {
+  apiAdvanceCycleIndex,
+  apiChangeStudyStatus,
+  apiCreateStudyEntry,
+  apiDeleteStudyEntry,
+  apiLogStudySession,
+  apiSaveStudyCycleConfig,
+  apiUpdateStudyEntry,
+  fetchStudyPlannerBundle,
+  readActiveTimerState,
+  readPendingCompletedSession,
+  readStudyCycleCache,
+  readStudyPlannerCache,
+  saveActiveTimerState,
+  savePendingCompletedSession,
+  saveStudyCycleCache,
+  type CreateStudyEntryInput,
+} from "../../services/studyPlannerClient";
+import { type StartIntelligentTimerOptions } from "../../components/banco/StudyIntelligentTimer";
 import {
   DEFAULT_SIMULADOS_CONFIG,
   SIMULADOS_CONFIG_STORAGE_KEY,
@@ -51,6 +76,24 @@ import {
 } from "../../lib/simuladosConfig";
 import { normalizarQuestao, sortQuestoesByOrdem, isQuestaoAnulada } from "../../lib/questionService";
 import { PWAInstallButton } from "../../components/PWAInstallButton";
+
+const QuestionsTable = dynamic(() => import("../../components/banco/QuestionsTable"), { ssr: false });
+const QuestionResolver = dynamic(() => import("../../components/banco/QuestionResolver"), { ssr: false });
+const StudyPlannerTab = dynamic(() => import("../../components/banco/StudyPlannerTab"), { ssr: false });
+const FixationDashboardView = dynamic(() => import("../../components/fixacao/FixationDashboardView"), { ssr: false });
+const PrintSimuladoModal = dynamic(
+  () => import("../../components/banco/PrintSimuladoModal").then((m) => m.PrintSimuladoModal),
+  { ssr: false }
+);
+const NotionQuestionTab = dynamic(() => import("../../components/banco/NotionQuestionTab"), { ssr: false });
+const CadernosTab = dynamic(() => import("../../components/banco/CadernosTab"), { ssr: false });
+const ModalEditarQuestao = dynamic(
+  () => import("../../components/banco/ModalEditarQuestao").then((m) => m.ModalEditarQuestao),
+  { ssr: false }
+);
+const VerificadorIDsTab = dynamic(() => import("../../components/banco/VerificadorIDsTab"), { ssr: false });
+const FlashcardsView = dynamic(() => import("../../components/flashcards/FlashcardsView"), { ssr: false });
+const AdminManagerTab = dynamic(() => import("../../components/banco/AdminManagerTab"), { ssr: false });
 
 // ──────────────────────────────────────────────
 // Types
@@ -69,7 +112,7 @@ export interface QuestionStats {
 /** Mapa questao_id → stats (derivado do histórico completo) */
 type UserAnswers = Record<string, QuestionStats>;
 
-type ActiveTab = "banco" | "resolver" | "simulados" | "fixacao" | "notion" | "flashcards" | "cadernos" | "verificador" | "admin";
+type ActiveTab = "inicio" | "banco" | "planejamento" | "resolver" | "simulados" | "fixacao" | "notion" | "flashcards" | "cadernos" | "verificador" | "admin";
 
 // ──────────────────────────────────────────────
 // Helpers
@@ -140,11 +183,12 @@ export default function BancoPage() {
   const [questions, setQuestions]   = useState<BancoQuestion[]>([]);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
   const [userAnswers, setUserAnswers] = useState<UserAnswers>({});
+  const [rawAnswerRows, setRawAnswerRows] = useState<RawAnswerHistoryRow[]>([]);
   const [duvidas, setDuvidas] = useState<Set<string>>(new Set());
   const [userDifficulties, setUserDifficulties] = useState<Map<string, string>>(new Map());
 
   // UI
-  const [activeTab, setActiveTab]   = useState<ActiveTab>("simulados");
+  const [activeTab, setActiveTab]   = useState<ActiveTab>("inicio");
   const [selectedQuestion, setSelectedQuestion] = useState<BancoQuestion | null>(null);
   const [resolverQueue, setResolverQueue] = useState<BancoQuestion[]>([]);
   const [resolverIndex, setResolverIndex] = useState(0);
@@ -156,6 +200,20 @@ export default function BancoPage() {
   const [editingQuestion, setEditingQuestion] = useState<BancoQuestion | null>(null);
   const [orgNodes, setOrgNodes]     = useState<any[]>([]);
   const [navMenuOpen, setNavMenuOpen] = useState(false);
+  const [studyEntries, setStudyEntries] = useState<StudyPlanEntry[]>(() =>
+    readStudyPlannerCache("guest")
+  );
+  const [cycleConfig, setCycleConfig] = useState<StudyCycleConfig>(() =>
+    readStudyCycleCache("guest") ?? DEFAULT_STUDY_CYCLE_CONFIG
+  );
+  const [loadingStudyEntries, setLoadingStudyEntries] = useState(false);
+  const [activeTimer, setActiveTimer] = useState<ActiveTimerState | null>(() =>
+    readActiveTimerState("guest")
+  );
+  const [pendingCompletion, setPendingCompletion] = useState<CompletedPendingSession | null>(() =>
+    readPendingCompletedSession("guest")
+  );
+  const countdownChimePlayedRef = useRef<string | null>(null);
   const [simuladosConfig, setSimuladosConfig] = useState<SimuladosConfig>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -240,6 +298,436 @@ export default function BancoPage() {
     })();
   }, [user?.email]);
 
+  const plannerUserKey = user?.id || "guest";
+
+  const playSoftTimerChime = useCallback(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      [587.33, 880].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.16);
+        gain.gain.setValueAtTime(0.001, now + i * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.11, now + i * 0.16 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.34);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.16);
+        osc.stop(now + i * 0.16 + 0.36);
+      });
+      window.setTimeout(() => {
+        ctx.close().catch(() => {});
+      }, 1000);
+    } catch {
+      // ignore blocked Web Audio errors
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchStudyPlannerBundle(plannerUserKey).then(({ entries, cycleConfig: loadedCycle }) => {
+      if (cancelled) return;
+      setStudyEntries(entries);
+      setCycleConfig(loadedCycle);
+      setActiveTimer(readActiveTimerState(plannerUserKey));
+      setPendingCompletion(readPendingCompletedSession(plannerUserKey));
+      setLoadingStudyEntries(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [plannerUserKey]);
+
+  useEffect(() => {
+    if (!activeTimer || activeTimer.isPaused) return;
+    if (activeTimer.mode === "stopwatch") return;
+    const intervalId = window.setInterval(() => {
+      const metrics = computeLiveTimerMetrics(activeTimer, Date.now());
+      if (activeTimer.mode === "pomodoro" && metrics.isPhaseFinished) {
+        if (activeTimer.soundEnabled) playSoftTimerChime();
+        const nowIso = new Date().toISOString();
+        const wasFocus = activeTimer.pomodoroPhase === "focus";
+        const nextCycles = wasFocus
+          ? (activeTimer.pomodoroCyclesCompleted || 0) + 1
+          : activeTimer.pomodoroCyclesCompleted || 0;
+        let nextPhase: PomodoroPhase = "focus";
+        if (wasFocus) {
+          const everyN = Math.max(1, activeTimer.pomodoroCyclesBeforeLongBreak || 4);
+          nextPhase = nextCycles % everyN === 0 ? "long_break" : "short_break";
+        }
+        const shouldAutoStart = activeTimer.autoStartBreaks;
+        const nextTimer: ActiveTimerState = {
+          ...activeTimer,
+          pomodoroPhase: nextPhase,
+          pomodoroPhaseStartedAt: nowIso,
+          pomodoroPhaseAccumulatedPauseSeconds: 0,
+          pomodoroCyclesCompleted: nextCycles,
+          isPaused: !shouldAutoStart,
+          currentPauseStartedAt: shouldAutoStart ? null : nowIso,
+          currentPauseReason: shouldAutoStart
+            ? undefined
+            : wasFocus
+            ? "Descanso Pomodoro pronto"
+            : "Novo ciclo de foco pronto",
+          currentPauseKind: shouldAutoStart ? undefined : "pomodoro_break",
+          pauses: shouldAutoStart
+            ? activeTimer.pauses
+            : [
+                ...activeTimer.pauses,
+                {
+                  pausedAt: nowIso,
+                  resumedAt: null,
+                  reason: wasFocus ? "Pausa Pomodoro automática" : "Ciclo de foco pronto",
+                  kind: "pomodoro_break",
+                },
+              ],
+        };
+        setActiveTimer(nextTimer);
+        saveActiveTimerState(plannerUserKey, nextTimer);
+      } else if (
+        activeTimer.mode === "countdown" &&
+        metrics.isPhaseFinished &&
+        countdownChimePlayedRef.current !== activeTimer.sessionId
+      ) {
+        countdownChimePlayedRef.current = activeTimer.sessionId;
+        if (activeTimer.soundEnabled) playSoftTimerChime();
+      }
+    }, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [activeTimer, plannerUserKey, playSoftTimerChime]);
+
+  const handleStartIntelligentTimer = useCallback(
+    (opts: StartIntelligentTimerOptions) => {
+      const nowIso = new Date().toISOString();
+      countdownChimePlayedRef.current = null;
+      const timer: ActiveTimerState = {
+        entryId: opts.entryId ?? null,
+        cycleItemId: opts.cycleItemId ?? null,
+        discipline: opts.discipline,
+        subjectTitle: opts.subjectTitle,
+        sessionId: `sess_${Date.now().toString(36)}`,
+        actionType: opts.actionType,
+        mode: opts.mode,
+        startedAt: nowIso,
+        isPaused: false,
+        currentPauseStartedAt: null,
+        pauses: [],
+        accumulatedPauseSeconds: 0,
+        targetSeconds: Math.max(60, Math.round((opts.targetMinutes || 50) * 60)),
+        pomodoroFocusMinutes: Math.max(5, Math.round(opts.pomodoroFocusMinutes || 25)),
+        pomodoroShortBreakMinutes: Math.max(1, Math.round(opts.pomodoroShortBreakMinutes || 5)),
+        pomodoroLongBreakMinutes: Math.max(5, Math.round(opts.pomodoroLongBreakMinutes || 15)),
+        pomodoroCyclesBeforeLongBreak: Math.max(1, Math.round(opts.pomodoroCyclesBeforeLongBreak || 4)),
+        pomodoroPhase: "focus",
+        pomodoroPhaseStartedAt: nowIso,
+        pomodoroPhaseAccumulatedPauseSeconds: 0,
+        pomodoroCyclesCompleted: 0,
+        soundEnabled: opts.soundEnabled,
+        autoStartBreaks: opts.autoStartBreaks,
+      };
+      setActiveTimer(timer);
+      saveActiveTimerState(plannerUserKey, timer);
+    },
+    [plannerUserKey]
+  );
+
+  const handlePauseStudyTimer = useCallback(
+    (reason?: string) => {
+      setActiveTimer((prev) => {
+        if (!prev || prev.isPaused) return prev;
+        const nowIso = new Date().toISOString();
+        const finalReason = (reason ?? "").trim() || "Pausa manual";
+        const next: ActiveTimerState = {
+          ...prev,
+          isPaused: true,
+          currentPauseStartedAt: nowIso,
+          currentPauseReason: finalReason,
+          currentPauseKind: "manual",
+          pauses: [
+            ...prev.pauses,
+            {
+              pausedAt: nowIso,
+              resumedAt: null,
+              reason: finalReason,
+              kind: "manual",
+            },
+          ],
+        };
+        saveActiveTimerState(plannerUserKey, next);
+        return next;
+      });
+    },
+    [plannerUserKey]
+  );
+
+  const handleResumeStudyTimer = useCallback(() => {
+    setActiveTimer((prev) => {
+      if (!prev || !prev.isPaused) return prev;
+      const nowIso = new Date().toISOString();
+      const pauseDeltaSec = prev.currentPauseStartedAt
+        ? Math.max(0, Math.floor((Date.now() - Date.parse(prev.currentPauseStartedAt)) / 1000))
+        : 0;
+      const updatedPauses = prev.pauses.map((p, idx) =>
+        idx === prev.pauses.length - 1 && !p.resumedAt ? { ...p, resumedAt: nowIso } : p
+      );
+      const next: ActiveTimerState = {
+        ...prev,
+        isPaused: false,
+        currentPauseStartedAt: null,
+        currentPauseReason: undefined,
+        currentPauseKind: undefined,
+        accumulatedPauseSeconds: (prev.accumulatedPauseSeconds || 0) + pauseDeltaSec,
+        pomodoroPhaseAccumulatedPauseSeconds:
+          (prev.pomodoroPhaseAccumulatedPauseSeconds || 0) + pauseDeltaSec,
+        pauses: updatedPauses,
+      };
+      saveActiveTimerState(plannerUserKey, next);
+      return next;
+    });
+  }, [plannerUserKey]);
+
+  const handleAdvancePomodoroPhase = useCallback(() => {
+    setActiveTimer((prev) => {
+      if (!prev) return prev;
+      const nowIso = new Date().toISOString();
+      const pauseDeltaSec =
+        prev.isPaused && prev.currentPauseStartedAt
+          ? Math.max(0, Math.floor((Date.now() - Date.parse(prev.currentPauseStartedAt)) / 1000))
+          : 0;
+      const updatedPauses = prev.isPaused
+        ? prev.pauses.map((p, idx) =>
+            idx === prev.pauses.length - 1 && !p.resumedAt ? { ...p, resumedAt: nowIso } : p
+          )
+        : prev.pauses;
+      const wasFocus = prev.pomodoroPhase === "focus";
+      const nextCycles = wasFocus
+        ? (prev.pomodoroCyclesCompleted || 0) + 1
+        : prev.pomodoroCyclesCompleted || 0;
+      let nextPhase: PomodoroPhase = "focus";
+      if (wasFocus) {
+        const everyN = Math.max(1, prev.pomodoroCyclesBeforeLongBreak || 4);
+        nextPhase = nextCycles % everyN === 0 ? "long_break" : "short_break";
+      }
+      const next: ActiveTimerState = {
+        ...prev,
+        isPaused: false,
+        currentPauseStartedAt: null,
+        currentPauseReason: undefined,
+        currentPauseKind: undefined,
+        accumulatedPauseSeconds: (prev.accumulatedPauseSeconds || 0) + pauseDeltaSec,
+        pauses: updatedPauses,
+        pomodoroPhase: nextPhase,
+        pomodoroPhaseStartedAt: nowIso,
+        pomodoroPhaseAccumulatedPauseSeconds: 0,
+        pomodoroCyclesCompleted: nextCycles,
+      };
+      saveActiveTimerState(plannerUserKey, next);
+      return next;
+    });
+  }, [plannerUserKey]);
+
+  const handleResetCurrentPhase = useCallback(() => {
+    setActiveTimer((prev) => {
+      if (!prev) return prev;
+      const nowIso = new Date().toISOString();
+      const pauseDeltaSec =
+        prev.isPaused && prev.currentPauseStartedAt
+          ? Math.max(0, Math.floor((Date.now() - Date.parse(prev.currentPauseStartedAt)) / 1000))
+          : 0;
+      const updatedPauses = prev.isPaused
+        ? prev.pauses.map((p, idx) =>
+            idx === prev.pauses.length - 1 && !p.resumedAt ? { ...p, resumedAt: nowIso } : p
+          )
+        : prev.pauses;
+      const next: ActiveTimerState = {
+        ...prev,
+        isPaused: false,
+        currentPauseStartedAt: null,
+        currentPauseReason: undefined,
+        currentPauseKind: undefined,
+        accumulatedPauseSeconds: (prev.accumulatedPauseSeconds || 0) + pauseDeltaSec,
+        pauses: updatedPauses,
+        pomodoroPhaseStartedAt: nowIso,
+        pomodoroPhaseAccumulatedPauseSeconds: 0,
+      };
+      saveActiveTimerState(plannerUserKey, next);
+      return next;
+    });
+  }, [plannerUserKey]);
+
+  const handleToggleTimerSound = useCallback(() => {
+    setActiveTimer((prev) => {
+      if (!prev) return prev;
+      const next: ActiveTimerState = { ...prev, soundEnabled: !prev.soundEnabled };
+      saveActiveTimerState(plannerUserKey, next);
+      return next;
+    });
+  }, [plannerUserKey]);
+
+  const handleRequestCompleteTimer = useCallback(() => {
+    if (!activeTimer) return;
+    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    let extraPauseSec = 0;
+    const finalPauses = activeTimer.pauses.map((p, idx) => {
+      if (idx === activeTimer.pauses.length - 1 && !p.resumedAt) {
+        const pStart = Date.parse(p.pausedAt);
+        if (!Number.isNaN(pStart)) {
+          extraPauseSec = Math.max(0, Math.floor((nowMs - pStart) / 1000));
+        }
+        return { ...p, resumedAt: nowIso };
+      }
+      return p;
+    });
+
+    const totalPausedSeconds =
+      (activeTimer.accumulatedPauseSeconds || 0) + extraPauseSec;
+    const startMs = Date.parse(activeTimer.startedAt);
+    const totalElapsedSeconds = Math.max(
+      1,
+      Math.floor((nowMs - (Number.isNaN(startMs) ? nowMs : startMs)) / 1000)
+    );
+    const activeSeconds = Math.max(1, totalElapsedSeconds - totalPausedSeconds);
+
+    const completedSession: StudyTimeSession = {
+      id: activeTimer.sessionId,
+      actionType: activeTimer.actionType,
+      startedAt: activeTimer.startedAt,
+      endedAt: nowIso,
+      activeSeconds,
+      pausedSeconds: totalPausedSeconds,
+      pauseCount: finalPauses.length,
+      pauses: finalPauses,
+      timerMode: activeTimer.mode,
+      targetMinutes: Math.max(1, Math.round((activeTimer.targetSeconds || 0) / 60)),
+      pomodoroFocusMinutes:
+        activeTimer.mode === "pomodoro" ? activeTimer.pomodoroFocusMinutes : undefined,
+      pomodoroBreakMinutes:
+        activeTimer.mode === "pomodoro" ? activeTimer.pomodoroShortBreakMinutes : undefined,
+      pomodoroCyclesCompleted:
+        activeTimer.mode === "pomodoro" ? activeTimer.pomodoroCyclesCompleted : undefined,
+      discipline: activeTimer.discipline,
+      subjectHint: activeTimer.subjectTitle,
+    };
+
+    const pending: CompletedPendingSession = {
+      session: completedSession,
+      suggestedEntryId: activeTimer.entryId ?? null,
+      cycleItemId: activeTimer.cycleItemId ?? null,
+      discipline: activeTimer.discipline,
+      subjectTitle: activeTimer.subjectTitle,
+    };
+
+    setActiveTimer(null);
+    saveActiveTimerState(plannerUserKey, null);
+    setPendingCompletion(pending);
+    savePendingCompletedSession(plannerUserKey, pending);
+  }, [activeTimer, plannerUserKey]);
+
+  const handleCancelStudyTimer = useCallback(() => {
+    setActiveTimer(null);
+    saveActiveTimerState(plannerUserKey, null);
+  }, [plannerUserKey]);
+
+  const handleLinkPendingToExistingEntry = useCallback(
+    async (entryId: string, enrichedSession: StudyTimeSession, advanceCycle: boolean) => {
+      const updatedList = await apiLogStudySession(
+        plannerUserKey,
+        entryId,
+        enrichedSession
+      );
+      setStudyEntries(updatedList);
+      if (advanceCycle) {
+        const nextCycle = await apiAdvanceCycleIndex(plannerUserKey);
+        setCycleConfig(nextCycle);
+      }
+      setPendingCompletion(null);
+      savePendingCompletedSession(plannerUserKey, null);
+    },
+    [plannerUserKey]
+  );
+
+  const handleCreateEntryFromPendingSession = useCallback(
+    async (input: CreateStudyEntryInput, advanceCycle: boolean) => {
+      const updatedList = await apiCreateStudyEntry(plannerUserKey, input);
+      setStudyEntries(updatedList);
+      if (advanceCycle) {
+        const nextCycle = await apiAdvanceCycleIndex(plannerUserKey);
+        setCycleConfig(nextCycle);
+      }
+      setPendingCompletion(null);
+      savePendingCompletedSession(plannerUserKey, null);
+    },
+    [plannerUserKey]
+  );
+
+  const handleDismissPendingCompletion = useCallback(() => {
+    setPendingCompletion(null);
+    savePendingCompletedSession(plannerUserKey, null);
+  }, [plannerUserKey]);
+
+  const handleSaveCycleConfig = useCallback(
+    async (next: StudyCycleConfig) => {
+      setCycleConfig(next);
+      saveStudyCycleCache(plannerUserKey, next);
+      const saved = await apiSaveStudyCycleConfig(plannerUserKey, next);
+      setCycleConfig(saved);
+    },
+    [plannerUserKey]
+  );
+
+  const handleCreateStudyEntry = useCallback(
+    async (input: CreateStudyEntryInput) => {
+      const updated = await apiCreateStudyEntry(plannerUserKey, input);
+      setStudyEntries(updated);
+    },
+    [plannerUserKey]
+  );
+
+  const handleUpdateStudyEntry = useCallback(
+    async (entryId: string, patch: Partial<StudyPlanEntry>) => {
+      const updated = await apiUpdateStudyEntry(plannerUserKey, entryId, patch);
+      setStudyEntries(updated);
+    },
+    [plannerUserKey]
+  );
+
+  const handleChangeStudyStatus = useCallback(
+    async (entryId: string, status: StudyPlanStatus) => {
+      const updated = await apiChangeStudyStatus(plannerUserKey, entryId, status);
+      setStudyEntries(updated);
+    },
+    [plannerUserKey]
+  );
+
+  const handleLogManualStudySession = useCallback(
+    async (entryId: string, session: StudyTimeSession) => {
+      const updated = await apiLogStudySession(plannerUserKey, entryId, session);
+      setStudyEntries(updated);
+    },
+    [plannerUserKey]
+  );
+
+  const handleDeleteStudyEntry = useCallback(
+    async (entryId: string) => {
+      const updated = await apiDeleteStudyEntry(plannerUserKey, entryId);
+      setStudyEntries(updated);
+      if (activeTimer?.entryId === entryId) {
+        setActiveTimer(null);
+        saveActiveTimerState(plannerUserKey, null);
+      }
+    },
+    [activeTimer?.entryId, plannerUserKey]
+  );
+
   // ── Auth ──────────────────────────────────
   useEffect(() => {
     supabase.auth.getSession()
@@ -317,7 +805,9 @@ export default function BancoPage() {
         .eq("User", userId);          // coluna "User" conforme screenshot
 
       if (error) throw error;
-      setUserAnswers(buildStatsMap(data || []));
+      const rows = (data || []) as RawAnswerHistoryRow[];
+      setRawAnswerRows(rows);
+      setUserAnswers(buildStatsMap(rows));
     } catch (err: any) {
       console.error("Erro ao carregar histórico:", err.message);
     }
@@ -461,6 +951,7 @@ export default function BancoPage() {
       fetchUserDifficulties(user.id);
     } else {
       setUserAnswers({});
+      setRawAnswerRows([]);
       setDuvidas(new Set());
       setUserDifficulties(new Map());
     }
@@ -520,7 +1011,7 @@ export default function BancoPage() {
     if (isQuestaoAnulada(targetQ)) return;
     setIsSaving(true);
     const now   = new Date();
-    const date  = now.toISOString().slice(0, 10);          // "2026-07-19"
+    const date  = formatLocalDateKey(now);
     const time  = now.toTimeString().slice(0, 8);          // "14:13:00"
 
     try {
@@ -536,6 +1027,17 @@ export default function BancoPage() {
       if (error) throw error;
 
       // Atualiza estado local imediatamente (sem re-fetch)
+      setRawAnswerRows((prev) => [
+        ...prev,
+        {
+          questao_id: questionId,
+          resposta_usuario: answer,
+          correto: isCorrect ? "Sim" : "Não",
+          data: date,
+          horario: time,
+          status: isCorrect ? "Acertei" : "Errei",
+        },
+      ]);
       setUserAnswers(prev => {
         const existing = prev[String(questionId)];
         const errorCount   = (existing?.errorCount   ?? 0) + (isCorrect ? 0 : 1);
@@ -688,7 +1190,12 @@ export default function BancoPage() {
     setUser(null);
   };
 
-  const displayName = user?.user_metadata?.display_name || user?.email?.split("@")[0] || "Usuário";
+  const displayName =
+    user?.user_metadata?.display_name ||
+    user?.user_metadata?.full_name ||
+    user?.user_metadata?.name ||
+    user?.email?.split("@")[0] ||
+    "Estudante";
 
   // QuestionsTable usa { isCorrect, answer, timestamp } — extraímos da última resposta
   const tableAnswers: Record<string, { isCorrect: boolean; answer: string; timestamp: number }> =
@@ -719,7 +1226,7 @@ export default function BancoPage() {
 
   const ADMIN_ONLY_TABS: ActiveTab[] = ["notion", "flashcards", "cadernos", "verificador", "admin"];
   const effectiveTab: ActiveTab =
-    !isAdmin && ADMIN_ONLY_TABS.includes(activeTab) ? "simulados" : activeTab;
+    !isAdmin && ADMIN_ONLY_TABS.includes(activeTab) ? "inicio" : activeTab;
 
   useEffect(() => {
     if (!navMenuOpen) return;
@@ -732,6 +1239,9 @@ export default function BancoPage() {
 
   const navTabs = useMemo(
     () => [
+      { id: "inicio" as ActiveTab, icon: Home, label: "Início" },
+      { id: "banco" as ActiveTab, icon: Target, label: "Questões", count: questions.length },
+      { id: "planejamento" as ActiveTab, icon: CalendarClock, label: "Plano de Estudos", count: studyEntries.length },
       { id: "resolver" as ActiveTab, icon: Layers, label: "Questão Ativa", badge: selectedQuestion ? "●" : null },
       { id: "simulados" as ActiveTab, icon: ClipboardList, label: "Simulados", count: provasDisponiveis.length },
       ...(isAdmin
@@ -744,7 +1254,7 @@ export default function BancoPage() {
           ]
         : []),
     ],
-    [isAdmin, provasDisponiveis.length, selectedQuestion]
+    [isAdmin, provasDisponiveis.length, questions.length, selectedQuestion, studyEntries.length]
   );
 
   const currentTabMeta = navTabs.find((t) => t.id === effectiveTab);
@@ -1030,6 +1540,53 @@ export default function BancoPage() {
 
         {/* Main */}
         <main className="flex-1 min-w-0 w-full max-w-[1860px] mx-auto px-2.5 sm:px-6 lg:px-8 py-3 sm:py-5 overflow-x-clip">
+          {/* ── INÍCIO ── */}
+          {effectiveTab === "inicio" && (
+            <HomeDashboardTab
+              userName={displayName}
+              isLoggedIn={Boolean(user)}
+              isAdmin={isAdmin}
+              totalQuestionsCount={questions.length}
+              rawAnswerRows={rawAnswerRows}
+              studyEntries={studyEntries}
+              onOpenAuth={() => {
+                setAuthInitialStep("signin");
+                setShowAuthModal(true);
+              }}
+              onGoToQuestoes={() => setActiveTab("banco")}
+              onGoToPlanner={() => setActiveTab("planejamento")}
+              onGoToFlashcards={isAdmin ? () => setActiveTab("flashcards") : undefined}
+            />
+          )}
+
+          {/* ── PLANO DE ESTUDOS ── */}
+          {effectiveTab === "planejamento" && (
+            <StudyPlannerTab
+              entries={studyEntries}
+              cycleConfig={cycleConfig}
+              loading={loadingStudyEntries}
+              activeTimer={activeTimer}
+              pendingCompletion={pendingCompletion}
+              onStartIntelligentTimer={handleStartIntelligentTimer}
+              onPauseTimer={handlePauseStudyTimer}
+              onResumeTimer={handleResumeStudyTimer}
+              onAdvancePomodoroPhase={handleAdvancePomodoroPhase}
+              onResetCurrentPhase={handleResetCurrentPhase}
+              onRequestCompleteTimer={handleRequestCompleteTimer}
+              onCancelTimer={handleCancelStudyTimer}
+              onToggleTimerSound={handleToggleTimerSound}
+              onLinkPendingToExistingEntry={handleLinkPendingToExistingEntry}
+              onCreateEntryFromPendingSession={handleCreateEntryFromPendingSession}
+              onDismissPendingCompletion={handleDismissPendingCompletion}
+              onCreateEntry={handleCreateStudyEntry}
+              onUpdateEntry={handleUpdateStudyEntry}
+              onChangeStatus={handleChangeStudyStatus}
+              onLogManualSession={handleLogManualStudySession}
+              onDeleteEntry={handleDeleteStudyEntry}
+              onSaveCycleConfig={handleSaveCycleConfig}
+            />
+          )}
+
           {/* ── BANCO ── */}
           {effectiveTab === "banco" && (
             <div>

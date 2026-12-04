@@ -1,12 +1,17 @@
 import {
+  AutoPerformanceClass,
+  CardHistoryMetrics,
   CardReviewRecord,
   DeckRecord,
   DeckStats,
   DeckTreeNode,
+  EXTRA_CLASSIFICATION_PRESETS,
+  ExtraClassificationPreset,
   FlashcardRecord,
   SearchResultItem,
   TreeExportDeckNode,
   TreeExportPayload,
+  UnseenTimeBucket,
 } from '@/types/flashcardTree';
 
 export interface BuiltTreeResult {
@@ -14,11 +19,204 @@ export interface BuiltTreeResult {
   nodeMap: Map<string, DeckTreeNode>;
   deckMap: Map<string, DeckRecord>;
   reviewByCardId: Map<string, CardReviewRecord>;
+  metricsByCardId: Map<string, CardHistoryMetrics>;
   globalStats: {
     totalDecks: number;
     totalCards: number;
     masteredCards: number;
+    unseenCards: number;
+    staleCards: number;
+    errorCards: number;
+    totalCorrectSum: number;
+    totalErrorSum: number;
     lastActivityAt: string | null;
+  };
+}
+
+const PRESET_MAP = new Map<string, ExtraClassificationPreset>(
+  EXTRA_CLASSIFICATION_PRESETS.map((p) => [p.id, p])
+);
+
+export function getExtraClassificationMeta(id: string): {
+  id: string;
+  label: string;
+  shortLabel: string;
+  description: string;
+  chipCls: string;
+} {
+  const preset = PRESET_MAP.get(id);
+  if (preset) return preset;
+  const cleanLabel = id.trim();
+  return {
+    id: cleanLabel,
+    label: cleanLabel,
+    shortLabel: cleanLabel,
+    description: 'Classificação personalizada',
+    chipCls: 'border-white/[0.16] bg-white/[0.06] text-slate-200',
+  };
+}
+
+export function normalizeClassifications(raw?: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+export function formatUnseenDuration(msElapsed: number): string {
+  const mins = Math.floor(msElapsed / 60000);
+  if (mins < 2) return 'Visto agora';
+  if (mins < 60) return `Visto há ${mins} min`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `Visto há ${hours}h`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'Sem ver há 1 dia';
+  return `Sem ver há ${days} dias`;
+}
+
+export function getCardHistoryMetrics(
+  card: FlashcardRecord,
+  review: CardReviewRecord | undefined,
+  nowMs = Date.now()
+): CardHistoryMetrics {
+  const extraClassifications = normalizeClassifications(card.classifications);
+
+  if (!review) {
+    return {
+      lastSeenAt: null,
+      hoursUnseen: null,
+      daysUnseen: null,
+      unseenBucket: 'unseen',
+      unseenLabel: 'Nunca visto',
+      viewsCount: 0,
+      correctCount: 0,
+      errorCount: 0,
+      accuracyPct: null,
+      lastOutcome: null,
+      autoClass: 'nunca_visto',
+      autoClassLabel: 'Nunca visto',
+      autoClassCls: 'border-white/[0.12] bg-white/[0.05] text-slate-300',
+      extraClassifications,
+    };
+  }
+
+  const history = Array.isArray(review.response_history)
+    ? review.response_history
+    : [];
+
+  let computedCorrect = 0;
+  let computedError = 0;
+  for (const entry of history) {
+    const isWrong =
+      entry.outcome === 'wrong' ||
+      (!entry.outcome && (entry.confidence <= 1 || entry.review_status === 'learning'));
+    if (isWrong) computedError += 1;
+    else computedCorrect += 1;
+  }
+
+  const correctCount =
+    typeof review.correct_count === 'number'
+      ? Math.max(review.correct_count, computedCorrect)
+      : computedCorrect > 0 || computedError > 0
+      ? computedCorrect
+      : review.review_status === 'mastered' || review.review_status === 'reviewing'
+      ? 1
+      : 0;
+
+  const errorCount =
+    typeof review.error_count === 'number'
+      ? Math.max(review.error_count, computedError)
+      : computedCorrect > 0 || computedError > 0
+      ? computedError
+      : review.review_status === 'learning'
+      ? 1
+      : 0;
+
+  const viewsCount =
+    typeof review.views_count === 'number'
+      ? Math.max(review.views_count, correctCount + errorCount, 1)
+      : Math.max(history.length, correctCount + errorCount, 1);
+
+  const totalAttempts = correctCount + errorCount;
+  const accuracyPct =
+    totalAttempts > 0 ? Math.round((correctCount / totalAttempts) * 100) : null;
+
+  const lastEntry = history.length > 0 ? history[history.length - 1] : null;
+  const lastOutcome: 'right' | 'wrong' | null = lastEntry
+    ? lastEntry.outcome === 'wrong' ||
+      (!lastEntry.outcome &&
+        (lastEntry.confidence <= 1 || lastEntry.review_status === 'learning'))
+      ? 'wrong'
+      : 'right'
+    : review.review_status === 'learning'
+    ? 'wrong'
+    : 'right';
+
+  const lastSeenAt = review.reviewed_at || lastEntry?.reviewed_at || null;
+  const parsedMs = lastSeenAt ? Date.parse(lastSeenAt) : NaN;
+  const elapsedMs = Number.isNaN(parsedMs) ? 0 : Math.max(0, nowMs - parsedMs);
+  const hoursUnseen = Math.floor(elapsedMs / 3600000);
+  const daysUnseen = Math.floor(elapsedMs / 86400000);
+
+  let unseenBucket: UnseenTimeBucket = 'recent';
+  if (daysUnseen >= 30) unseenBucket = 'days_30_plus';
+  else if (daysUnseen >= 15) unseenBucket = 'days_15_30';
+  else if (daysUnseen >= 7) unseenBucket = 'days_7_14';
+  else if (daysUnseen >= 2) unseenBucket = 'days_2_6';
+
+  const unseenLabel = formatUnseenDuration(elapsedMs);
+
+  // Classificação automática combinando erros, acertos e tempo sem ver
+  let autoClass: AutoPerformanceClass = 'recente';
+  let autoClassLabel = 'Recente';
+  let autoClassCls = 'border-blue-500/30 bg-blue-500/10 text-blue-200';
+
+  if (
+    (errorCount >= 2 && errorCount >= correctCount) ||
+    (lastOutcome === 'wrong' && errorCount >= 2)
+  ) {
+    autoClass = 'critico';
+    autoClassLabel = 'Crítico (Muitos erros)';
+    autoClassCls = 'border-rose-500/40 bg-rose-500/15 text-rose-200';
+  } else if (daysUnseen >= 7) {
+    autoClass = 'esquecido';
+    autoClassLabel = `Sem ver (${daysUnseen}d)`;
+    autoClassCls = 'border-amber-500/40 bg-amber-500/15 text-amber-200';
+  } else if (errorCount > 0 || lastOutcome === 'wrong' || review.confidence <= 2) {
+    autoClass = 'atencao';
+    autoClassLabel = 'Em atenção';
+    autoClassCls = 'border-orange-500/35 bg-orange-500/12 text-orange-200';
+  } else if (
+    (correctCount >= 2 || review.review_status === 'mastered') &&
+    (accuracyPct === null || accuracyPct >= 75)
+  ) {
+    autoClass = 'consolidado';
+    autoClassLabel = 'Consolidado';
+    autoClassCls = 'border-emerald-500/35 bg-emerald-500/12 text-emerald-200';
+  }
+
+  return {
+    lastSeenAt,
+    hoursUnseen,
+    daysUnseen,
+    unseenBucket,
+    unseenLabel,
+    viewsCount,
+    correctCount,
+    errorCount,
+    accuracyPct,
+    lastOutcome,
+    autoClass,
+    autoClassLabel,
+    autoClassCls,
+    extraClassifications,
   };
 }
 
@@ -37,7 +235,6 @@ export function sortDecks(decks: DeckRecord[]): DeckRecord[] {
 
 /**
  * Verifica se `candidateParentId` é o próprio `movingDeckId` ou qualquer descendente dele.
- * Essencial para evitar ciclos na árvore (ex.: mover pai para dentro de filho/neto).
  */
 export function isDeckDescendantOrSelf(
   decks: DeckRecord[],
@@ -55,7 +252,7 @@ export function isDeckDescendantOrSelf(
 
   while (cursor) {
     if (cursor === movingDeckId) return true;
-    if (visited.has(cursor)) return true; // ciclo pré-existente protegido
+    if (visited.has(cursor)) return true;
     visited.add(cursor);
     cursor = byId.get(cursor)?.parent_id ?? null;
   }
@@ -124,12 +321,13 @@ function maxTimestamp(a: string | null, b: string | null): string | null {
 }
 
 /**
- * Constrói a árvore recursiva completa com estatísticas próprias e consolidadas de descendentes.
+ * Constrói a árvore recursiva completa com métricas de Vistos Passados, Acertos, Erros e Classificações.
  */
 export function buildDeckTree(
   decks: DeckRecord[],
   flashcards: FlashcardRecord[],
-  reviews: CardReviewRecord[]
+  reviews: CardReviewRecord[],
+  nowMs = Date.now()
 ): BuiltTreeResult {
   const sortedDecks = sortDecks(decks);
   const deckMap = new Map<string, DeckRecord>();
@@ -143,11 +341,13 @@ export function buildDeckTree(
     }
   }
 
+  const metricsByCardId = new Map<string, CardHistoryMetrics>();
   const cardsByDeckId = new Map<string, FlashcardRecord[]>();
   for (const c of flashcards) {
     const list = cardsByDeckId.get(c.deck_id) ?? [];
     list.push(c);
     cardsByDeckId.set(c.deck_id, list);
+    metricsByCardId.set(c.id, getCardHistoryMetrics(c, reviewByCardId.get(c.id), nowMs));
   }
 
   const childrenByParentId = new Map<string | null, DeckRecord[]>();
@@ -167,29 +367,42 @@ export function buildDeckTree(
     visited: Set<string>
   ): DeckTreeNode {
     const breadcrumb = [...ancestors, deck];
-    const fullPath = breadcrumb.map(b => b.name).join(' / ');
+    const fullPath = breadcrumb.map((b) => b.name).join(' / ');
     const nextVisited = new Set(visited);
     nextVisited.add(deck.id);
 
     const rawChildren = (childrenByParentId.get(deck.id) ?? []).filter(
-      child => !nextVisited.has(child.id)
+      (child) => !nextVisited.has(child.id)
     );
-    const children = rawChildren.map(child =>
+    const children = rawChildren.map((child) =>
       buildNode(child, depth + 1, breadcrumb, nextVisited)
     );
 
     const ownCards = cardsByDeckId.get(deck.id) ?? [];
     let ownMastered = 0;
     let ownLearning = 0;
+    let ownUnseen = 0;
+    let ownStale = 0;
+    let ownErrorCards = 0;
+    let ownCorrectSum = 0;
+    let ownErrorSum = 0;
     let lastActivityAt: string | null = deck.updated_at || deck.created_at || null;
 
     for (const card of ownCards) {
       lastActivityAt = maxTimestamp(lastActivityAt, card.updated_at || card.created_at);
       const rev = reviewByCardId.get(card.id);
+      const metrics = metricsByCardId.get(card.id);
       if (rev) {
         lastActivityAt = maxTimestamp(lastActivityAt, rev.reviewed_at);
-        if (rev.review_status === 'mastered') ownMastered += 1;
-        else if (rev.review_status === 'learning' || rev.review_status === 'reviewing') {
+      }
+      if (metrics) {
+        ownCorrectSum += metrics.correctCount;
+        ownErrorSum += metrics.errorCount;
+        if (metrics.unseenBucket === 'unseen') ownUnseen += 1;
+        if (metrics.daysUnseen !== null && metrics.daysUnseen >= 7) ownStale += 1;
+        if (metrics.errorCount > 0) ownErrorCards += 1;
+        if (metrics.autoClass === 'consolidado') ownMastered += 1;
+        else if (metrics.autoClass === 'critico' || metrics.autoClass === 'atencao') {
           ownLearning += 1;
         }
       }
@@ -199,12 +412,22 @@ export function buildDeckTree(
     let totalSubdecksCount = children.length;
     let masteredCount = ownMastered;
     let learningCount = ownLearning;
+    let unseenCount = ownUnseen;
+    let staleCount = ownStale;
+    let errorCardsCount = ownErrorCards;
+    let totalCorrectSum = ownCorrectSum;
+    let totalErrorSum = ownErrorSum;
 
     for (const child of children) {
       descendantCardsCount += child.stats.totalCardsCount;
       totalSubdecksCount += child.stats.totalSubdecksCount;
       masteredCount += child.stats.masteredCount;
       learningCount += child.stats.learningCount;
+      unseenCount += child.stats.unseenCount;
+      staleCount += child.stats.staleCount;
+      errorCardsCount += child.stats.errorCardsCount;
+      totalCorrectSum += child.stats.totalCorrectSum;
+      totalErrorSum += child.stats.totalErrorSum;
       lastActivityAt = maxTimestamp(lastActivityAt, child.stats.lastActivityAt);
     }
 
@@ -216,6 +439,11 @@ export function buildDeckTree(
       totalSubdecksCount,
       masteredCount,
       learningCount,
+      unseenCount,
+      staleCount,
+      errorCardsCount,
+      totalCorrectSum,
+      totalErrorSum,
       lastActivityAt,
     };
 
@@ -233,12 +461,22 @@ export function buildDeckTree(
   }
 
   const rootDecks = childrenByParentId.get(null) ?? [];
-  const roots = rootDecks.map(d => buildNode(d, 0, [], new Set()));
+  const roots = rootDecks.map((d) => buildNode(d, 0, [], new Set()));
 
   let globalMastered = 0;
+  let globalUnseen = 0;
+  let globalStale = 0;
+  let globalErrorCards = 0;
+  let globalCorrectSum = 0;
+  let globalErrorSum = 0;
   let globalLast: string | null = null;
   for (const r of roots) {
     globalMastered += r.stats.masteredCount;
+    globalUnseen += r.stats.unseenCount;
+    globalStale += r.stats.staleCount;
+    globalErrorCards += r.stats.errorCardsCount;
+    globalCorrectSum += r.stats.totalCorrectSum;
+    globalErrorSum += r.stats.totalErrorSum;
     globalLast = maxTimestamp(globalLast, r.stats.lastActivityAt);
   }
 
@@ -247,18 +485,23 @@ export function buildDeckTree(
     nodeMap,
     deckMap,
     reviewByCardId,
+    metricsByCardId,
     globalStats: {
       totalDecks: sortedDecks.length,
       totalCards: flashcards.length,
       masteredCards: globalMastered,
+      unseenCards: globalUnseen,
+      staleCards: globalStale,
+      errorCards: globalErrorCards,
+      totalCorrectSum: globalCorrectSum,
+      totalErrorSum: globalErrorSum,
       lastActivityAt: globalLast,
     },
   };
 }
 
 /**
- * Pesquisa global ou contextual (filtrada por subárvore quando `scopeDeckId` é informado).
- * Localiza decks, subdecks, conteúdo da frente e conteúdo do verso com caminho completo.
+ * Pesquisa global ou contextual (localiza decks, frente, verso e classificações extras).
  */
 export function searchTree(
   query: string,
@@ -307,6 +550,14 @@ export function searchTree(
     const matchedFields: string[] = [];
     if (card.front.toLowerCase().includes(q)) matchedFields.push('Frente');
     if (card.back.toLowerCase().includes(q)) matchedFields.push('Verso');
+    const tags = normalizeClassifications(card.classifications);
+    if (
+      tags.some((t) =>
+        getExtraClassificationMeta(t).label.toLowerCase().includes(q)
+      )
+    ) {
+      matchedFields.push('Classificação');
+    }
 
     if (matchedFields.length > 0) {
       results.push({
@@ -342,9 +593,12 @@ export function exportSubtreeToJson(
   }
 
   function serializeNode(node: DeckTreeNode): TreeExportDeckNode {
-    const cards = (cardsByDeck.get(node.deck.id) ?? []).map(c => ({
+    const cards = (cardsByDeck.get(node.deck.id) ?? []).map((c) => ({
       front: c.front,
       back: c.back,
+      ...(normalizeClassifications(c.classifications).length > 0
+        ? { classifications: normalizeClassifications(c.classifications) }
+        : {}),
     }));
     return {
       name: node.deck.name,

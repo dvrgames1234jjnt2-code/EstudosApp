@@ -16,6 +16,7 @@ import {
 import {
   collectSubtreeDeckIds,
   isDeckDescendantOrSelf,
+  normalizeClassifications,
   sortDecks,
 } from '@/lib/flashcardTreeEngine';
 
@@ -422,6 +423,7 @@ export async function duplicateDeckSubtree(input: {
         deck_id: newId,
         front: card.front,
         back: card.back,
+        classifications: normalizeClassifications(card.classifications),
         created_at: now,
         updated_at: now,
       });
@@ -543,6 +545,7 @@ export async function createCard(input: {
   deck_id: string;
   front: string;
   back: string;
+  classifications?: string[];
 }): Promise<{ snapshot: FlashcardTreeSnapshot; createdId: string }> {
   const front = (input.front || '').trim();
   const back = (input.back || '').trim();
@@ -550,19 +553,32 @@ export async function createCard(input: {
     throw new StoreValidationError('Frente e verso do flashcard são obrigatórios.');
   }
 
+  const classifications = normalizeClassifications(input.classifications);
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
 
   if (await isSupabaseHierarchicalReady()) {
     const sb = getServerSupabase()!;
-    const { error } = await sb.from('flashcards').insert({
+    let { error } = await sb.from('flashcards').insert({
       id,
       deck_id: input.deck_id,
       front,
       back,
+      classifications,
       created_at: now,
       updated_at: now,
     });
+    if (error && /classifications/i.test(error.message)) {
+      const retry = await sb.from('flashcards').insert({
+        id,
+        deck_id: input.deck_id,
+        front,
+        back,
+        created_at: now,
+        updated_at: now,
+      });
+      error = retry.error;
+    }
     if (error) throw new StoreValidationError(error.message, 500);
     return { snapshot: await getTreeSnapshot(), createdId: id };
   }
@@ -576,6 +592,7 @@ export async function createCard(input: {
     deck_id: input.deck_id,
     front,
     back,
+    classifications,
     created_at: now,
     updated_at: now,
   });
@@ -588,6 +605,7 @@ export async function updateCard(input: {
   front?: string;
   back?: string;
   deck_id?: string;
+  classifications?: string[];
 }): Promise<FlashcardTreeSnapshot> {
   const now = new Date().toISOString();
 
@@ -605,8 +623,17 @@ export async function updateCard(input: {
       patch.back = b;
     }
     if (input.deck_id !== undefined) patch.deck_id = input.deck_id;
+    if (input.classifications !== undefined) {
+      patch.classifications = normalizeClassifications(input.classifications);
+    }
 
-    const { error } = await sb.from('flashcards').update(patch).eq('id', input.id);
+    let { error } = await sb.from('flashcards').update(patch).eq('id', input.id);
+    if (error && /classifications/i.test(error.message)) {
+      const fallbackPatch = { ...patch };
+      delete fallbackPatch.classifications;
+      const retry = await sb.from('flashcards').update(fallbackPatch).eq('id', input.id);
+      error = retry.error;
+    }
     if (error) throw new StoreValidationError(error.message, 500);
     return getTreeSnapshot();
   }
@@ -631,9 +658,22 @@ export async function updateCard(input: {
     }
     card.deck_id = input.deck_id;
   }
+  if (input.classifications !== undefined) {
+    card.classifications = normalizeClassifications(input.classifications);
+  }
   card.updated_at = now;
   await writeLocalStore(store);
   return getTreeSnapshot();
+}
+
+export async function updateCardClassifications(input: {
+  card_id: string;
+  classifications: string[];
+}): Promise<FlashcardTreeSnapshot> {
+  return updateCard({
+    id: input.card_id,
+    classifications: normalizeClassifications(input.classifications),
+  });
 }
 
 export async function moveCards(input: {
@@ -697,10 +737,12 @@ export async function recordCardReview(input: {
 }): Promise<FlashcardTreeSnapshot> {
   const now = new Date().toISOString();
   const confidence = Math.max(0, Math.min(4, Math.round(input.confidence)));
+  const isWrong = confidence <= 1 || input.review_status === 'learning';
   const entry: ReviewResponseEntry = {
     reviewed_at: now,
     review_status: input.review_status,
     confidence,
+    outcome: isWrong ? 'wrong' : 'right',
   };
 
   if (await isSupabaseHierarchicalReady()) {
@@ -715,24 +757,69 @@ export async function recordCardReview(input: {
       const prevHistory = Array.isArray(existing.response_history)
         ? (existing.response_history as ReviewResponseEntry[])
         : [];
-      await sb
+      const nextViews =
+        (typeof existing.views_count === 'number'
+          ? existing.views_count
+          : prevHistory.length) + 1;
+      const nextCorrect =
+        (typeof existing.correct_count === 'number'
+          ? existing.correct_count
+          : prevHistory.filter(
+              (h) => h.outcome !== 'wrong' && h.confidence > 1
+            ).length) + (isWrong ? 0 : 1);
+      const nextError =
+        (typeof existing.error_count === 'number'
+          ? existing.error_count
+          : prevHistory.filter(
+              (h) => h.outcome === 'wrong' || h.confidence <= 1
+            ).length) + (isWrong ? 1 : 0);
+
+      const { error } = await sb
         .from('card_reviews')
         .update({
           review_status: input.review_status,
           confidence,
+          views_count: nextViews,
+          correct_count: nextCorrect,
+          error_count: nextError,
           reviewed_at: now,
-          response_history: [...prevHistory.slice(-24), entry],
+          response_history: [...prevHistory.slice(-199), entry],
         })
         .eq('id', existing.id);
+
+      if (error && /views_count|correct_count|error_count/i.test(error.message)) {
+        await sb
+          .from('card_reviews')
+          .update({
+            review_status: input.review_status,
+            confidence,
+            reviewed_at: now,
+            response_history: [...prevHistory.slice(-199), entry],
+          })
+          .eq('id', existing.id);
+      }
     } else {
-      await sb.from('card_reviews').insert({
+      const { error } = await sb.from('card_reviews').insert({
         id: crypto.randomUUID(),
         card_id: input.card_id,
         review_status: input.review_status,
         confidence,
+        views_count: 1,
+        correct_count: isWrong ? 0 : 1,
+        error_count: isWrong ? 1 : 0,
         reviewed_at: now,
         response_history: [entry],
       });
+      if (error && /views_count|correct_count|error_count/i.test(error.message)) {
+        await sb.from('card_reviews').insert({
+          id: crypto.randomUUID(),
+          card_id: input.card_id,
+          review_status: input.review_status,
+          confidence,
+          reviewed_at: now,
+          response_history: [entry],
+        });
+      }
     }
     return getTreeSnapshot();
   }
@@ -740,16 +827,39 @@ export async function recordCardReview(input: {
   const store = await readLocalStore();
   const existing = store.reviews.find(r => r.card_id === input.card_id);
   if (existing) {
+    const prevViews =
+      typeof existing.views_count === 'number'
+        ? existing.views_count
+        : existing.response_history.length;
+    const prevCorrect =
+      typeof existing.correct_count === 'number'
+        ? existing.correct_count
+        : existing.response_history.filter(
+            (h) => h.outcome !== 'wrong' && h.confidence > 1
+          ).length;
+    const prevError =
+      typeof existing.error_count === 'number'
+        ? existing.error_count
+        : existing.response_history.filter(
+            (h) => h.outcome === 'wrong' || h.confidence <= 1
+          ).length;
+
     existing.review_status = input.review_status;
     existing.confidence = confidence;
+    existing.views_count = prevViews + 1;
+    existing.correct_count = prevCorrect + (isWrong ? 0 : 1);
+    existing.error_count = prevError + (isWrong ? 1 : 0);
     existing.reviewed_at = now;
-    existing.response_history = [...existing.response_history.slice(-24), entry];
+    existing.response_history = [...existing.response_history.slice(-199), entry];
   } else {
     store.reviews.push({
       id: crypto.randomUUID(),
       card_id: input.card_id,
       review_status: input.review_status,
       confidence,
+      views_count: 1,
+      correct_count: isWrong ? 0 : 1,
+      error_count: isWrong ? 1 : 0,
       reviewed_at: now,
       response_history: [entry],
     });
@@ -804,6 +914,7 @@ export async function importTreeStructure(input: {
             deck_id: deckId,
             front,
             back,
+            classifications: normalizeClassifications(c.classifications),
             created_at: now,
             updated_at: now,
           });

@@ -36,6 +36,7 @@ import {
   apiRecordReview,
   apiReorderDecks,
   apiUpdateCard,
+  apiUpdateCardClassifications,
   apiUpdateDeck,
   exportTreeJson,
   fetchTreeSnapshot,
@@ -379,6 +380,7 @@ export default function FlashcardsView() {
     front: string;
     back: string;
     deck_id: string;
+    classifications: string[];
   }) => {
     setErrorBanner(null);
     if (modal.type === 'create-card') {
@@ -393,6 +395,26 @@ export default function FlashcardsView() {
       setSnapshot(res.snapshot);
     }
   };
+
+  const handleUpdateCardClassifications = useCallback(
+    async (cardId: string, classifications: string[]) => {
+      setErrorBanner(null);
+      try {
+        const res = await apiUpdateCardClassifications({
+          card_id: cardId,
+          classifications,
+        });
+        setSnapshot(res.snapshot);
+      } catch (err) {
+        setErrorBanner(
+          err instanceof Error
+            ? err.message
+            : 'Falha ao atualizar classificações do flashcard.'
+        );
+      }
+    },
+    []
+  );
 
   const handleMoveCards = async (cardIds: string[], targetDeckId: string) => {
     if (cardIds.length === 0) return;
@@ -444,11 +466,12 @@ export default function FlashcardsView() {
           card,
           deckName: node?.deck.name ?? 'Flashcard',
           deckPath: node?.fullPath ?? 'Raiz',
+          metrics: tree.metricsByCardId.get(card.id),
         };
       });
       setStudySession({ title, items, initialMode });
     },
-    [tree.nodeMap]
+    [tree.metricsByCardId, tree.nodeMap]
   );
 
   const handleStudyBranch = useCallback(
@@ -715,6 +738,7 @@ export default function FlashcardsView() {
           }
           onMoveCardsModal={(cardIds) => setModal({ type: 'move-cards', cardIds })}
           onDeleteCards={(cardIds) => void handleDeleteCards(cardIds)}
+          onUpdateCardClassifications={handleUpdateCardClassifications}
           onStudyCards={startStudy}
           setDraggingCardIds={setDraggingCardIds}
         />
@@ -846,6 +870,7 @@ export default function FlashcardsView() {
           allFlashcards={flashcards}
           initialMode={studySession.initialMode}
           onRecordReview={handleRecordReview}
+          onUpdateCardClassifications={handleUpdateCardClassifications}
           onExit={() => setStudySession(null)}
         />
       )}

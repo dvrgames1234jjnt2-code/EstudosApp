@@ -5,7 +5,8 @@ import {
 } from '@/types/flashcardTree';
 
 const API_ENDPOINT = '/api/flashcards-tree';
-const CACHE_KEY = 'flashcards-tree-snapshot-v1';
+const CACHE_KEY = 'flashcards-tree-snapshot-v2';
+const LEGACY_CACHE_KEY = 'flashcards-tree-snapshot-v1';
 
 async function sendPost(payload: Record<string, unknown>): Promise<Response> {
   return fetch(API_ENDPOINT, {
@@ -46,6 +47,7 @@ async function postAction<T extends { snapshot: FlashcardTreeSnapshot }>(
 export function saveSnapshotToCache(snapshot: FlashcardTreeSnapshot): void {
   if (typeof window === 'undefined') return;
   try {
+    window.localStorage.removeItem(LEGACY_CACHE_KEY);
     window.localStorage.setItem(CACHE_KEY, JSON.stringify(snapshot));
   } catch {
     // Ignore quota errors
@@ -55,6 +57,7 @@ export function saveSnapshotToCache(snapshot: FlashcardTreeSnapshot): void {
 export function readSnapshotFromCache(): FlashcardTreeSnapshot | null {
   if (typeof window === 'undefined') return null;
   try {
+    window.localStorage.removeItem(LEGACY_CACHE_KEY);
     const raw = window.localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
     return JSON.parse(raw) as FlashcardTreeSnapshot;
@@ -186,6 +189,7 @@ export function apiCreateCard(input: {
   deck_id: string;
   front: string;
   back: string;
+  classifications?: string[];
 }) {
   return postAction<{ snapshot: FlashcardTreeSnapshot; createdId: string }>({
     action: 'createCard',
@@ -198,9 +202,20 @@ export function apiUpdateCard(input: {
   front?: string;
   back?: string;
   deck_id?: string;
+  classifications?: string[];
 }) {
   return postAction<{ snapshot: FlashcardTreeSnapshot }>({
     action: 'updateCard',
+    ...input,
+  });
+}
+
+export function apiUpdateCardClassifications(input: {
+  card_id: string;
+  classifications: string[];
+}) {
+  return postAction<{ snapshot: FlashcardTreeSnapshot }>({
+    action: 'updateCardClassifications',
     ...input,
   });
 }

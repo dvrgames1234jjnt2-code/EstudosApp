@@ -114,28 +114,40 @@ CREATE TRIGGER trg_prevent_deck_cycle
 -- 3. TABELA FLASHCARDS
 -- ──────────────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.flashcards (
-    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    deck_id    UUID NOT NULL REFERENCES public.decks(id) ON DELETE CASCADE,
-    front      TEXT NOT NULL,
-    back       TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    deck_id         UUID NOT NULL REFERENCES public.decks(id) ON DELETE CASCADE,
+    front           TEXT NOT NULL,
+    back            TEXT NOT NULL,
+    classifications JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.flashcards
+    ADD COLUMN IF NOT EXISTS classifications JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE INDEX IF NOT EXISTS idx_flashcards_deck_id ON public.flashcards (deck_id);
 CREATE INDEX IF NOT EXISTS idx_flashcards_created_at ON public.flashcards (created_at);
 
 -- ──────────────────────────────────────────────────────────────────────────────
--- 4. TABELA CARD_REVIEWS
+-- 4. TABELA CARD_REVIEWS (Histórico de Vistos Passados, Acertos e Erros)
 -- ──────────────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.card_reviews (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     card_id          UUID NOT NULL REFERENCES public.flashcards(id) ON DELETE CASCADE,
     review_status    TEXT NOT NULL CHECK (review_status IN ('new', 'learning', 'reviewing', 'mastered')),
     confidence       INTEGER NOT NULL DEFAULT 0 CHECK (confidence BETWEEN 0 AND 4),
+    views_count      INTEGER NOT NULL DEFAULT 0,
+    correct_count    INTEGER NOT NULL DEFAULT 0,
+    error_count      INTEGER NOT NULL DEFAULT 0,
     reviewed_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     response_history JSONB NOT NULL DEFAULT '[]'::jsonb
 );
+
+ALTER TABLE public.card_reviews
+    ADD COLUMN IF NOT EXISTS views_count   INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS correct_count INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS error_count   INTEGER NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS idx_card_reviews_card_id ON public.card_reviews (card_id);
 CREATE INDEX IF NOT EXISTS idx_card_reviews_reviewed_at ON public.card_reviews (reviewed_at DESC);

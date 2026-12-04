@@ -17,12 +17,15 @@ import {
 import {
   DeckRecord,
   DeckTreeNode,
+  EXTRA_CLASSIFICATION_PRESETS,
   FlashcardRecord,
   TreeExportPayload,
 } from '@/types/flashcardTree';
 import {
   getBreadcrumb,
+  getExtraClassificationMeta,
   isDeckDescendantOrSelf,
+  normalizeClassifications,
 } from '@/lib/flashcardTreeEngine';
 import Flashcard3D from './Flashcard3D';
 
@@ -166,7 +169,7 @@ export function DeckFormModal({
 }
 
 /* ─────────────────────────────────────────────────────────────
- * 2. Modal Criar / Editar Flashcard
+ * 2. Modal Criar / Editar Flashcard (com Classificações Extras)
  * ───────────────────────────────────────────────────────────── */
 interface CardFormModalProps {
   mode: 'create' | 'edit';
@@ -174,7 +177,12 @@ interface CardFormModalProps {
   defaultDeckId: string;
   allDecks: DeckRecord[];
   nodeMap: Map<string, DeckTreeNode>;
-  onSubmit: (values: { front: string; back: string; deck_id: string }) => Promise<void>;
+  onSubmit: (values: {
+    front: string;
+    back: string;
+    deck_id: string;
+    classifications: string[];
+  }) => Promise<void>;
   onClose: () => void;
 }
 
@@ -192,6 +200,10 @@ export function CardFormModal({
   const [deckId, setDeckId] = useState(
     mode === 'edit' ? initialCard?.deck_id ?? defaultDeckId : defaultDeckId
   );
+  const [classifications, setClassifications] = useState<string[]>(() =>
+    mode === 'edit' ? normalizeClassifications(initialCard?.classifications) : []
+  );
+  const [customTagInput, setCustomTagInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -203,6 +215,25 @@ export function CardFormModal({
       }))
       .sort((a, b) => a.path.localeCompare(b.path, 'pt-BR'));
   }, [allDecks, nodeMap]);
+
+  const toggleClassification = (id: string) => {
+    setClassifications((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleAddCustomTag = () => {
+    const clean = customTagInput.trim();
+    if (!clean) return;
+    setClassifications((prev) =>
+      prev.includes(clean) ? prev : [...prev, clean]
+    );
+    setCustomTagInput('');
+  };
+
+  const customTags = classifications.filter(
+    (id) => !EXTRA_CLASSIFICATION_PRESETS.some((p) => p.id === id)
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,6 +248,7 @@ export function CardFormModal({
         front: front.trim(),
         back: back.trim(),
         deck_id: deckId,
+        classifications,
       });
       onClose();
     } catch (err) {
@@ -232,10 +264,10 @@ export function CardFormModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-xl bg-[#202020] border border-white/[0.09] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-xl bg-[#202020] border border-white/[0.09] shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between shrink-0">
           <h2 className="text-sm font-medium text-slate-100">
             {mode === 'create' ? 'Novo flashcard' : 'Editar flashcard'}
           </h2>
@@ -249,7 +281,7 @@ export function CardFormModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto custom-scrollbar">
           <div className="space-y-1.5">
             <label className="block text-[11px] text-slate-400 font-normal">
               Deck de destino
@@ -292,6 +324,84 @@ export function CardFormModal({
               placeholder="Digite a resposta objetiva..."
               className="w-full bg-[#141414] border border-white/[0.09] rounded-lg px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-white/25 resize-y"
             />
+          </div>
+
+          {/* Classificações Extras */}
+          <div className="space-y-2 pt-1 border-t border-white/[0.06]">
+            <div className="flex items-center justify-between">
+              <label className="block text-[11px] text-slate-400 font-normal">
+                Classificações extras (opcional)
+              </label>
+              {classifications.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setClassifications([])}
+                  className="text-[10.5px] text-slate-500 hover:text-slate-200 transition-colors"
+                >
+                  Limpar ({classifications.length})
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {EXTRA_CLASSIFICATION_PRESETS.map((preset) => {
+                const active = classifications.includes(preset.id);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => toggleClassification(preset.id)}
+                    title={preset.description}
+                    className={`px-2.5 py-1 rounded-md border text-[11px] transition-colors ${
+                      active
+                        ? preset.chipCls
+                        : 'border-white/[0.08] bg-[#141414] text-slate-400 hover:text-slate-200 hover:border-white/[0.16]'
+                    }`}
+                  >
+                    {preset.shortLabel}
+                  </button>
+                );
+              })}
+
+              {customTags.map((tag) => {
+                const meta = getExtraClassificationMeta(tag);
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => toggleClassification(tag)}
+                    className={`px-2.5 py-1 rounded-md border text-[11px] inline-flex items-center gap-1 ${meta.chipCls}`}
+                  >
+                    <span>{meta.label}</span>
+                    <X size={10} />
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5 pt-0.5">
+              <input
+                type="text"
+                value={customTagInput}
+                onChange={(e) => setCustomTagInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddCustomTag();
+                  }
+                }}
+                placeholder="Criar classificação personalizada (ex.: Banca Cesgranrio)..."
+                className="flex-1 min-w-0 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-white/20"
+              />
+              <button
+                type="button"
+                disabled={!customTagInput.trim()}
+                onClick={handleAddCustomTag}
+                className="px-2.5 py-1.5 rounded-lg border border-white/[0.1] bg-white/[0.05] hover:bg-white/[0.1] text-xs text-slate-200 disabled:opacity-35 transition-colors shrink-0"
+              >
+                + Adicionar
+              </button>
+            </div>
           </div>
 
           {error && (

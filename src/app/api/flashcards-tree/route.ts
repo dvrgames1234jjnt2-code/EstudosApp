@@ -14,6 +14,7 @@ import {
   StoreValidationError,
   syncLocalSnapshot,
   updateCard,
+  updateCardClassifications,
   updateDeck,
 } from '@/lib/flashcardTreeStore';
 import { exportSubtreeToJson } from '@/lib/flashcardTreeEngine';
@@ -76,6 +77,10 @@ export async function POST(req: NextRequest) {
       }
       case 'updateCard': {
         const snapshot = await updateCard(body);
+        return NextResponse.json({ snapshot });
+      }
+      case 'updateCardClassifications': {
+        const snapshot = await updateCardClassifications(body);
         return NextResponse.json({ snapshot });
       }
       case 'moveCards': {

@@ -121,8 +121,8 @@ export function playCardVictorySound(enabled = true): void {
   }
 }
 
-export function playLegoSnapSound(
-  bucket: 'pending' | 'right' | 'wrong',
+export function playSynapseTransmitSound(
+  kind: 'draw' | 'right' | 'wrong',
   enabled = true
 ): void {
   if (!enabled) return;
@@ -131,42 +131,41 @@ export function playLegoSnapSound(
   try {
     const now = ctx.currentTime;
 
-    // Transient crisp plastic "click" like interlocking LEGO bricks
-    const clickOsc = ctx.createOscillator();
-    const clickGain = ctx.createGain();
-    clickOsc.type = 'triangle';
-    clickOsc.frequency.setValueAtTime(bucket === 'wrong' ? 320 : 760, now);
-    clickOsc.frequency.exponentialRampToValueAtTime(
-      bucket === 'wrong' ? 140 : 1240,
-      now + 0.032
-    );
-    clickGain.gain.setValueAtTime(0.001, now);
-    clickGain.gain.linearRampToValueAtTime(0.08, now + 0.006);
-    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-    clickOsc.connect(clickGain);
-    clickGain.connect(ctx.destination);
-    clickOsc.start(now);
-    clickOsc.stop(now + 0.05);
+    if (kind === 'draw') {
+      // Soft ethereal upward neural swoosh when a card glides from deck to center
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(680, now + 0.14);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.038, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.17);
+      return;
+    }
 
-    // Secondary lock-in "clack"
-    const lockOsc = ctx.createOscillator();
-    const lockGain = ctx.createGain();
-    lockOsc.type = 'sine';
-    const lockTime = now + 0.038;
-    const lockFreq =
-      bucket === 'right' ? 880 : bucket === 'wrong' ? 230 : 520;
-    lockOsc.frequency.setValueAtTime(lockFreq, lockTime);
-    lockOsc.frequency.exponentialRampToValueAtTime(
-      bucket === 'wrong' ? 175 : lockFreq * 1.15,
-      lockTime + 0.06
-    );
-    lockGain.gain.setValueAtTime(0.001, lockTime);
-    lockGain.gain.linearRampToValueAtTime(0.055, lockTime + 0.01);
-    lockGain.gain.exponentialRampToValueAtTime(0.001, lockTime + 0.09);
-    lockOsc.connect(lockGain);
-    lockGain.connect(ctx.destination);
-    lockOsc.start(lockTime);
-    lockOsc.stop(lockTime + 0.095);
+    // Resonant synaptic pulse + arrival chime for Right/Wrong decks
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    if (kind === 'right') {
+      osc.frequency.setValueAtTime(480, now);
+      osc.frequency.exponentialRampToValueAtTime(920, now + 0.12);
+    } else {
+      osc.frequency.setValueAtTime(330, now);
+      osc.frequency.exponentialRampToValueAtTime(190, now + 0.14);
+    }
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.19);
   } catch {
     // ignore audio errors
   }

@@ -1,0 +1,602 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { promises as fs } from 'fs';
+import path from 'path';
+import {
+  addDaysToDateKey,
+  DEFAULT_STUDY_CYCLE_CONFIG,
+  getDifficultyMetaPlan,
+  getStatusMeta,
+  STUDY_DIFFICULTY_OPTIONS,
+  STUDY_MOOD_OPTIONS,
+  STUDY_STATUS_OPTIONS,
+  type StudyCycleConfig,
+  type StudyCycleItem,
+  type StudyDifficultyType,
+  type StudyMoodType,
+  type StudyPlanEntry,
+  type StudyPlanStatus,
+  type StudySessionActionType,
+  type StudyTimeSession,
+  type TimerMode,
+  type WeekdayId,
+  type WeeklyScheduleSlot,
+} from '@/types/studyPlanner';
+
+interface StudyPlannerStoreData {
+  byUser: Record<string, StudyPlanEntry[]>;
+  cycleByUser: Record<string, StudyCycleConfig>;
+}
+
+const DATA_DIR = path.join(process.cwd(), '.data');
+const STORE_FILE = path.join(DATA_DIR, 'study-planner.json');
+
+const globalForPlanner = globalThis as typeof globalThis & {
+  __studyPlannerStore?: StudyPlannerStoreData;
+  __studyPlannerWriteChain?: Promise<void>;
+};
+
+function getTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function makeId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function sanitizeUserId(raw?: string | null): string {
+  const trimmed = String(raw ?? '').trim();
+  return trimmed || 'guest';
+}
+
+function sanitizeDateKey(raw?: string | null): string | null {
+  if (!raw) return null;
+  const s = String(raw).trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
+
+function sanitizeStatus(raw?: unknown): StudyPlanStatus {
+  const found = STUDY_STATUS_OPTIONS.find((o) => o.id === raw);
+  return found ? found.id : 'estudar';
+}
+
+function sanitizeDifficulty(raw?: unknown): StudyDifficultyType {
+  const found = STUDY_DIFFICULTY_OPTIONS.find((o) => o.id === raw);
+  return found ? found.id : 'moderada';
+}
+
+function sanitizeMood(raw?: unknown): StudyMoodType {
+  const found = STUDY_MOOD_OPTIONS.find((o) => o.id === raw);
+  return found ? found.id : 'disciplinado';
+}
+
+function sanitizeActionType(raw: unknown, fallback: StudySessionActionType): StudySessionActionType {
+  if (raw === 'estudo' || raw === 'revisao' || raw === 'pratica' || raw === 'retomada') {
+    return raw;
+  }
+  return fallback;
+}
+
+function sanitizeTimerMode(raw: unknown): TimerMode | undefined {
+  if (raw === 'stopwatch' || raw === 'pomodoro' || raw === 'countdown') return raw;
+  return undefined;
+}
+
+function toCompletedStatus(status: StudyPlanStatus): StudyPlanStatus {
+  switch (status) {
+    case 'estudar':
+      return 'estudado';
+    case 'revisar':
+      return 'revisado';
+    case 'praticar':
+      return 'praticado';
+    case 'retomada':
+      return 'retomado';
+    default:
+      return status;
+  }
+}
+
+function sanitizeSessions(raw: unknown): StudyTimeSession[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StudyTimeSession[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<StudyTimeSession>;
+    const startedAt =
+      typeof obj.startedAt === 'string' && obj.startedAt ? obj.startedAt : new Date().toISOString();
+    const endedAt = typeof obj.endedAt === 'string' && obj.endedAt ? obj.endedAt : null;
+    const pauses = Array.isArray(obj.pauses)
+      ? obj.pauses
+          .filter((p) => p && typeof p.pausedAt === 'string')
+          .map((p) => ({
+            pausedAt: String(p.pausedAt),
+            resumedAt: p.resumedAt ? String(p.resumedAt) : null,
+            reason: p.reason ? String(p.reason).slice(0, 120) : undefined,
+            kind: p.kind === 'pomodoro_break' ? ('pomodoro_break' as const) : ('manual' as const),
+          }))
+      : [];
+    out.push({
+      id: typeof obj.id === 'string' && obj.id ? obj.id : makeId('sess'),
+      actionType: sanitizeActionType(obj.actionType, 'estudo'),
+      startedAt,
+      endedAt,
+      activeSeconds: Math.max(0, Math.round(Number(obj.activeSeconds) || 0)),
+      pausedSeconds: Math.max(0, Math.round(Number(obj.pausedSeconds) || 0)),
+      pauseCount: Math.max(pauses.length, Math.round(Number(obj.pauseCount) || 0)),
+      pauses,
+      timerMode: sanitizeTimerMode(obj.timerMode),
+      targetMinutes: obj.targetMinutes ? Math.max(0, Math.round(Number(obj.targetMinutes))) : undefined,
+      pomodoroFocusMinutes: obj.pomodoroFocusMinutes
+        ? Math.max(1, Math.round(Number(obj.pomodoroFocusMinutes)))
+        : undefined,
+      pomodoroBreakMinutes: obj.pomodoroBreakMinutes
+        ? Math.max(1, Math.round(Number(obj.pomodoroBreakMinutes)))
+        : undefined,
+      pomodoroCyclesCompleted: obj.pomodoroCyclesCompleted
+        ? Math.max(0, Math.round(Number(obj.pomodoroCyclesCompleted)))
+        : undefined,
+      questionsDone:
+        obj.questionsDone !== undefined ? Math.max(0, Math.round(Number(obj.questionsDone) || 0)) : undefined,
+      questionsCorrect:
+        obj.questionsCorrect !== undefined
+          ? Math.max(0, Math.round(Number(obj.questionsCorrect) || 0))
+          : undefined,
+      moodAfter: obj.moodAfter ? sanitizeMood(obj.moodAfter) : undefined,
+      sessionNotes: obj.sessionNotes ? String(obj.sessionNotes).slice(0, 400) : undefined,
+      discipline: obj.discipline ? String(obj.discipline).slice(0, 120) : undefined,
+      subjectHint: obj.subjectHint ? String(obj.subjectHint).slice(0, 180) : undefined,
+    });
+  }
+  return out;
+}
+
+function sanitizeEntry(raw: Partial<StudyPlanEntry>, userId: string): StudyPlanEntry {
+  const nowIso = new Date().toISOString();
+  const todayKey = getTodayDateKey();
+  const status = sanitizeStatus(raw.status);
+  const difficulty = sanitizeDifficulty(raw.difficulty);
+  const mood = sanitizeMood(raw.mood);
+
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : makeId('plan'),
+    userId,
+    title: String(raw.title ?? '').trim() || 'Estudo sem título',
+    discipline: String(raw.discipline ?? '').trim() || 'Geral',
+    objective: String(raw.objective ?? '').trim(),
+    status,
+    difficulty,
+    mood,
+    scheduledDate: sanitizeDateKey(raw.scheduledDate) || todayKey,
+    actualDate: sanitizeDateKey(raw.actualDate),
+    nextReviewDate: sanitizeDateKey(raw.nextReviewDate),
+    lastActionAt: typeof raw.lastActionAt === 'string' && raw.lastActionAt ? raw.lastActionAt : null,
+    lastActionType: raw.lastActionType
+      ? sanitizeActionType(raw.lastActionType, getStatusMeta(status).actionType)
+      : null,
+    sessions: sanitizeSessions(raw.sessions),
+    notes: String(raw.notes ?? '').trim(),
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso,
+    updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : nowIso,
+  };
+}
+
+function sanitizeCycleConfig(raw: Partial<StudyCycleConfig> | undefined): StudyCycleConfig {
+  const items: StudyCycleItem[] = Array.isArray(raw?.items)
+    ? raw!.items
+        .filter((it) => it && typeof it.discipline === 'string' && it.discipline.trim())
+        .map((it, idx) => ({
+          id: typeof it.id === 'string' && it.id ? it.id : makeId('cyc'),
+          discipline: String(it.discipline).trim(),
+          targetMinutes: Math.max(10, Math.min(360, Math.round(Number(it.targetMinutes) || 50))),
+          defaultActionType: sanitizeActionType(it.defaultActionType, 'estudo'),
+          weeklyGoalMinutes: Math.max(15, Math.min(2400, Math.round(Number(it.weeklyGoalMinutes) || 120))),
+          notes: String(it.notes ?? '').trim(),
+          order: idx,
+        }))
+    : [];
+
+  const weeklySlots: WeeklyScheduleSlot[] = Array.isArray(raw?.weeklySlots)
+    ? raw!.weeklySlots
+        .filter((sl) => sl && typeof sl.discipline === 'string' && sl.discipline.trim())
+        .map((sl) => {
+          const wd = Math.max(0, Math.min(6, Math.round(Number(sl.weekday) || 0))) as WeekdayId;
+          return {
+            id: typeof sl.id === 'string' && sl.id ? sl.id : makeId('slot'),
+            weekday: wd,
+            discipline: String(sl.discipline).trim(),
+            topicHint: String(sl.topicHint ?? '').trim(),
+            plannedMinutes: Math.max(10, Math.min(360, Math.round(Number(sl.plannedMinutes) || 50))),
+            actionType: sanitizeActionType(sl.actionType, 'estudo'),
+            timeSlot: String(sl.timeSlot ?? '').trim().slice(0, 12),
+            cycleItemId: typeof sl.cycleItemId === 'string' ? sl.cycleItemId : null,
+          };
+        })
+    : [];
+
+  const maxIdx = Math.max(0, items.length - 1);
+  const currentCycleIndex =
+    items.length > 0 ? Math.max(0, Math.min(maxIdx, Math.round(Number(raw?.currentCycleIndex) || 0))) : 0;
+
+  return {
+    items,
+    currentCycleIndex,
+    weeklySlots,
+    updatedAt: typeof raw?.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : new Date().toISOString(),
+  };
+}
+
+async function readStore(): Promise<StudyPlannerStoreData> {
+  if (globalForPlanner.__studyPlannerStore) {
+    return globalForPlanner.__studyPlannerStore;
+  }
+  try {
+    const raw = await fs.readFile(STORE_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<StudyPlannerStoreData>;
+    const byUser: Record<string, StudyPlanEntry[]> = {};
+    const cycleByUser: Record<string, StudyCycleConfig> = {};
+
+    if (parsed && parsed.byUser && typeof parsed.byUser === 'object') {
+      for (const [uid, list] of Object.entries(parsed.byUser)) {
+        const cleanUid = sanitizeUserId(uid);
+        if (Array.isArray(list)) {
+          byUser[cleanUid] = list.map((item) => sanitizeEntry(item, cleanUid));
+        }
+      }
+    }
+    if (parsed && parsed.cycleByUser && typeof parsed.cycleByUser === 'object') {
+      for (const [uid, cfg] of Object.entries(parsed.cycleByUser)) {
+        const cleanUid = sanitizeUserId(uid);
+        cycleByUser[cleanUid] = sanitizeCycleConfig(cfg);
+      }
+    }
+
+    const store: StudyPlannerStoreData = { byUser, cycleByUser };
+    globalForPlanner.__studyPlannerStore = store;
+    return store;
+  } catch {
+    const empty: StudyPlannerStoreData = { byUser: {}, cycleByUser: {} };
+    globalForPlanner.__studyPlannerStore = empty;
+    return empty;
+  }
+}
+
+async function writeStore(store: StudyPlannerStoreData): Promise<void> {
+  globalForPlanner.__studyPlannerStore = store;
+  const runWrite = async () => {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const tmpFile = `${STORE_FILE}.${process.pid}.tmp`;
+    await fs.writeFile(tmpFile, JSON.stringify(store, null, 2), 'utf8');
+    await fs.rename(tmpFile, STORE_FILE);
+  };
+  const chain = (globalForPlanner.__studyPlannerWriteChain ?? Promise.resolve()).then(
+    runWrite,
+    runWrite
+  );
+  globalForPlanner.__studyPlannerWriteChain = chain;
+  await chain;
+}
+
+function sortEntries(entries: StudyPlanEntry[]): StudyPlanEntry[] {
+  return [...entries].sort((a, b) => {
+    const dateA = a.scheduledDate || '9999-12-31';
+    const dateB = b.scheduledDate || '9999-12-31';
+    if (dateA !== dateB) return dateB.localeCompare(dateA);
+    return b.updatedAt.localeCompare(a.updatedAt);
+  });
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const userId = sanitizeUserId(req.nextUrl.searchParams.get('userId'));
+    const store = await readStore();
+    const entries = sortEntries(store.byUser[userId] ?? []);
+    const cycleConfig = store.cycleByUser[userId] ?? DEFAULT_STUDY_CYCLE_CONFIG;
+    return NextResponse.json({ entries, cycleConfig });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro ao carregar plano de estudos.';
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json()) as Record<string, unknown>;
+    const action = String(body.action ?? '');
+    const userId = sanitizeUserId(typeof body.userId === 'string' ? body.userId : undefined);
+    const clientTodayKey =
+      sanitizeDateKey(typeof body.todayKey === 'string' ? body.todayKey : undefined) ||
+      getTodayDateKey();
+
+    const store = await readStore();
+    const current = [...(store.byUser[userId] ?? [])];
+    const currentCycle = store.cycleByUser[userId] ?? DEFAULT_STUDY_CYCLE_CONFIG;
+    const nowIso = new Date().toISOString();
+
+    if (action === 'createEntry') {
+      const payload = (body.entry ?? {}) as Partial<StudyPlanEntry> & {
+        initialActiveSeconds?: number;
+        initialPausedSeconds?: number;
+        initialPauseCount?: number;
+        initialSession?: Partial<StudyTimeSession>;
+      };
+      const status = sanitizeStatus(payload.status);
+      const statusMeta = getStatusMeta(status);
+      const difficulty = sanitizeDifficulty(payload.difficulty);
+      const diffMeta = getDifficultyMetaPlan(difficulty);
+
+      const scheduledDate = sanitizeDateKey(payload.scheduledDate) || clientTodayKey;
+      let actualDate = sanitizeDateKey(payload.actualDate);
+      let nextReviewDate = sanitizeDateKey(payload.nextReviewDate);
+      let lastActionAt =
+        typeof payload.lastActionAt === 'string' && payload.lastActionAt
+          ? payload.lastActionAt
+          : null;
+      let lastActionType = payload.lastActionType ?? null;
+
+      const sessions = sanitizeSessions(payload.sessions);
+      if (payload.initialSession) {
+        const sanitized = sanitizeSessions([payload.initialSession]);
+        if (sanitized.length > 0) sessions.unshift(sanitized[0]);
+      } else {
+        const manualActive = Math.max(0, Math.round(Number(payload.initialActiveSeconds) || 0));
+        const manualPaused = Math.max(0, Math.round(Number(payload.initialPausedSeconds) || 0));
+        const manualPauses = Math.max(0, Math.round(Number(payload.initialPauseCount) || 0));
+
+        if (manualActive > 0 && sessions.length === 0) {
+          const endDate = new Date();
+          const startDate = new Date(endDate.getTime() - (manualActive + manualPaused) * 1000);
+          sessions.push({
+            id: makeId('sess'),
+            actionType: statusMeta.actionType,
+            startedAt: startDate.toISOString(),
+            endedAt: endDate.toISOString(),
+            activeSeconds: manualActive,
+            pausedSeconds: manualPaused,
+            pauseCount: manualPauses,
+            pauses: [],
+          });
+        }
+      }
+
+      if (statusMeta.isCompleted || sessions.length > 0) {
+        if (!actualDate) actualDate = clientTodayKey;
+        if (!lastActionAt) lastActionAt = sessions[0]?.endedAt || nowIso;
+        if (!lastActionType) lastActionType = sessions[0]?.actionType || statusMeta.actionType;
+        if (!nextReviewDate) {
+          nextReviewDate = addDaysToDateKey(actualDate, diffMeta.suggestedNextDays);
+        }
+      }
+
+      const entry = sanitizeEntry(
+        {
+          ...payload,
+          id: makeId('plan'),
+          status,
+          difficulty,
+          scheduledDate,
+          actualDate,
+          nextReviewDate,
+          lastActionAt,
+          lastActionType,
+          sessions,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        userId
+      );
+
+      const nextList = sortEntries([entry, ...current]);
+      store.byUser[userId] = nextList;
+      await writeStore(store);
+      return NextResponse.json({ entry, entries: nextList, cycleConfig: currentCycle });
+    }
+
+    if (action === 'updateEntry') {
+      const entryId = String(body.entryId ?? '');
+      const patch = (body.patch ?? {}) as Partial<StudyPlanEntry>;
+      const idx = current.findIndex((e) => e.id === entryId);
+      if (idx < 0) {
+        return NextResponse.json({ error: 'Registro não encontrado.' }, { status: 404 });
+      }
+      const prev = current[idx];
+      const nextStatus = patch.status ? sanitizeStatus(patch.status) : prev.status;
+      const nextStatusMeta = getStatusMeta(nextStatus);
+      const nextDiff = patch.difficulty ? sanitizeDifficulty(patch.difficulty) : prev.difficulty;
+      const nextDiffMeta = getDifficultyMetaPlan(nextDiff);
+
+      let actualDate =
+        patch.actualDate !== undefined ? sanitizeDateKey(patch.actualDate) : prev.actualDate;
+      let nextReviewDate =
+        patch.nextReviewDate !== undefined
+          ? sanitizeDateKey(patch.nextReviewDate)
+          : prev.nextReviewDate;
+      let lastActionAt = prev.lastActionAt;
+      let lastActionType = prev.lastActionType;
+
+      if (nextStatusMeta.isCompleted && nextStatus !== prev.status) {
+        if (!actualDate) actualDate = clientTodayKey;
+        lastActionAt = nowIso;
+        lastActionType = nextStatusMeta.actionType;
+        if (!nextReviewDate || nextReviewDate <= clientTodayKey) {
+          nextReviewDate = addDaysToDateKey(actualDate, nextDiffMeta.suggestedNextDays);
+        }
+      }
+
+      const updated = sanitizeEntry(
+        {
+          ...prev,
+          ...patch,
+          id: prev.id,
+          status: nextStatus,
+          difficulty: nextDiff,
+          actualDate,
+          nextReviewDate,
+          lastActionAt,
+          lastActionType,
+          updatedAt: nowIso,
+        },
+        userId
+      );
+
+      current[idx] = updated;
+      const nextList = sortEntries(current);
+      store.byUser[userId] = nextList;
+      await writeStore(store);
+      return NextResponse.json({ entry: updated, entries: nextList, cycleConfig: currentCycle });
+    }
+
+    if (action === 'changeStatus') {
+      const entryId = String(body.entryId ?? '');
+      const nextStatus = sanitizeStatus(body.status);
+      const idx = current.findIndex((e) => e.id === entryId);
+      if (idx < 0) {
+        return NextResponse.json({ error: 'Registro não encontrado.' }, { status: 404 });
+      }
+      const prev = current[idx];
+      const statusMeta = getStatusMeta(nextStatus);
+      const diffMeta = getDifficultyMetaPlan(prev.difficulty);
+
+      let actualDate = prev.actualDate;
+      let lastActionAt = prev.lastActionAt;
+      let lastActionType = prev.lastActionType;
+      let nextReviewDate = prev.nextReviewDate;
+
+      if (statusMeta.isCompleted) {
+        actualDate = clientTodayKey;
+        lastActionAt = nowIso;
+        lastActionType = statusMeta.actionType;
+        if (!nextReviewDate || nextReviewDate <= clientTodayKey) {
+          nextReviewDate = addDaysToDateKey(clientTodayKey, diffMeta.suggestedNextDays);
+        }
+      }
+
+      const updated: StudyPlanEntry = {
+        ...prev,
+        status: nextStatus,
+        actualDate,
+        lastActionAt,
+        lastActionType,
+        nextReviewDate,
+        updatedAt: nowIso,
+      };
+      current[idx] = updated;
+      const nextList = sortEntries(current);
+      store.byUser[userId] = nextList;
+      await writeStore(store);
+      return NextResponse.json({ entry: updated, entries: nextList, cycleConfig: currentCycle });
+    }
+
+    if (action === 'logSession') {
+      const entryId = String(body.entryId ?? '');
+      const rawSession = (body.session ?? {}) as Partial<StudyTimeSession>;
+      const idx = current.findIndex((e) => e.id === entryId);
+      if (idx < 0) {
+        return NextResponse.json({ error: 'Registro não encontrado.' }, { status: 404 });
+      }
+      const prev = current[idx];
+      const fallbackAction = getStatusMeta(prev.status).actionType;
+      const sanitizedSession = sanitizeSessions([
+        {
+          ...rawSession,
+          actionType: rawSession.actionType ?? fallbackAction,
+          endedAt: rawSession.endedAt ?? nowIso,
+        },
+      ])[0];
+
+      const nextStatus = toCompletedStatus(prev.status);
+      const diffMeta = getDifficultyMetaPlan(prev.difficulty);
+      const actualDate = clientTodayKey;
+      const nextReviewDate =
+        !prev.nextReviewDate || prev.nextReviewDate <= clientTodayKey
+          ? addDaysToDateKey(clientTodayKey, diffMeta.suggestedNextDays)
+          : prev.nextReviewDate;
+
+      const updated: StudyPlanEntry = {
+        ...prev,
+        status: nextStatus,
+        mood: sanitizedSession.moodAfter ?? prev.mood,
+        actualDate,
+        lastActionAt: sanitizedSession.endedAt || nowIso,
+        lastActionType: sanitizedSession.actionType,
+        nextReviewDate,
+        sessions: [sanitizedSession, ...prev.sessions],
+        updatedAt: nowIso,
+      };
+
+      current[idx] = updated;
+      const nextList = sortEntries(current);
+      store.byUser[userId] = nextList;
+      await writeStore(store);
+      return NextResponse.json({ entry: updated, entries: nextList, cycleConfig: currentCycle });
+    }
+
+    if (action === 'deleteEntry') {
+      const entryId = String(body.entryId ?? '');
+      const nextList = sortEntries(current.filter((e) => e.id !== entryId));
+      store.byUser[userId] = nextList;
+      await writeStore(store);
+      return NextResponse.json({ entries: nextList, cycleConfig: currentCycle });
+    }
+
+    if (action === 'saveCycleConfig') {
+      const cfg = sanitizeCycleConfig(body.cycleConfig as Partial<StudyCycleConfig>);
+      cfg.updatedAt = nowIso;
+      store.cycleByUser[userId] = cfg;
+      await writeStore(store);
+      return NextResponse.json({ entries: current, cycleConfig: cfg });
+    }
+
+    if (action === 'advanceCycleIndex') {
+      if (currentCycle.items.length > 0) {
+        const nextIdx = (currentCycle.currentCycleIndex + 1) % currentCycle.items.length;
+        const updatedCycle: StudyCycleConfig = {
+          ...currentCycle,
+          currentCycleIndex: nextIdx,
+          updatedAt: nowIso,
+        };
+        store.cycleByUser[userId] = updatedCycle;
+        await writeStore(store);
+        return NextResponse.json({ entries: current, cycleConfig: updatedCycle });
+      }
+      return NextResponse.json({ entries: current, cycleConfig: currentCycle });
+    }
+
+    if (action === 'syncEntries') {
+      const incoming = Array.isArray(body.entries) ? body.entries : [];
+      const sanitized = incoming.map((item) =>
+        sanitizeEntry(item as Partial<StudyPlanEntry>, userId)
+      );
+      const mergedById = new Map<string, StudyPlanEntry>();
+      for (const e of sanitized) mergedById.set(e.id, e);
+      for (const e of current) {
+        const existing = mergedById.get(e.id);
+        if (!existing || e.updatedAt >= existing.updatedAt) {
+          mergedById.set(e.id, e);
+        }
+      }
+      const nextList = sortEntries(Array.from(mergedById.values()));
+      store.byUser[userId] = nextList;
+
+      let nextCycle = currentCycle;
+      if (body.cycleConfig) {
+        const incomingCycle = sanitizeCycleConfig(body.cycleConfig as Partial<StudyCycleConfig>);
+        if (currentCycle.items.length === 0 && currentCycle.weeklySlots.length === 0) {
+          nextCycle = incomingCycle;
+          store.cycleByUser[userId] = nextCycle;
+        }
+      }
+
+      await writeStore(store);
+      return NextResponse.json({ entries: nextList, cycleConfig: nextCycle });
+    }
+
+    return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Erro ao processar solicitação.';
+    return NextResponse.json({ error: msg }, { status: 400 });
+  }
+}

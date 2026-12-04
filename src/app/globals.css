@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "tldraw/tldraw.css";
 
 /* ── Geist Regular — fonte local ── */
 @font-face {
@@ -297,7 +296,7 @@ button, a, select, input, textarea, label {
   }
   100% {
     opacity: 0;
-    transform: translate3d(105px, -22px, 0) scale(0.68) rotateZ(5deg);
+    transform: translate3d(115px, -28px, 0) scale(0.62) rotateZ(6deg);
   }
 }
 
@@ -308,33 +307,96 @@ button, a, select, input, textarea, label {
   }
   100% {
     opacity: 0;
-    transform: translate3d(105px, 28px, 0) scale(0.68) rotateZ(-5deg);
+    transform: translate3d(115px, 34px, 0) scale(0.62) rotateZ(-6deg);
   }
 }
 
-@keyframes fcLegoSnap {
+@keyframes fcSynapseCardTravel {
   0% {
-    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+    offset-distance: 0%;
+    opacity: 0;
+    transform: scale(0.42);
   }
-  28% {
-    transform: translate3d(-5px, 2px, 0) scale3d(1.03, 0.94, 1);
+  18% {
+    opacity: 1;
+    transform: scale(0.95);
   }
-  62% {
-    transform: translate3d(2px, -1px, 0) scale3d(0.99, 1.02, 1);
+  82% {
+    opacity: 1;
+    transform: scale(0.88);
   }
   100% {
-    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+    offset-distance: 100%;
+    opacity: 0;
+    transform: scale(0.48);
   }
 }
 
-@keyframes fcLegoBadgePop {
+@keyframes fcSynapseSpark {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.95;
+  }
+  86% {
+    opacity: 0.9;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+
+@keyframes fcSynapseBolt {
+  0% {
+    stroke-dashoffset: 105;
+    opacity: 0.25;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -105;
+    opacity: 0;
+  }
+}
+
+@keyframes fcDeckAbsorb {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  30% {
+    transform: translate3d(0, -4px, 0) scale(1.045);
+  }
+  65% {
+    transform: translate3d(0, 1px, 0) scale(0.985);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes fcSynapseRipple {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes fcDeckBadgePop {
   0% {
     opacity: 0;
     transform: translate3d(0, 8px, 0) scale(0.75);
   }
   30% {
     opacity: 1;
-    transform: translate3d(0, -2px, 0) scale(1.08);
+    transform: translate3d(0, -2px, 0) scale(1.06);
   }
   100% {
     opacity: 0;
@@ -352,13 +414,140 @@ button, a, select, input, textarea, label {
   will-change: transform, opacity;
 }
 
-.fc-lego-snap {
-  animation: fcLegoSnap 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+.fc-synapse-card-travel {
+  animation: fcSynapseCardTravel 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: offset-distance, transform, opacity;
+}
+
+.fc-synapse-spark {
+  animation: fcSynapseSpark 3.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: offset-distance, opacity;
+}
+
+.fc-synapse-bolt {
+  stroke-dasharray: 42 120;
+  animation: fcSynapseBolt 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.fc-deck-absorb {
+  animation: fcDeckAbsorb 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
   will-change: transform;
 }
 
-.fc-lego-badge-pop {
-  animation: fcLegoBadgePop 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+.fc-synapse-ripple {
+  animation: fcSynapseRipple 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.fc-deck-badge-pop {
+  animation: fcDeckBadgePop 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes mascotPeekIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.86);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mascotBreathe {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+@keyframes mascotBlink {
+  0%, 44%, 48%, 92%, 96%, 100% {
+    transform: scaleY(1);
+  }
+  46%, 94% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes mascotWave {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-16deg);
+  }
+  50% {
+    transform: rotate(8deg);
+  }
+  75% {
+    transform: rotate(-12deg);
+  }
+}
+
+@keyframes mascotHairSway {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(3.2deg);
+  }
+}
+
+@keyframes mascotSparkleFloat {
+  0%, 100% {
+    opacity: 0.35;
+    transform: translate3d(0, 0, 0) scale(0.9);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate3d(0, -5px, 0) scale(1.1);
+  }
+}
+
+.mascot-peek-in {
+  animation: mascotPeekIn 520ms cubic-bezier(0.22, 1.24, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.mascot-breathe {
+  animation: mascotBreathe 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.mascot-blink {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: mascotBlink 5.2s ease-in-out infinite;
+}
+
+.mascot-wave {
+  transform-box: fill-box;
+  transform-origin: 80% 85%;
+  animation: mascotWave 2.4s ease-in-out infinite;
+}
+
+.mascot-hair-left {
+  transform-box: fill-box;
+  transform-origin: 85% 15%;
+  animation: mascotHairSway 3.8s ease-in-out infinite;
+}
+
+.mascot-hair-right {
+  transform-box: fill-box;
+  transform-origin: 15% 15%;
+  animation: mascotHairSway 3.8s ease-in-out infinite reverse;
+}
+
+.mascot-sparkle {
+  animation: mascotSparkleFloat 2.8s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
@@ -374,8 +563,19 @@ button, a, select, input, textarea, label {
   .fc-deck-peek-float,
   .fc-card-fly-right,
   .fc-card-fly-wrong,
-  .fc-lego-snap,
-  .fc-lego-badge-pop {
+  .fc-synapse-card-travel,
+  .fc-synapse-spark,
+  .fc-synapse-bolt,
+  .fc-deck-absorb,
+  .fc-synapse-ripple,
+  .fc-deck-badge-pop,
+  .mascot-peek-in,
+  .mascot-breathe,
+  .mascot-blink,
+  .mascot-wave,
+  .mascot-hair-left,
+  .mascot-hair-right,
+  .mascot-sparkle {
     animation: none !important;
   }
   .vitrine-book-orbit {

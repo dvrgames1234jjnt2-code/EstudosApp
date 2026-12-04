@@ -18,22 +18,37 @@ import {
   Grid2X2,
   HelpCircle,
   Trophy,
+  Clock,
+  Tag,
+  Check,
 } from 'lucide-react';
-import { DeckRecord, FlashcardRecord, ReviewStatus } from '@/types/flashcardTree';
+import {
+  CardHistoryMetrics,
+  DeckRecord,
+  EXTRA_CLASSIFICATION_PRESETS,
+  FlashcardRecord,
+  ReviewStatus,
+} from '@/types/flashcardTree';
+import {
+  getExtraClassificationMeta,
+  normalizeClassifications,
+} from '@/lib/flashcardTreeEngine';
 import Flashcard3D from './Flashcard3D';
-import LegoDeckDrawers, { LegoBucketKey, LegoSnapPulse } from './LegoDeckDrawers';
+import NeuralDeckPod, { DeckPulseState, NeuralBucketKey } from './NeuralDeckPod';
+import NeuralSynapseOverlay, { SynapseTransferEvent } from './NeuralSynapseOverlay';
 import {
   playCardFlipSound,
   playCardRetrySound,
   playCardSuccessSound,
   playCardVictorySound,
-  playLegoSnapSound,
+  playSynapseTransmitSound,
 } from '@/lib/flashcardAudio';
 
 export interface StudyQueueItem {
   card: FlashcardRecord;
   deckPath: string;
   deckName: string;
+  metrics?: CardHistoryMetrics;
 }
 
 export type StudyGameMode = 'classic' | 'quiz' | 'match';
@@ -48,6 +63,10 @@ interface DeckStudySessionProps {
     cardId: string,
     reviewStatus: ReviewStatus,
     confidence: number
+  ) => Promise<void>;
+  onUpdateCardClassifications?: (
+    cardId: string,
+    classifications: string[]
   ) => Promise<void>;
   onExit: () => void;
 }
@@ -70,15 +89,15 @@ const CONFIDENCE_OPTIONS: {
   {
     confidence: 1,
     status: 'learning',
-    label: 'Difícil',
+    label: 'Errei',
     xp: 5,
     shortcut: '1',
-    btnCls: 'border-rose-500/30 bg-rose-500/[0.08] hover:bg-rose-500/[0.16] text-rose-200',
+    btnCls: 'border-rose-500/35 bg-rose-500/[0.1] hover:bg-rose-500/[0.18] text-rose-200',
   },
   {
     confidence: 2,
     status: 'reviewing',
-    label: 'Bom',
+    label: 'Acertei c/ dúvida',
     xp: 12,
     shortcut: '2',
     btnCls: 'border-amber-500/30 bg-amber-500/[0.08] hover:bg-amber-500/[0.16] text-amber-200',
@@ -86,7 +105,7 @@ const CONFIDENCE_OPTIONS: {
   {
     confidence: 3,
     status: 'reviewing',
-    label: 'Fácil',
+    label: 'Acertei',
     xp: 18,
     shortcut: '3',
     btnCls: 'border-blue-500/35 bg-blue-500/[0.12] hover:bg-blue-500/[0.2] text-blue-200',
@@ -94,7 +113,7 @@ const CONFIDENCE_OPTIONS: {
   {
     confidence: 4,
     status: 'mastered',
-    label: 'Dominado',
+    label: 'Dominei (Fácil)',
     xp: 25,
     shortcut: '4',
     btnCls: 'border-emerald-500/35 bg-emerald-500/[0.12] hover:bg-emerald-500/[0.2] text-emerald-200',
@@ -191,6 +210,7 @@ export default function DeckStudySession({
   allFlashcards = [],
   initialMode = 'classic',
   onRecordReview,
+  onUpdateCardClassifications,
   onExit,
 }: DeckStudySessionProps) {
   const [queue, setQueue] = useState<StudyQueueItem[]>(() => items);
@@ -213,12 +233,40 @@ export default function DeckStudySession({
   const [hardCardIds, setHardCardIds] = useState<string[]>([]);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
-  // LEGO Modular Drawers tracking (Faltam / Acertaram / Erraram)
+  // Estado local instantâneo de Vistos Passados / Acertos / Erros / Tags Extras
+  const [metricsDeltaMap, setMetricsDeltaMap] = useState<
+    Record<string, { right: number; wrong: number }>
+  >({});
+  const [tagsOverrideMap, setTagsOverrideMap] = useState<Record<string, string[]>>({});
+  const [savingTagId, setSavingTagId] = useState<string | null>(null);
+
+  // Baralhos Neurais (Faltam / Acertaram / Erraram) + Rede Sináptica
   const [rightCardIds, setRightCardIds] = useState<string[]>([]);
   const [wrongCardIds, setWrongCardIds] = useState<string[]>([]);
   const [matchTaintedIds, setMatchTaintedIds] = useState<Set<string>>(() => new Set());
-  const [snapPulse, setSnapPulse] = useState<LegoSnapPulse | null>(null);
+  const [pulseState, setPulseState] = useState<DeckPulseState | null>(null);
+  const [synapseEvent, setSynapseEvent] = useState<SynapseTransferEvent | null>(null);
   const [exitFly, setExitFly] = useState<'right' | 'wrong' | null>(null);
+
+  const arenaRef = useRef<HTMLDivElement | null>(null);
+  const [leftPortEl, setLeftPortEl] = useState<HTMLSpanElement | null>(null);
+  const [rightWinPortEl, setRightWinPortEl] = useState<HTMLSpanElement | null>(null);
+  const [rightErrPortEl, setRightErrPortEl] = useState<HTMLSpanElement | null>(null);
+  const [centerLeftPortEl, setCenterLeftPortEl] = useState<HTMLSpanElement | null>(null);
+  const [centerRightPortEl, setCenterRightPortEl] = useState<HTMLSpanElement | null>(null);
+
+  const registerPortRef = useCallback(
+    (bucket: NeuralBucketKey, el: HTMLSpanElement | null) => {
+      if (bucket === 'pending') {
+        setLeftPortEl((prev) => (prev === el ? prev : el));
+      } else if (bucket === 'right') {
+        setRightWinPortEl((prev) => (prev === el ? prev : el));
+      } else {
+        setRightErrPortEl((prev) => (prev === el ? prev : el));
+      }
+    },
+    []
+  );
 
   // Quiz mode state
   const [quizSeed, setQuizSeed] = useState(0);
@@ -235,40 +283,85 @@ export default function DeckStudySession({
   const [matchMistakes, setMatchMistakes] = useState(0);
 
   const xpSeqRef = useRef(0);
-  const snapSeqRef = useRef(0);
+  const pulseSeqRef = useRef(0);
+  const synapseSeqRef = useRef(0);
   const currentItem = queue[currentIndex];
   const remainingCount = Math.max(0, queue.length - currentIndex - 1);
 
-  const triggerLegoSnap = useCallback(
-    (bucket: LegoBucketKey) => {
-      snapSeqRef.current += 1;
-      const pulseId = snapSeqRef.current;
-      setSnapPulse({ id: pulseId, bucket });
-      playLegoSnapSound(bucket, soundEnabled);
+  const triggerDeckPulse = useCallback((bucket: NeuralBucketKey) => {
+    pulseSeqRef.current += 1;
+    const pulseId = pulseSeqRef.current;
+    setPulseState({ id: pulseId, bucket });
+    setTimeout(() => {
+      setPulseState((prev) => (prev?.id === pulseId ? null : prev));
+    }, 450);
+  }, []);
+
+  const fireSynapse = useCallback(
+    (kind: 'draw' | 'right' | 'wrong') => {
+      synapseSeqRef.current += 1;
+      const evId = synapseSeqRef.current;
+      setSynapseEvent({ id: evId, kind });
+      playSynapseTransmitSound(kind, soundEnabled);
       setTimeout(() => {
-        setSnapPulse((prev) => (prev?.id === pulseId ? null : prev));
-      }, 440);
+        setSynapseEvent((prev) => (prev?.id === evId ? null : prev));
+      }, 480);
     },
     [soundEnabled]
   );
 
   const recordBucketOutcome = useCallback(
     (cardId: string, outcome: 'right' | 'wrong') => {
+      setMetricsDeltaMap((prev) => {
+        const cur = prev[cardId] ?? { right: 0, wrong: 0 };
+        return {
+          ...prev,
+          [cardId]: {
+            right: cur.right + (outcome === 'right' ? 1 : 0),
+            wrong: cur.wrong + (outcome === 'wrong' ? 1 : 0),
+          },
+        };
+      });
+
       if (outcome === 'right') {
         setWrongCardIds((prev) => prev.filter((id) => id !== cardId));
         setRightCardIds((prev) =>
           prev.includes(cardId) ? prev : [...prev, cardId]
         );
-        triggerLegoSnap('right');
+        triggerDeckPulse('right');
+        fireSynapse('right');
       } else {
         setRightCardIds((prev) => prev.filter((id) => id !== cardId));
         setWrongCardIds((prev) =>
           prev.includes(cardId) ? prev : [...prev, cardId]
         );
-        triggerLegoSnap('wrong');
+        triggerDeckPulse('wrong');
+        fireSynapse('wrong');
       }
     },
-    [triggerLegoSnap]
+    [fireSynapse, triggerDeckPulse]
+  );
+
+  const handleToggleQuickTag = useCallback(
+    async (tagId: string) => {
+      if (!currentItem || !onUpdateCardClassifications || savingTagId) return;
+      const cardId = currentItem.card.id;
+      const baseTags =
+        tagsOverrideMap[cardId] ??
+        normalizeClassifications(currentItem.card.classifications);
+      const nextTags = baseTags.includes(tagId)
+        ? baseTags.filter((t) => t !== tagId)
+        : [...baseTags, tagId];
+
+      setSavingTagId(tagId);
+      setTagsOverrideMap((prev) => ({ ...prev, [cardId]: nextTags }));
+      try {
+        await onUpdateCardClassifications(cardId, nextTags);
+      } finally {
+        setSavingTagId(null);
+      }
+    },
+    [currentItem, onUpdateCardClassifications, savingTagId, tagsOverrideMap]
   );
 
   const queueById = useMemo(
@@ -382,12 +475,14 @@ export default function DeckStudySession({
   const goToNext = useCallback(() => {
     if (isSaving || currentIndex >= queue.length - 1) return;
     playCardFlipSound(soundEnabled);
+    triggerDeckPulse('pending');
+    fireSynapse('draw');
     setDealDir('next');
     setCurrentIndex((prev) => prev + 1);
     setIsFlipped(false);
     setShowClue(false);
     setSelectedQuizIdx(null);
-  }, [currentIndex, isSaving, queue.length, soundEnabled]);
+  }, [currentIndex, fireSynapse, isSaving, queue.length, soundEnabled, triggerDeckPulse]);
 
   const handleShuffleQueue = useCallback(() => {
     if (isSaving) return;
@@ -402,8 +497,10 @@ export default function DeckStudySession({
     if (mode === 'match') {
       resetMatchBatch(shuffled, 0, swapped);
     }
+    triggerDeckPulse('pending');
+    fireSynapse('draw');
     playCardFlipSound(soundEnabled);
-  }, [isSaving, mode, queue, resetMatchBatch, soundEnabled, swapped]);
+  }, [fireSynapse, isSaving, mode, queue, resetMatchBatch, soundEnabled, swapped, triggerDeckPulse]);
 
   const handleToggleSwap = useCallback(() => {
     if (isSaving) return;
@@ -462,6 +559,8 @@ export default function DeckStudySession({
           if (currentIndex < queue.length - 1) {
             setDealDir('next');
             setCurrentIndex((prev) => prev + 1);
+            triggerDeckPulse('pending');
+            fireSynapse('draw');
           } else {
             playCardVictorySound(soundEnabled);
             setIsCompleted(true);
@@ -475,11 +574,13 @@ export default function DeckStudySession({
       combo,
       currentIndex,
       currentItem,
+      fireSynapse,
       isSaving,
       onRecordReview,
       queue.length,
       recordBucketOutcome,
       soundEnabled,
+      triggerDeckPulse,
     ]
   );
 
@@ -620,7 +721,8 @@ export default function DeckStudySession({
         });
         setMismatchPair([firstTile.uid, tile.uid]);
         setSelectedTileUid(null);
-        triggerLegoSnap('wrong');
+        triggerDeckPulse('wrong');
+        fireSynapse('wrong');
         playCardRetrySound(soundEnabled);
         setTimeout(() => {
           setMismatchPair(null);
@@ -631,6 +733,7 @@ export default function DeckStudySession({
       awardXp,
       combo,
       currentMatchBatch.length,
+      fireSynapse,
       matchBatchStart,
       matchTaintedIds,
       matchTiles,
@@ -643,7 +746,7 @@ export default function DeckStudySession({
       selectedTileUid,
       soundEnabled,
       swapped,
-      triggerLegoSnap,
+      triggerDeckPulse,
     ]
   );
 
@@ -721,7 +824,8 @@ export default function DeckStudySession({
       setRightCardIds([]);
       setWrongCardIds([]);
       setMatchTaintedIds(new Set());
-      setSnapPulse(null);
+      setPulseState(null);
+      setSynapseEvent(null);
       setExitFly(null);
       setElapsedSeconds(0);
       setSelectedQuizIdx(null);
@@ -739,6 +843,8 @@ export default function DeckStudySession({
       if (isSaving || mode === 'match') return;
       const idx = queue.findIndex((item) => item.card.id === cardId);
       if (idx < 0 || idx === currentIndex) return;
+      triggerDeckPulse('pending');
+      fireSynapse('draw');
       setDealDir(idx > currentIndex ? 'next' : 'prev');
       setCurrentIndex(idx);
       setIsFlipped(false);
@@ -746,7 +852,7 @@ export default function DeckStudySession({
       setSelectedQuizIdx(null);
       playCardFlipSound(soundEnabled);
     },
-    [currentIndex, isSaving, mode, queue, soundEnabled]
+    [currentIndex, fireSynapse, isSaving, mode, queue, soundEnabled, triggerDeckPulse]
   );
 
   const handleReplayWrong = useCallback(() => {
@@ -825,7 +931,7 @@ export default function DeckStudySession({
                 className="flex-1 min-h-[42px] px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-200 text-xs font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
               >
                 <Flame className="w-3.5 h-3.5" />
-                <span>Revisar difíceis ({hardQueue.length})</span>
+                <span>Treinar errados ({hardQueue.length})</span>
               </button>
             )}
             <button
@@ -992,12 +1098,12 @@ export default function DeckStudySession({
         </div>
       </div>
 
-      {/* ── ARENA PRINCIPAL: BARALHO FALTAM À ESQUERDA · CARD CENTRAL MENOR · GAVETAS DE RESULTADO À DIREITA ── */}
+      {/* ── ARENA NEURAL: BARALHO FALTAM · CONEXÕES DE NEURÔNIOS · CARD CENTRAL · BARALHOS DE RESULTADO ── */}
       <main
         className="relative flex-1 min-h-0 flex items-center justify-center p-3 sm:p-5 overflow-y-auto custom-scrollbar"
         style={{
           backgroundImage:
-            'radial-gradient(rgba(59, 130, 246, 0.065) 1px, transparent 1px)',
+            'radial-gradient(rgba(59, 130, 246, 0.08) 1px, transparent 1px)',
           backgroundSize: '22px 22px',
         }}
       >
@@ -1012,198 +1118,337 @@ export default function DeckStudySession({
           </div>
         )}
 
-        <div className="w-full max-w-6xl mx-auto grid grid-cols-2 md:grid-cols-[195px_minmax(0,1fr)_195px] lg:grid-cols-[225px_minmax(0,1fr)_225px] xl:grid-cols-[245px_minmax(0,1fr)_245px] gap-3 sm:gap-5 lg:gap-6 items-center">
-          {/* LADO ESQUERDO: Gaveta LEGO Faltam (mobile: col 1 embaixo; md+: ala esquerda) */}
-          <div className="order-2 md:order-1 w-full self-start md:self-center">
-            <LegoDeckDrawers
+        <div
+          ref={arenaRef}
+          className="relative w-full max-w-6xl mx-auto grid grid-cols-2 md:grid-cols-[195px_minmax(0,1fr)_195px] lg:grid-cols-[225px_minmax(0,1fr)_225px] xl:grid-cols-[245px_minmax(0,1fr)_245px] gap-4 sm:gap-6 lg:gap-8 items-center py-2"
+        >
+          {/* Rede de Conexões Neurais + Cartas Viajando pelos Axônios */}
+          <NeuralSynapseOverlay
+            arenaRef={arenaRef}
+            leftPortEl={leftPortEl}
+            centerLeftPortEl={centerLeftPortEl}
+            centerRightPortEl={centerRightPortEl}
+            rightWinPortEl={rightWinPortEl}
+            rightErrPortEl={rightErrPortEl}
+            synapseEvent={synapseEvent}
+          />
+
+          {/* LADO ESQUERDO: Baralho 3D Faltam */}
+          <div className="order-2 md:order-1 w-full self-start md:self-center relative z-10">
+            <NeuralDeckPod
               buckets={['pending']}
-              heading="Entrada"
+              heading="Baralho"
               pendingItems={pendingItems}
               rightItems={rightItems}
               wrongItems={wrongItems}
               totalCards={queue.length}
               activeCardId={mode === 'match' ? undefined : currentItem.card.id}
-              snapPulse={snapPulse}
+              pulseState={pulseState}
               canFocusCard={mode !== 'match'}
               onFocusCard={handleFocusCard}
+              portSide="left-of-center"
+              registerPortRef={registerPortRef}
             />
           </div>
 
-          {/* CENTRO: Card Central Menor e Equilibrado (mobile: topo largura total; md+: centro) */}
-          <div className="order-1 md:order-2 col-span-2 md:col-span-1 min-w-0 w-full flex flex-col items-center justify-center">
-            {/* MODO 1: 3D CLÁSSICO RETANGULAR COMPACTO */}
-            {mode === 'classic' && (
-              <div
-                key={`${currentItem.card.id}-${currentIndex}`}
-                className={`w-full max-w-[380px] sm:max-w-[420px] ${
-                  exitFly === 'right'
-                    ? 'fc-card-fly-right'
-                    : exitFly === 'wrong'
-                    ? 'fc-card-fly-wrong'
-                    : dealDir === 'prev'
-                    ? 'fc-deal-prev'
-                    : 'fc-deal-next'
-                }`}
+          {/* CENTRO: Card Central Menor com Terminais Sinápticos */}
+          <div className="order-1 md:order-2 col-span-2 md:col-span-1 min-w-0 w-full flex flex-col items-center justify-center relative z-10">
+            <div className="relative w-full flex flex-col items-center justify-center">
+              {/* Terminais neurais esquerdo e direito conectados ao card central */}
+              <span
+                ref={setCenterLeftPortEl}
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1 sm:left-2 top-1/2 -translate-y-1/2 z-20 w-3.5 h-3.5 rounded-full border border-sky-400/60 bg-blue-500/20 flex items-center justify-center"
               >
-                <Flashcard3D
-                  front={activeFront}
-                  back={activeBack}
-                  flipped={isFlipped}
-                  onFlip={handleFlip}
-                  frontLabel={swapped ? `${currentItem.deckName} · Verso` : currentItem.deckName}
-                  backLabel={swapped ? 'Pergunta Original' : 'Resposta'}
-                  clueText={showClue && !isFlipped ? buildHintPreview(activeBack) : undefined}
-                  cardCounter={`#${String(currentIndex + 1).padStart(2, '0')} / ${String(
-                    queue.length
-                  ).padStart(2, '0')}`}
-                  hint="Toque ou Espaço para virar"
-                  stackDepth={remainingCount >= 2 ? 2 : remainingCount === 1 ? 1 : 0}
-                  size="md"
-                  disabled={isSaving}
-                  className="aspect-[16/10] min-h-[195px] max-h-[38dvh]"
-                />
-              </div>
-            )}
+                <span className="w-1.5 h-1.5 rounded-full bg-sky-300 shadow-[0_0_10px_rgba(56,189,248,0.95)]" />
+              </span>
 
-            {/* MODO 2: QUIZ RÁPIDO COM CARTA 3D COMPACTA */}
-            {mode === 'quiz' && (
-              <div
-                key={`quiz-${currentItem.card.id}-${currentIndex}`}
-                className={`w-full max-w-[450px] space-y-3 ${
-                  dealDir === 'prev' ? 'fc-deal-prev' : 'fc-deal-next'
-                }`}
+              <span
+                ref={setCenterRightPortEl}
+                aria-hidden="true"
+                className="pointer-events-none absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 z-20 w-3.5 h-3.5 rounded-full border border-emerald-400/50 bg-emerald-500/15 flex items-center justify-center"
               >
-                <Flashcard3D
-                  front={activeFront}
-                  back={activeBack}
-                  flipped={isFlipped}
-                  onFlip={handleFlip}
-                  frontLabel={`${currentItem.deckName} · Quiz`}
-                  backLabel="Resposta Correta"
-                  cardCounter={`#${String(currentIndex + 1).padStart(2, '0')} / ${String(
-                    queue.length
-                  ).padStart(2, '0')}`}
-                  hint="Escolha uma alternativa"
-                  size="sm"
-                  disabled={isSaving}
-                  className="h-[160px] sm:h-[174px]"
-                />
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 shadow-[0_0_10px_rgba(52,211,153,0.9)]" />
+              </span>
 
-                {quizChoices.length < 2 ? (
-                  <div className="rounded-xl bg-[#202020] border border-white/[0.08] p-3 text-center text-xs text-slate-400">
-                    Adicione pelo menos 2 cartões diferentes para gerar alternativas no modo Quiz.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {quizChoices.map((opt, idx) => {
-                      const isPicked = selectedQuizIdx === idx;
-                      const revealed = selectedQuizIdx !== null;
-                      let optCls =
-                        'bg-[#202020] hover:bg-[#262b36] border-white/[0.09] hover:border-blue-400/45 text-slate-200';
-                      if (revealed) {
-                        if (opt.isCorrect) {
-                          optCls =
-                            'bg-emerald-500/[0.14] border-emerald-400/60 text-emerald-100';
-                        } else if (isPicked) {
-                          optCls =
-                            'fc-card-shake bg-rose-500/[0.14] border-rose-400/60 text-rose-100';
-                        } else {
-                          optCls = 'bg-[#1c1c1c] border-white/[0.05] text-slate-500 opacity-60';
-                        }
-                      }
+              {/* MODO 1: 3D CLÁSSICO RETANGULAR COMPACTO + HUD DE VISTOS PASSADOS */}
+              {mode === 'classic' && (
+                <div
+                  key={`${currentItem.card.id}-${currentIndex}`}
+                  className={`relative w-full max-w-[380px] sm:max-w-[420px] space-y-2.5 ${
+                    exitFly === 'right'
+                      ? 'fc-card-fly-right'
+                      : exitFly === 'wrong'
+                      ? 'fc-card-fly-wrong'
+                      : dealDir === 'prev'
+                      ? 'fc-deal-prev'
+                      : 'fc-deal-next'
+                  }`}
+                >
+                  {/* Faixa de histórico do cartão (Vistos Passados + Acertos/Erros) */}
+                  {(() => {
+                    const delta = metricsDeltaMap[currentItem.card.id] ?? {
+                      right: 0,
+                      wrong: 0,
+                    };
+                    const baseRight = currentItem.metrics?.correctCount ?? 0;
+                    const baseWrong = currentItem.metrics?.errorCount ?? 0;
+                    const liveRight = baseRight + delta.right;
+                    const liveWrong = baseWrong + delta.wrong;
+                    const seenLabel =
+                      delta.right + delta.wrong > 0
+                        ? 'Visto agora'
+                        : currentItem.metrics?.unseenLabel ?? 'Nunca visto';
 
-                      return (
-                        <button
-                          key={`${currentItem.card.id}-opt-${idx}`}
-                          type="button"
-                          disabled={revealed || isSaving}
-                          onClick={() => void handleSelectQuizOption(idx)}
-                          className={`min-h-[48px] text-left rounded-xl border px-3 py-2 flex items-start gap-2.5 transition-all ${optCls}`}
-                        >
-                          <span className="w-5 h-5 rounded-md bg-white/[0.06] border border-white/[0.08] font-mono text-[10px] font-medium flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
-                            {idx + 1}
+                    return (
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10.5px] tabular-nums">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-white/[0.08] bg-[#16181f] text-slate-300">
+                          <Clock size={10} className="text-blue-400" />
+                          <span>{seenLabel}</span>
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md border border-emerald-500/25 bg-emerald-500/10 text-emerald-300 font-medium">
+                          ✓ {liveRight} {liveRight === 1 ? 'acerto' : 'acertos'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md border border-rose-500/25 bg-rose-500/10 text-rose-300 font-medium">
+                          ✕ {liveWrong} {liveWrong === 1 ? 'erro' : 'erros'}
+                        </span>
+                        {currentItem.metrics && (
+                          <span
+                            className={`px-2 py-0.5 rounded-md border font-medium ${currentItem.metrics.autoClassCls}`}
+                          >
+                            {currentItem.metrics.autoClassLabel}
                           </span>
-                          <span className="text-xs leading-snug break-words line-clamp-3">
-                            {opt.text}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
+                        )}
+                      </div>
+                    );
+                  })()}
 
-            {/* MODO 3: COMBINAR PARES COMPACTO */}
-            {mode === 'match' && (
-              <div className="w-full max-w-[500px] grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {matchTiles.map((tile) => {
-                  const isMatched = matchedCardIds.has(tile.cardId);
-                  const isSelected = selectedTileUid === tile.uid;
-                  const isMismatch =
-                    mismatchPair !== null &&
-                    (mismatchPair[0] === tile.uid || mismatchPair[1] === tile.uid);
-
-                  let tileCls =
-                    'bg-[#20232a] hover:bg-[#252a34] border-white/[0.09] hover:border-blue-400/45 text-slate-100 hover:-translate-y-0.5';
-                  if (isMatched) {
-                    tileCls =
-                      'bg-emerald-500/[0.1] border-emerald-500/35 text-emerald-200/70 opacity-45 scale-[0.97] pointer-events-none';
-                  } else if (isMismatch) {
-                    tileCls =
-                      'fc-card-shake bg-rose-500/[0.16] border-rose-400/70 text-rose-100';
-                  } else if (isSelected) {
-                    tileCls =
-                      'bg-blue-600/[0.2] border-blue-400 text-white -translate-y-1 shadow-[0_10px_20px_-8px_rgba(37,99,235,0.55)]';
-                  }
-
-                  return (
-                    <button
-                      key={tile.uid}
-                      type="button"
-                      onClick={() => handleClickMatchTile(tile)}
-                      disabled={isMatched}
-                      className={`relative aspect-[16/10] min-h-[82px] rounded-xl border p-2.5 text-left flex flex-col justify-between overflow-hidden transition-all duration-150 ${tileCls}`}
-                    >
+                  <div className="relative">
+                    {synapseEvent?.kind === 'draw' && (
                       <div
+                        key={`arrive-${synapseEvent.id}`}
                         aria-hidden="true"
-                        className={`absolute top-0 inset-x-0 h-[2.5px] ${
-                          tile.side === 'front'
-                            ? 'bg-gradient-to-r from-blue-500 to-sky-400'
-                            : 'bg-gradient-to-r from-emerald-400 to-teal-400'
-                        }`}
+                        className="fc-synapse-ripple pointer-events-none absolute -inset-1.5 rounded-2xl border-2 border-sky-400/75 z-20"
                       />
-                      <span
-                        className={`text-[9px] uppercase tracking-[0.12em] font-medium pt-0.5 ${
-                          tile.side === 'front' ? 'text-blue-300' : 'text-emerald-300'
-                        }`}
+                    )}
+                    <Flashcard3D
+                      front={activeFront}
+                      back={activeBack}
+                      flipped={isFlipped}
+                      onFlip={handleFlip}
+                      frontLabel={swapped ? `${currentItem.deckName} · Verso` : currentItem.deckName}
+                      backLabel={swapped ? 'Pergunta Original' : 'Resposta'}
+                      statusLabel={
+                        (metricsDeltaMap[currentItem.card.id]?.right ?? 0) +
+                          (metricsDeltaMap[currentItem.card.id]?.wrong ?? 0) >
+                        0
+                          ? 'Visto agora'
+                          : currentItem.metrics?.unseenLabel ?? 'Nunca visto'
+                      }
+                      clueText={showClue && !isFlipped ? buildHintPreview(activeBack) : undefined}
+                      cardCounter={`#${String(currentIndex + 1).padStart(2, '0')} / ${String(
+                        queue.length
+                      ).padStart(2, '0')}`}
+                      hint="Toque ou Espaço para virar"
+                      stackDepth={remainingCount >= 2 ? 2 : remainingCount === 1 ? 1 : 0}
+                      size="md"
+                      disabled={isSaving}
+                      className="aspect-[16/10] min-h-[190px] max-h-[36dvh]"
+                    />
+                  </div>
+
+                  {/* Classificações Extras Rápidas em 1 clique durante o jogo */}
+                  {onUpdateCardClassifications && (
+                    <div className="flex flex-wrap items-center justify-center gap-1 pt-0.5">
+                      <Tag size={10} className="text-slate-500 mr-0.5" />
+                      {EXTRA_CLASSIFICATION_PRESETS.map((preset) => {
+                        const activeTags =
+                          tagsOverrideMap[currentItem.card.id] ??
+                          normalizeClassifications(currentItem.card.classifications);
+                        const isActive = activeTags.includes(preset.id);
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            disabled={savingTagId !== null}
+                            onClick={() => void handleToggleQuickTag(preset.id)}
+                            className={`px-1.5 py-0.5 rounded border text-[10px] inline-flex items-center gap-1 transition-all ${
+                              isActive
+                                ? preset.chipCls
+                                : 'border-white/[0.08] bg-[#16181f] text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {isActive && <Check size={9} />}
+                            <span>{preset.shortLabel}</span>
+                          </button>
+                        );
+                      })}
+                      {(
+                        tagsOverrideMap[currentItem.card.id] ??
+                        normalizeClassifications(currentItem.card.classifications)
+                      )
+                        .filter((t) => !EXTRA_CLASSIFICATION_PRESETS.some((p) => p.id === t))
+                        .map((customTag) => (
+                          <button
+                            key={customTag}
+                            type="button"
+                            onClick={() => void handleToggleQuickTag(customTag)}
+                            className={`px-1.5 py-0.5 rounded border text-[10px] inline-flex items-center gap-1 ${
+                              getExtraClassificationMeta(customTag).chipCls
+                            }`}
+                          >
+                            <Check size={9} />
+                            <span>{customTag}</span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* MODO 2: QUIZ RÁPIDO COM CARTA 3D COMPACTA */}
+              {mode === 'quiz' && (
+                <div
+                  key={`quiz-${currentItem.card.id}-${currentIndex}`}
+                  className={`w-full max-w-[450px] space-y-3 ${
+                    dealDir === 'prev' ? 'fc-deal-prev' : 'fc-deal-next'
+                  }`}
+                >
+                  <Flashcard3D
+                    front={activeFront}
+                    back={activeBack}
+                    flipped={isFlipped}
+                    onFlip={handleFlip}
+                    frontLabel={`${currentItem.deckName} · Quiz`}
+                    backLabel="Resposta Correta"
+                    statusLabel={currentItem.metrics?.unseenLabel ?? 'Nunca visto'}
+                    cardCounter={`#${String(currentIndex + 1).padStart(2, '0')} / ${String(
+                      queue.length
+                    ).padStart(2, '0')}`}
+                    hint="Escolha uma alternativa"
+                    size="sm"
+                    disabled={isSaving}
+                    className="h-[160px] sm:h-[174px]"
+                  />
+
+                  {quizChoices.length < 2 ? (
+                    <div className="rounded-xl bg-[#202020] border border-white/[0.08] p-3 text-center text-xs text-slate-400">
+                      Adicione pelo menos 2 cartões diferentes para gerar alternativas no modo Quiz.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {quizChoices.map((opt, idx) => {
+                        const isPicked = selectedQuizIdx === idx;
+                        const revealed = selectedQuizIdx !== null;
+                        let optCls =
+                          'bg-[#202020] hover:bg-[#262b36] border-white/[0.09] hover:border-blue-400/45 text-slate-200';
+                        if (revealed) {
+                          if (opt.isCorrect) {
+                            optCls =
+                              'bg-emerald-500/[0.14] border-emerald-400/60 text-emerald-100';
+                          } else if (isPicked) {
+                            optCls =
+                              'fc-card-shake bg-rose-500/[0.14] border-rose-400/60 text-rose-100';
+                          } else {
+                            optCls = 'bg-[#1c1c1c] border-white/[0.05] text-slate-500 opacity-60';
+                          }
+                        }
+
+                        return (
+                          <button
+                            key={`${currentItem.card.id}-opt-${idx}`}
+                            type="button"
+                            disabled={revealed || isSaving}
+                            onClick={() => void handleSelectQuizOption(idx)}
+                            className={`min-h-[48px] text-left rounded-xl border px-3 py-2 flex items-start gap-2.5 transition-all ${optCls}`}
+                          >
+                            <span className="w-5 h-5 rounded-md bg-white/[0.06] border border-white/[0.08] font-mono text-[10px] font-medium flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                              {idx + 1}
+                            </span>
+                            <span className="text-xs leading-snug break-words line-clamp-3">
+                              {opt.text}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* MODO 3: COMBINAR PARES COMPACTO */}
+              {mode === 'match' && (
+                <div className="w-full max-w-[500px] grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {matchTiles.map((tile) => {
+                    const isMatched = matchedCardIds.has(tile.cardId);
+                    const isSelected = selectedTileUid === tile.uid;
+                    const isMismatch =
+                      mismatchPair !== null &&
+                      (mismatchPair[0] === tile.uid || mismatchPair[1] === tile.uid);
+
+                    let tileCls =
+                      'bg-[#20232a] hover:bg-[#252a34] border-white/[0.09] hover:border-blue-400/45 text-slate-100 hover:-translate-y-0.5';
+                    if (isMatched) {
+                      tileCls =
+                        'bg-emerald-500/[0.1] border-emerald-500/35 text-emerald-200/70 opacity-45 scale-[0.97] pointer-events-none';
+                    } else if (isMismatch) {
+                      tileCls =
+                        'fc-card-shake bg-rose-500/[0.16] border-rose-400/70 text-rose-100';
+                    } else if (isSelected) {
+                      tileCls =
+                        'bg-blue-600/[0.2] border-blue-400 text-white -translate-y-1 shadow-[0_10px_20px_-8px_rgba(37,99,235,0.55)]';
+                    }
+
+                    return (
+                      <button
+                        key={tile.uid}
+                        type="button"
+                        onClick={() => handleClickMatchTile(tile)}
+                        disabled={isMatched}
+                        className={`relative aspect-[16/10] min-h-[82px] rounded-xl border p-2.5 text-left flex flex-col justify-between overflow-hidden transition-all duration-150 ${tileCls}`}
                       >
-                        {tile.side === 'front' ? 'Pergunta' : 'Resposta'}
-                      </span>
-                      <p className="text-[11.5px] leading-snug line-clamp-3 break-words my-auto">
-                        {tile.text}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                        <div
+                          aria-hidden="true"
+                          className={`absolute top-0 inset-x-0 h-[2.5px] ${
+                            tile.side === 'front'
+                              ? 'bg-gradient-to-r from-blue-500 to-sky-400'
+                              : 'bg-gradient-to-r from-emerald-400 to-teal-400'
+                          }`}
+                        />
+                        <span
+                          className={`text-[9px] uppercase tracking-[0.12em] font-medium pt-0.5 ${
+                            tile.side === 'front' ? 'text-blue-300' : 'text-emerald-300'
+                          }`}
+                        >
+                          {tile.side === 'front' ? 'Pergunta' : 'Resposta'}
+                        </span>
+                        <p className="text-[11.5px] leading-snug line-clamp-3 break-words my-auto">
+                          {tile.text}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* LADO DIREITO: Gavetas LEGO Acertaram & Erraram (mobile: col 2 embaixo; md+: ala direita) */}
-          <div className="order-3 w-full self-start md:self-center">
-            <LegoDeckDrawers
+          {/* LADO DIREITO: Baralhos 3D Acertaram & Erraram */}
+          <div className="order-3 w-full self-start md:self-center relative z-10">
+            <NeuralDeckPod
               buckets={['right', 'wrong']}
-              heading="Gavetas"
+              heading="Resultados"
               pendingItems={pendingItems}
               rightItems={rightItems}
               wrongItems={wrongItems}
               totalCards={queue.length}
               activeCardId={mode === 'match' ? undefined : currentItem.card.id}
-              snapPulse={snapPulse}
+              pulseState={pulseState}
               canFocusCard={mode !== 'match'}
               onFocusCard={handleFocusCard}
               onReplayWrongCards={handleReplayWrong}
+              portSide="right-of-center"
+              registerPortRef={registerPortRef}
             />
           </div>
         </div>

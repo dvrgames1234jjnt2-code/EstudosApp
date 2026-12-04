@@ -8,6 +8,9 @@ export interface DeckBox3DProps {
   description?: string;
   cardCount: number;
   masteredCount: number;
+  unseenCount?: number;
+  staleCount?: number;
+  errorCardsCount?: number;
   subdeckCount?: number;
   previewFront?: string;
   isOwnGroup?: boolean;
@@ -50,6 +53,9 @@ const DeckBox3D = memo(function DeckBox3D({
   description,
   cardCount,
   masteredCount,
+  unseenCount = 0,
+  staleCount = 0,
+  errorCardsCount = 0,
   subdeckCount = 0,
   previewFront,
   isOwnGroup = false,
@@ -299,7 +305,7 @@ const DeckBox3D = memo(function DeckBox3D({
             </div>
           </div>
 
-          {/* Rótulo inferior da caixinha: Cartas + Progresso */}
+          {/* Rótulo inferior da caixinha: Cartas + Vistos Passados / Consolidado */}
           <div className="relative z-10 px-3.5 pb-3 pt-2 border-t border-white/[0.06] bg-black/25 space-y-1.5">
             <div className="flex items-center justify-between text-[11px] tabular-nums">
               <span className="text-slate-200 font-medium">
@@ -309,10 +315,22 @@ const DeckBox3D = memo(function DeckBox3D({
                 className={
                   isCompleted
                     ? 'text-emerald-300 font-medium'
+                    : errorCardsCount > 0
+                    ? 'text-rose-300/90'
+                    : staleCount > 0 || unseenCount > 0
+                    ? 'text-amber-300/90'
                     : 'text-blue-300/90'
                 }
               >
-                {masteryPct}% dominado
+                {isCompleted
+                  ? '100% consolidado'
+                  : errorCardsCount > 0
+                  ? `${errorCardsCount} c/ erros`
+                  : staleCount > 0
+                  ? `${staleCount} +7d sem ver`
+                  : unseenCount > 0
+                  ? `${unseenCount} nunca vistos`
+                  : `${masteryPct}% consolidado`}
               </span>
             </div>
 
