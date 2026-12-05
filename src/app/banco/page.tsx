@@ -1562,6 +1562,7 @@ export default function BancoPage() {
           {/* ── PLANO DE ESTUDOS ── */}
           {effectiveTab === "planejamento" && (
             <StudyPlannerTab
+              userId={plannerUserKey}
               entries={studyEntries}
               cycleConfig={cycleConfig}
               loading={loadingStudyEntries}

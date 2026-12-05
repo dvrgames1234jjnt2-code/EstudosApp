@@ -3,17 +3,29 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import {
   addDaysToDateKey,
+  advancePlanCycleState,
   DEFAULT_STUDY_CYCLE_CONFIG,
+  DISCIPLINE_COLOR_OPTIONS,
   getDifficultyMetaPlan,
   getStatusMeta,
   STUDY_DIFFICULTY_OPTIONS,
   STUDY_MOOD_OPTIONS,
   STUDY_STATUS_OPTIONS,
+  type StudyActivityRecord,
+  type StudyBlockType,
   type StudyCycleConfig,
   type StudyCycleItem,
+  type StudyCycleRepeatMode,
   type StudyDifficultyType,
+  type StudyDiscipline,
+  type StudyFocusLevel,
   type StudyMoodType,
+  type StudyPlan,
+  type StudyPlanCycleItem,
+  type StudyPlanCycleState,
   type StudyPlanEntry,
+  type StudyPlanOrganizationMode,
+  type StudyPlanScheduleItem,
   type StudyPlanStatus,
   type StudySessionActionType,
   type StudyTimeSession,
@@ -25,6 +37,10 @@ import {
 interface StudyPlannerStoreData {
   byUser: Record<string, StudyPlanEntry[]>;
   cycleByUser: Record<string, StudyCycleConfig>;
+  disciplinesByUser?: Record<string, StudyDiscipline[]>;
+  plansByUser?: Record<string, StudyPlan[]>;
+  activePlanIdByUser?: Record<string, string | null>;
+  activitiesByUser?: Record<string, StudyActivityRecord[]>;
 }
 
 const DATA_DIR = path.join(process.cwd(), '.data');
@@ -229,6 +245,188 @@ function sanitizeCycleConfig(raw: Partial<StudyCycleConfig> | undefined): StudyC
   };
 }
 
+function sanitizeBlockType(raw: unknown): StudyBlockType {
+  if (raw === 'revisao' || raw === 'estudo' || raw === 'questoes' || raw === 'retomada') {
+    return raw;
+  }
+  return 'estudo';
+}
+
+function sanitizeFocusLevel(raw: unknown): StudyFocusLevel {
+  const n = Math.round(Number(raw) || 3);
+  if (n <= 1) return 1;
+  if (n === 2) return 2;
+  if (n === 4) return 4;
+  if (n >= 5) return 5;
+  return 3;
+}
+
+function sanitizeDiscipline(raw: Partial<StudyDiscipline>): StudyDiscipline {
+  const nowIso = new Date().toISOString();
+  const validColor = DISCIPLINE_COLOR_OPTIONS.some((c) => c.id === raw.color)
+    ? String(raw.color)
+    : 'sky';
+  const coverStyle =
+    raw.coverStyle === 'linen' || raw.coverStyle === 'leather' || raw.coverStyle === 'minimal'
+      ? raw.coverStyle
+      : 'classic';
+  const subjects = Array.isArray(raw.subjects)
+    ? Array.from(
+        new Set(
+          raw.subjects
+            .map((s) => String(s ?? '').trim().slice(0, 140))
+            .filter(Boolean)
+        )
+      )
+    : [];
+  const coverImageUrl =
+    typeof raw.coverImageUrl === 'string' && raw.coverImageUrl.trim()
+      ? raw.coverImageUrl.trim().slice(0, 450000)
+      : undefined;
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : makeId('disc'),
+    name: String(raw.name ?? '').trim().slice(0, 120) || 'Disciplina sem nome',
+    code: raw.code ? String(raw.code).trim().slice(0, 12).toUpperCase() : undefined,
+    color: validColor,
+    coverStyle,
+    coverImageUrl,
+    hideCoverTitle: Boolean(raw.hideCoverTitle),
+    archived: Boolean(raw.archived),
+    subjects,
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso,
+    updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : nowIso,
+  };
+}
+
+function sanitizePlanCycleState(raw: Partial<StudyPlanCycleState> | undefined): StudyPlanCycleState {
+  const itemsRaw = Array.isArray(raw?.items) ? raw.items : [];
+  const items: StudyPlanCycleItem[] = itemsRaw
+    .filter((i) => i && typeof i === 'object' && String(i.disciplineId ?? '').trim())
+    .map((i, idx) => ({
+      id: typeof i.id === 'string' && i.id ? i.id : makeId('pcyc'),
+      disciplineId: String(i.disciplineId).trim(),
+      order: Number.isFinite(Number(i.order)) ? Number(i.order) : idx,
+      notes: i.notes ? String(i.notes).slice(0, 200) : undefined,
+    }))
+    .sort((a, b) => a.order - b.order)
+    .map((i, idx) => ({ ...i, order: idx }));
+
+  const maxIdx = Math.max(0, items.length - 1);
+  const currentIndex =
+    items.length > 0 ? Math.max(0, Math.min(maxIdx, Math.round(Number(raw?.currentIndex) || 0))) : 0;
+  const repeatMode: StudyCycleRepeatMode =
+    raw?.repeatMode === 'stop_at_end' ? 'stop_at_end' : 'auto_loop';
+
+  return {
+    items,
+    currentIndex,
+    currentRound: Math.max(1, Math.round(Number(raw?.currentRound) || 1)),
+    repeatMode,
+    isRoundCompleted: Boolean(raw?.isRoundCompleted) && repeatMode === 'stop_at_end',
+  };
+}
+
+function sanitizePlanSchedule(raw: unknown): StudyPlanScheduleItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((s) => s && typeof s === 'object' && String((s as StudyPlanScheduleItem).disciplineId ?? '').trim())
+    .map((s) => {
+      const item = s as Partial<StudyPlanScheduleItem>;
+      return {
+        id: typeof item.id === 'string' && item.id ? item.id : makeId('psch'),
+        disciplineId: String(item.disciplineId).trim(),
+        plannedDate: sanitizeDateKey(item.plannedDate) || getTodayDateKey(),
+        timeSlot: item.timeSlot ? String(item.timeSlot).slice(0, 40) : undefined,
+        subjectHint: item.subjectHint ? String(item.subjectHint).slice(0, 140) : undefined,
+        notes: item.notes ? String(item.notes).slice(0, 200) : undefined,
+      };
+    })
+    .sort((a, b) => a.plannedDate.localeCompare(b.plannedDate));
+}
+
+function sanitizeStudyPlan(raw: Partial<StudyPlan>): StudyPlan {
+  const nowIso = new Date().toISOString();
+  const organizationMode: StudyPlanOrganizationMode =
+    raw.organizationMode === 'schedule' ? 'schedule' : 'cycle';
+  const disciplineIds = Array.isArray(raw.disciplineIds)
+    ? Array.from(new Set(raw.disciplineIds.map((id) => String(id).trim()).filter(Boolean)))
+    : [];
+
+  const coverImageUrl =
+    typeof raw.coverImageUrl === 'string' && raw.coverImageUrl.trim()
+      ? raw.coverImageUrl.trim().slice(0, 450000)
+      : undefined;
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : makeId('plan'),
+    name: String(raw.name ?? '').trim().slice(0, 120) || 'Plano de Estudos',
+    description: raw.description ? String(raw.description).trim().slice(0, 300) : undefined,
+    coverImageUrl,
+    organizationMode,
+    disciplineIds,
+    cycle: sanitizePlanCycleState(raw.cycle),
+    schedule: sanitizePlanSchedule(raw.schedule),
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso,
+    updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : nowIso,
+  };
+}
+
+function sanitizeActivityRecord(raw: Partial<StudyActivityRecord>): StudyActivityRecord {
+  const nowIso = new Date().toISOString();
+  const actualDate = sanitizeDateKey(raw.actualDate) || getTodayDateKey();
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : makeId('act'),
+    planId: typeof raw.planId === 'string' && raw.planId ? raw.planId : null,
+    disciplineId: String(raw.disciplineId ?? '').trim(),
+    disciplineName: String(raw.disciplineName ?? '').trim().slice(0, 120) || 'Geral',
+    subject: String(raw.subject ?? '').trim().slice(0, 200) || 'Estudo livre',
+    blockType: sanitizeBlockType(raw.blockType),
+    durationSeconds: Math.max(0, Math.round(Number(raw.durationSeconds) || 0)),
+    pausedSeconds: Math.max(0, Math.round(Number(raw.pausedSeconds) || 0)),
+    mood: sanitizeMood(raw.mood),
+    focus: sanitizeFocusLevel(raw.focus),
+    plannedDate: sanitizeDateKey(raw.plannedDate),
+    actualDate,
+    startedAt: typeof raw.startedAt === 'string' && raw.startedAt ? raw.startedAt : nowIso,
+    endedAt: typeof raw.endedAt === 'string' && raw.endedAt ? raw.endedAt : nowIso,
+    notes: raw.notes ? String(raw.notes).trim().slice(0, 500) : undefined,
+    cycleRound:
+      raw.cycleRound !== undefined && raw.cycleRound !== null
+        ? Math.max(1, Math.round(Number(raw.cycleRound) || 1))
+        : null,
+    questionsDone:
+      raw.questionsDone !== undefined && raw.questionsDone !== null
+        ? Math.max(0, Math.round(Number(raw.questionsDone) || 0))
+        : undefined,
+    questionsCorrect:
+      raw.questionsCorrect !== undefined && raw.questionsCorrect !== null
+        ? Math.max(0, Math.round(Number(raw.questionsCorrect) || 0))
+        : undefined,
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso,
+  };
+}
+
+function sortActivities(list: StudyActivityRecord[]): StudyActivityRecord[] {
+  return [...list].sort((a, b) => {
+    if (a.actualDate !== b.actualDate) return b.actualDate.localeCompare(a.actualDate);
+    return b.endedAt.localeCompare(a.endedAt);
+  });
+}
+
+function buildUserBundle(store: StudyPlannerStoreData, userId: string) {
+  return {
+    entries: sortEntries(store.byUser[userId] ?? []),
+    cycleConfig: store.cycleByUser[userId] ?? DEFAULT_STUDY_CYCLE_CONFIG,
+    disciplines: [...(store.disciplinesByUser?.[userId] ?? [])].sort((a, b) =>
+      a.name.localeCompare(b.name, 'pt-BR')
+    ),
+    plans: [...(store.plansByUser?.[userId] ?? [])].sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt)
+    ),
+    activePlanId: store.activePlanIdByUser?.[userId] ?? null,
+    activities: sortActivities(store.activitiesByUser?.[userId] ?? []),
+  };
+}
+
 async function readStore(): Promise<StudyPlannerStoreData> {
   if (globalForPlanner.__studyPlannerStore) {
     return globalForPlanner.__studyPlannerStore;
@@ -238,6 +436,10 @@ async function readStore(): Promise<StudyPlannerStoreData> {
     const parsed = JSON.parse(raw) as Partial<StudyPlannerStoreData>;
     const byUser: Record<string, StudyPlanEntry[]> = {};
     const cycleByUser: Record<string, StudyCycleConfig> = {};
+    const disciplinesByUser: Record<string, StudyDiscipline[]> = {};
+    const plansByUser: Record<string, StudyPlan[]> = {};
+    const activePlanIdByUser: Record<string, string | null> = {};
+    const activitiesByUser: Record<string, StudyActivityRecord[]> = {};
 
     if (parsed && parsed.byUser && typeof parsed.byUser === 'object') {
       for (const [uid, list] of Object.entries(parsed.byUser)) {
@@ -253,12 +455,56 @@ async function readStore(): Promise<StudyPlannerStoreData> {
         cycleByUser[cleanUid] = sanitizeCycleConfig(cfg);
       }
     }
+    if (parsed && parsed.disciplinesByUser && typeof parsed.disciplinesByUser === 'object') {
+      for (const [uid, list] of Object.entries(parsed.disciplinesByUser)) {
+        const cleanUid = sanitizeUserId(uid);
+        if (Array.isArray(list)) {
+          disciplinesByUser[cleanUid] = list.map((d) => sanitizeDiscipline(d));
+        }
+      }
+    }
+    if (parsed && parsed.plansByUser && typeof parsed.plansByUser === 'object') {
+      for (const [uid, list] of Object.entries(parsed.plansByUser)) {
+        const cleanUid = sanitizeUserId(uid);
+        if (Array.isArray(list)) {
+          plansByUser[cleanUid] = list.map((p) => sanitizeStudyPlan(p));
+        }
+      }
+    }
+    if (parsed && parsed.activePlanIdByUser && typeof parsed.activePlanIdByUser === 'object') {
+      for (const [uid, pid] of Object.entries(parsed.activePlanIdByUser)) {
+        const cleanUid = sanitizeUserId(uid);
+        activePlanIdByUser[cleanUid] = typeof pid === 'string' && pid ? pid : null;
+      }
+    }
+    if (parsed && parsed.activitiesByUser && typeof parsed.activitiesByUser === 'object') {
+      for (const [uid, list] of Object.entries(parsed.activitiesByUser)) {
+        const cleanUid = sanitizeUserId(uid);
+        if (Array.isArray(list)) {
+          activitiesByUser[cleanUid] = list.map((a) => sanitizeActivityRecord(a));
+        }
+      }
+    }
 
-    const store: StudyPlannerStoreData = { byUser, cycleByUser };
+    const store: StudyPlannerStoreData = {
+      byUser,
+      cycleByUser,
+      disciplinesByUser,
+      plansByUser,
+      activePlanIdByUser,
+      activitiesByUser,
+    };
     globalForPlanner.__studyPlannerStore = store;
     return store;
   } catch {
-    const empty: StudyPlannerStoreData = { byUser: {}, cycleByUser: {} };
+    const empty: StudyPlannerStoreData = {
+      byUser: {},
+      cycleByUser: {},
+      disciplinesByUser: {},
+      plansByUser: {},
+      activePlanIdByUser: {},
+      activitiesByUser: {},
+    };
     globalForPlanner.__studyPlannerStore = empty;
     return empty;
   }
@@ -293,9 +539,7 @@ export async function GET(req: NextRequest) {
   try {
     const userId = sanitizeUserId(req.nextUrl.searchParams.get('userId'));
     const store = await readStore();
-    const entries = sortEntries(store.byUser[userId] ?? []);
-    const cycleConfig = store.cycleByUser[userId] ?? DEFAULT_STUDY_CYCLE_CONFIG;
-    return NextResponse.json({ entries, cycleConfig });
+    return NextResponse.json(buildUserBundle(store, userId));
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Erro ao carregar plano de estudos.';
     return NextResponse.json({ error: msg }, { status: 500 });
@@ -592,6 +836,221 @@ export async function POST(req: NextRequest) {
 
       await writeStore(store);
       return NextResponse.json({ entries: nextList, cycleConfig: nextCycle });
+    }
+
+    // =========================================================================
+    // AÇÕES DA ARQUITETURA SEPARADA: DISCIPLINAS, PLANOS E REGISTRO DE ATIVIDADE
+    // =========================================================================
+    if (!store.disciplinesByUser) store.disciplinesByUser = {};
+    if (!store.plansByUser) store.plansByUser = {};
+    if (!store.activePlanIdByUser) store.activePlanIdByUser = {};
+    if (!store.activitiesByUser) store.activitiesByUser = {};
+
+    const currentDisciplines = [...(store.disciplinesByUser[userId] ?? [])];
+    const currentPlans = [...(store.plansByUser[userId] ?? [])];
+    const currentActivities = [...(store.activitiesByUser[userId] ?? [])];
+
+    if (action === 'createDiscipline') {
+      const payload = (body.discipline ?? {}) as Partial<StudyDiscipline>;
+      const name = String(payload.name ?? '').trim();
+      if (!name) {
+        return NextResponse.json({ error: 'Informe o nome da disciplina.' }, { status: 400 });
+      }
+      const duplicate = currentDisciplines.find(
+        (d) => d.name.trim().toLowerCase() === name.toLowerCase()
+      );
+      if (duplicate) {
+        return NextResponse.json({ error: 'Já existe uma disciplina com este nome.' }, { status: 400 });
+      }
+      const discipline = sanitizeDiscipline({
+        ...payload,
+        id: makeId('disc'),
+        name,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+      store.disciplinesByUser[userId] = [...currentDisciplines, discipline];
+      await writeStore(store);
+      return NextResponse.json({ discipline, ...buildUserBundle(store, userId) });
+    }
+
+    if (action === 'updateDiscipline') {
+      const disciplineId = String(body.disciplineId ?? '');
+      const patch = (body.patch ?? {}) as Partial<StudyDiscipline>;
+      const idx = currentDisciplines.findIndex((d) => d.id === disciplineId);
+      if (idx < 0) {
+        return NextResponse.json({ error: 'Disciplina não encontrada.' }, { status: 404 });
+      }
+      const prev = currentDisciplines[idx];
+      const updated = sanitizeDiscipline({
+        ...prev,
+        ...patch,
+        id: prev.id,
+        createdAt: prev.createdAt,
+        updatedAt: nowIso,
+      });
+      currentDisciplines[idx] = updated;
+      store.disciplinesByUser[userId] = currentDisciplines;
+      await writeStore(store);
+      return NextResponse.json({ discipline: updated, ...buildUserBundle(store, userId) });
+    }
+
+    if (action === 'deleteDiscipline') {
+      const disciplineId = String(body.disciplineId ?? '');
+      store.disciplinesByUser[userId] = currentDisciplines.filter((d) => d.id !== disciplineId);
+      // Remove referências da disciplina nos planos, preservando o histórico de atividades
+      store.plansByUser[userId] = currentPlans.map((plan) => {
+        const nextDisciplineIds = plan.disciplineIds.filter((id) => id !== disciplineId);
+        const nextCycleItems = plan.cycle.items
+          .filter((item) => item.disciplineId !== disciplineId)
+          .map((item, idx) => ({ ...item, order: idx }));
+        const nextIndex =
+          nextCycleItems.length > 0
+            ? Math.min(plan.cycle.currentIndex, nextCycleItems.length - 1)
+            : 0;
+        const nextSchedule = plan.schedule.filter((s) => s.disciplineId !== disciplineId);
+        return {
+          ...plan,
+          disciplineIds: nextDisciplineIds,
+          cycle: {
+            ...plan.cycle,
+            items: nextCycleItems,
+            currentIndex: nextIndex,
+          },
+          schedule: nextSchedule,
+          updatedAt: nowIso,
+        };
+      });
+      await writeStore(store);
+      return NextResponse.json(buildUserBundle(store, userId));
+    }
+
+    if (action === 'createStudyPlan') {
+      const payload = (body.plan ?? {}) as Partial<StudyPlan>;
+      const name = String(payload.name ?? '').trim();
+      if (!name) {
+        return NextResponse.json({ error: 'Informe o nome do plano de estudos.' }, { status: 400 });
+      }
+      const plan = sanitizeStudyPlan({
+        ...payload,
+        id: makeId('plan'),
+        name,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+      store.plansByUser[userId] = [plan, ...currentPlans];
+      if (!store.activePlanIdByUser[userId]) {
+        store.activePlanIdByUser[userId] = plan.id;
+      }
+      await writeStore(store);
+      return NextResponse.json({ plan, ...buildUserBundle(store, userId) });
+    }
+
+    if (action === 'updateStudyPlan') {
+      const planId = String(body.planId ?? '');
+      const patch = (body.patch ?? {}) as Partial<StudyPlan>;
+      const idx = currentPlans.findIndex((p) => p.id === planId);
+      if (idx < 0) {
+        return NextResponse.json({ error: 'Plano de estudos não encontrado.' }, { status: 404 });
+      }
+      const prev = currentPlans[idx];
+      const updated = sanitizeStudyPlan({
+        ...prev,
+        ...patch,
+        id: prev.id,
+        createdAt: prev.createdAt,
+        updatedAt: nowIso,
+      });
+      currentPlans[idx] = updated;
+      store.plansByUser[userId] = currentPlans;
+      await writeStore(store);
+      return NextResponse.json({ plan: updated, ...buildUserBundle(store, userId) });
+    }
+
+    if (action === 'deleteStudyPlan') {
+      const planId = String(body.planId ?? '');
+      const remaining = currentPlans.filter((p) => p.id !== planId);
+      store.plansByUser[userId] = remaining;
+      if (store.activePlanIdByUser[userId] === planId) {
+        store.activePlanIdByUser[userId] = remaining[0]?.id ?? null;
+      }
+      await writeStore(store);
+      return NextResponse.json(buildUserBundle(store, userId));
+    }
+
+    if (action === 'setActiveStudyPlan') {
+      const planId = body.planId ? String(body.planId) : null;
+      const exists = planId ? currentPlans.some((p) => p.id === planId) : true;
+      if (!exists) {
+        return NextResponse.json({ error: 'Plano não encontrado.' }, { status: 404 });
+      }
+      store.activePlanIdByUser[userId] = planId;
+      await writeStore(store);
+      return NextResponse.json(buildUserBundle(store, userId));
+    }
+
+    if (action === 'advancePlanCycle') {
+      const planId = String(body.planId ?? '');
+      const idx = currentPlans.findIndex((p) => p.id === planId);
+      if (idx < 0) {
+        return NextResponse.json({ error: 'Plano não encontrado.' }, { status: 404 });
+      }
+      const prev = currentPlans[idx];
+      const nextCycle = advancePlanCycleState(prev.cycle);
+      const updated: StudyPlan = {
+        ...prev,
+        cycle: nextCycle,
+        updatedAt: nowIso,
+      };
+      currentPlans[idx] = updated;
+      store.plansByUser[userId] = currentPlans;
+      await writeStore(store);
+      return NextResponse.json({ plan: updated, ...buildUserBundle(store, userId) });
+    }
+
+    if (action === 'startNextPlanRound') {
+      const planId = String(body.planId ?? '');
+      const idx = currentPlans.findIndex((p) => p.id === planId);
+      if (idx < 0) {
+        return NextResponse.json({ error: 'Plano não encontrado.' }, { status: 404 });
+      }
+      const prev = currentPlans[idx];
+      const updated: StudyPlan = {
+        ...prev,
+        cycle: {
+          ...prev.cycle,
+          currentIndex: 0,
+          currentRound: Math.max(1, prev.cycle.currentRound || 1) + 1,
+          isRoundCompleted: false,
+        },
+        updatedAt: nowIso,
+      };
+      currentPlans[idx] = updated;
+      store.plansByUser[userId] = currentPlans;
+      await writeStore(store);
+      return NextResponse.json({ plan: updated, ...buildUserBundle(store, userId) });
+    }
+
+    if (action === 'createActivityRecord') {
+      const payload = (body.activity ?? {}) as Partial<StudyActivityRecord>;
+      const activity = sanitizeActivityRecord({
+        ...payload,
+        id: makeId('act'),
+        actualDate: sanitizeDateKey(payload.actualDate) || clientTodayKey,
+        createdAt: nowIso,
+      });
+      store.activitiesByUser[userId] = sortActivities([activity, ...currentActivities]);
+      await writeStore(store);
+      return NextResponse.json({ activity, ...buildUserBundle(store, userId) });
+    }
+
+    if (action === 'deleteActivityRecord') {
+      const activityId = String(body.activityId ?? '');
+      store.activitiesByUser[userId] = sortActivities(
+        currentActivities.filter((a) => a.id !== activityId)
+      );
+      await writeStore(store);
+      return NextResponse.json(buildUserBundle(store, userId));
     }
 
     return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });

@@ -512,3 +512,222 @@ export function computeLiveTimerMetrics(timer: ActiveTimerState, nowMs: number) 
     progressRatio,
   };
 }
+
+// ============================================================================
+// ARQUITETURA SEPARADA: DISCIPLINAS, PLANOS (CICLO / CRONOGRAMA) E EXECUÇÃO
+// ============================================================================
+
+export type StudyBlockType = 'revisao' | 'estudo' | 'questoes' | 'retomada';
+
+export type StudyFocusLevel = 1 | 2 | 3 | 4 | 5;
+
+export type StudyPlanOrganizationMode = 'cycle' | 'schedule';
+
+export type StudyCycleRepeatMode = 'auto_loop' | 'stop_at_end';
+
+export interface StudyBlockMeta {
+  id: StudyBlockType;
+  label: string;
+  description: string;
+  suggestedMinutesHint: string;
+  badgeCls: string;
+  isComplementary?: boolean;
+}
+
+export const STUDY_BLOCK_OPTIONS: StudyBlockMeta[] = [
+  {
+    id: 'revisao',
+    label: 'Revisão',
+    description: 'Revisão rápida de conteúdos já estudados.',
+    suggestedMinutesHint: '5 a 20 min',
+    badgeCls: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
+  },
+  {
+    id: 'estudo',
+    label: 'Estudo',
+    description: 'Aprendizado de conteúdos novos ou aprofundamento, podendo incluir fixação.',
+    suggestedMinutesHint: '30 a 90 min',
+    badgeCls: 'border-sky-500/40 bg-sky-500/15 text-sky-200',
+  },
+  {
+    id: 'questoes',
+    label: 'Questões',
+    description: 'Resolução de questões como atividade principal, com pequenas revisões complementares.',
+    suggestedMinutesHint: '20 a 60 min',
+    badgeCls: 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200',
+  },
+  {
+    id: 'retomada',
+    label: 'Retomada',
+    description: 'Recuperação de conteúdos antigos ou praticamente esquecidos.',
+    suggestedMinutesHint: 'Complementar',
+    badgeCls: 'border-orange-500/40 bg-orange-500/15 text-orange-200',
+    isComplementary: true,
+  },
+];
+
+export interface StudyFocusMeta {
+  level: StudyFocusLevel;
+  label: string;
+  shortLabel: string;
+  badgeCls: string;
+}
+
+export const STUDY_FOCUS_OPTIONS: StudyFocusMeta[] = [
+  { level: 1, label: 'Muito Baixo', shortLabel: '1/5', badgeCls: 'border-rose-500/40 bg-rose-500/15 text-rose-200' },
+  { level: 2, label: 'Baixo', shortLabel: '2/5', badgeCls: 'border-orange-500/40 bg-orange-500/15 text-orange-200' },
+  { level: 3, label: 'Médio', shortLabel: '3/5', badgeCls: 'border-amber-500/40 bg-amber-500/15 text-amber-200' },
+  { level: 4, label: 'Alto', shortLabel: '4/5', badgeCls: 'border-sky-500/40 bg-sky-500/15 text-sky-200' },
+  { level: 5, label: 'Hiperfoco', shortLabel: '5/5', badgeCls: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200' },
+];
+
+export type StudyBookCoverStyle = 'classic' | 'linen' | 'leather' | 'minimal';
+
+export const BOOK_COVER_STYLE_OPTIONS: { id: StudyBookCoverStyle; label: string }[] = [
+  { id: 'classic', label: 'Clássica' },
+  { id: 'linen', label: 'Linho' },
+  { id: 'leather', label: 'Couro' },
+  { id: 'minimal', label: 'Minimalista' },
+];
+
+export const DISCIPLINE_COLOR_OPTIONS: {
+  id: string;
+  label: string;
+  dotCls: string;
+  pillCls: string;
+  hex: string;
+  spineHex: string;
+}[] = [
+  { id: 'sky', label: 'Azul', dotCls: 'bg-sky-400', pillCls: 'border-sky-500/35 bg-sky-500/12 text-sky-200', hex: '#2563eb', spineHex: '#1d4ed8' },
+  { id: 'emerald', label: 'Verde', dotCls: 'bg-emerald-400', pillCls: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-200', hex: '#059669', spineHex: '#047857' },
+  { id: 'amber', label: 'Âmbar', dotCls: 'bg-amber-400', pillCls: 'border-amber-500/35 bg-amber-500/12 text-amber-200', hex: '#d97706', spineHex: '#b45309' },
+  { id: 'indigo', label: 'Índigo', dotCls: 'bg-indigo-400', pillCls: 'border-indigo-500/35 bg-indigo-500/12 text-indigo-200', hex: '#4f46e5', spineHex: '#4338ca' },
+  { id: 'rose', label: 'Carmesim', dotCls: 'bg-rose-400', pillCls: 'border-rose-500/35 bg-rose-500/12 text-rose-200', hex: '#e11d48', spineHex: '#be123c' },
+  { id: 'teal', label: 'Turquesa', dotCls: 'bg-teal-400', pillCls: 'border-teal-500/35 bg-teal-500/12 text-teal-200', hex: '#0d9488', spineHex: '#0f766e' },
+  { id: 'purple', label: 'Roxo', dotCls: 'bg-purple-400', pillCls: 'border-purple-500/35 bg-purple-500/12 text-purple-200', hex: '#7c3aed', spineHex: '#6d28d9' },
+  { id: 'orange', label: 'Laranja', dotCls: 'bg-orange-400', pillCls: 'border-orange-500/35 bg-orange-500/12 text-orange-200', hex: '#ea580c', spineHex: '#c2410c' },
+];
+
+export function getStudyBlockMeta(blockType: StudyBlockType): StudyBlockMeta {
+  return STUDY_BLOCK_OPTIONS.find((b) => b.id === blockType) ?? STUDY_BLOCK_OPTIONS[1];
+}
+
+export function getStudyFocusMeta(level: StudyFocusLevel): StudyFocusMeta {
+  return STUDY_FOCUS_OPTIONS.find((f) => f.level === level) ?? STUDY_FOCUS_OPTIONS[2];
+}
+
+export function getDisciplineColorMeta(colorId?: string | null) {
+  return DISCIPLINE_COLOR_OPTIONS.find((c) => c.id === colorId) ?? DISCIPLINE_COLOR_OPTIONS[0];
+}
+
+/** Entidade independente de Disciplina, reutilizável em múltiplos planos de estudo. */
+export interface StudyDiscipline {
+  id: string;
+  name: string;
+  code?: string;
+  color: string;
+  coverStyle?: StudyBookCoverStyle;
+  coverImageUrl?: string;
+  hideCoverTitle?: boolean;
+  archived?: boolean;
+  subjects?: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Item da sequência de um Ciclo de Estudos (não depende de dias da semana). */
+export interface StudyPlanCycleItem {
+  id: string;
+  disciplineId: string;
+  order: number;
+  notes?: string;
+}
+
+/** Estado de execução da ordem do Ciclo dentro de um Plano. */
+export interface StudyPlanCycleState {
+  items: StudyPlanCycleItem[];
+  currentIndex: number;
+  currentRound: number;
+  repeatMode: StudyCycleRepeatMode;
+  isRoundCompleted: boolean;
+}
+
+/** Associação de Disciplina a uma data planejada no Cronograma de um Plano. */
+export interface StudyPlanScheduleItem {
+  id: string;
+  disciplineId: string;
+  plannedDate: string; // YYYY-MM-DD
+  timeSlot?: string;
+  subjectHint?: string;
+  notes?: string;
+}
+
+/** Contêiner principal de organização do planejamento. */
+export interface StudyPlan {
+  id: string;
+  name: string;
+  description?: string;
+  coverImageUrl?: string;
+  organizationMode: StudyPlanOrganizationMode;
+  disciplineIds: string[];
+  cycle: StudyPlanCycleState;
+  schedule: StudyPlanScheduleItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Registro independente da execução real de uma atividade. */
+export interface StudyActivityRecord {
+  id: string;
+  planId: string | null;
+  disciplineId: string;
+  disciplineName: string;
+  subject: string;
+  blockType: StudyBlockType;
+  durationSeconds: number;
+  pausedSeconds: number;
+  mood: StudyMoodType;
+  focus: StudyFocusLevel;
+  plannedDate: string | null; // YYYY-MM-DD
+  actualDate: string; // YYYY-MM-DD
+  startedAt: string; // ISO
+  endedAt: string; // ISO
+  notes?: string;
+  cycleRound?: number | null;
+  questionsDone?: number;
+  questionsCorrect?: number;
+  createdAt: string;
+}
+
+/** Avança o ponteiro do ciclo ao concluir a disciplina atual. */
+export function advancePlanCycleState(cycle: StudyPlanCycleState): StudyPlanCycleState {
+  const total = cycle.items.length;
+  if (total === 0) return cycle;
+
+  const safeIndex = Math.max(0, Math.min(cycle.currentIndex, total - 1));
+  const isLast = safeIndex >= total - 1;
+
+  if (!isLast) {
+    return {
+      ...cycle,
+      currentIndex: safeIndex + 1,
+      isRoundCompleted: false,
+    };
+  }
+
+  if (cycle.repeatMode === 'stop_at_end') {
+    return {
+      ...cycle,
+      currentIndex: safeIndex,
+      isRoundCompleted: true,
+    };
+  }
+
+  // auto_loop: volta automaticamente para a primeira disciplina e incrementa a volta
+  return {
+    ...cycle,
+    currentIndex: 0,
+    currentRound: Math.max(1, cycle.currentRound || 1) + 1,
+    isRoundCompleted: false,
+  };
+}

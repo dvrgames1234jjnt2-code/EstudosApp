@@ -1,0 +1,976 @@
+'use client';
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { ChevronLeft, ChevronRight, Repeat, Search, X } from 'lucide-react';
+import {
+  getDisciplineColorMeta,
+  type StudyBookCoverStyle,
+  type StudyDiscipline,
+} from '@/types/studyPlanner';
+
+interface StudyDesk3DCarouselProps {
+  disciplines: StudyDiscipline[];
+  selectedDisciplineId: string | null;
+  onSelectDiscipline: (disciplineId: string) => void;
+  cycleCurrentDisciplineId?: string | null;
+  rightPanel?: React.ReactNode;
+}
+
+function createWoodTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#5c3c28';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 180; i++) {
+      const y = (i / 180) * 512;
+      const alpha = 0.04 + (i % 5) * 0.014;
+      ctx.strokeStyle = i % 2 === 0 ? `rgba(28, 16, 8, ${alpha})` : `rgba(130, 88, 58, ${alpha})`;
+      ctx.lineWidth = 1 + (i % 3);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.bezierCurveTo(170, y + ((i % 7) - 3) * 2, 340, y - ((i % 5) - 2) * 2, 512, y);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function drawCoverTextOverlay(
+  ctx: CanvasRenderingContext2D,
+  title: string,
+  code: string | undefined,
+  coverStyle: StudyBookCoverStyle | undefined,
+  hasImage: boolean
+) {
+  if (hasImage) {
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, 'rgba(10, 15, 28, 0.45)');
+    grad.addColorStop(0.5, 'rgba(10, 15, 28, 0.35)');
+    grad.addColorStop(1, 'rgba(10, 15, 28, 0.85)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 384, 512);
+  }
+
+  if (coverStyle !== 'minimal') {
+    ctx.strokeStyle = 'rgba(226, 194, 125, 0.72)';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(22, 22, 340, 468);
+    ctx.strokeStyle = 'rgba(226, 194, 125, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(30, 30, 324, 452);
+
+    // Pequeno emblema dourado no topo
+    ctx.fillStyle = 'rgba(226, 194, 125, 0.82)';
+    ctx.fillRect(172, 46, 40, 4);
+    ctx.fillRect(178, 54, 28, 3);
+  }
+
+  if (code) {
+    ctx.fillStyle = 'rgba(250, 224, 165, 0.95)';
+    ctx.font = '700 18px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(code.toUpperCase(), 192, 86);
+  }
+
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = 'rgba(0,0,0,0.65)';
+  ctx.shadowBlur = 8;
+  ctx.font = '700 28px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+
+  const words = title.split(/\s+/);
+  const lines: string[] = [];
+  let currentLine = '';
+  for (const w of words) {
+    const test = currentLine ? `${currentLine} ${w}` : w;
+    if (ctx.measureText(test).width > 274 && currentLine) {
+      lines.push(currentLine);
+      currentLine = w;
+    } else {
+      currentLine = test;
+    }
+  }
+  if (currentLine) lines.push(currentLine);
+  const visibleLines = lines.slice(0, 3);
+  const startY = (hasImage ? 330 : 195) - ((visibleLines.length - 1) * 34) / 2;
+  visibleLines.forEach((line, idx) => {
+    ctx.fillText(line, 192, startY + idx * 36);
+  });
+
+  // Ilustração/ícone dourado discreto abaixo do título
+  ctx.shadowBlur = 0;
+  if (!hasImage && coverStyle !== 'minimal') {
+    const lower = title.toLowerCase();
+    ctx.strokeStyle = 'rgba(226, 194, 125, 0.78)';
+    ctx.fillStyle = 'rgba(226, 194, 125, 0.78)';
+    ctx.lineWidth = 2.5;
+    const cy = 345;
+    if (lower.includes('matem') || lower.includes('estat')) {
+      ctx.font = '600 26px Georgia, serif';
+      ctx.fillText('√x   Σ   π', 192, cy - 10);
+      ctx.beginPath();
+      ctx.moveTo(132, cy + 45);
+      ctx.quadraticCurveTo(192, cy + 5, 252, cy + 20);
+      ctx.stroke();
+    } else if (lower.includes('inform') || lower.includes('ti') || lower.includes('comput')) {
+      ctx.strokeRect(150, cy - 26, 84, 56);
+      ctx.font = '700 24px monospace';
+      ctx.fillText('</>', 192, cy + 10);
+    } else if (lower.includes('banc') || lower.includes('econ') || lower.includes('finan')) {
+      ctx.beginPath();
+      ctx.moveTo(142, cy - 8);
+      ctx.lineTo(192, cy - 36);
+      ctx.lineTo(242, cy - 8);
+      ctx.closePath();
+      ctx.stroke();
+      for (const px of [154, 178, 206, 230]) {
+        ctx.fillRect(px - 4, cy - 4, 8, 38);
+      }
+      ctx.fillRect(138, cy + 36, 108, 6);
+    } else if (lower.includes('direit') || lower.includes('legis')) {
+      ctx.beginPath();
+      ctx.moveTo(192, cy - 32);
+      ctx.lineTo(192, cy + 36);
+      ctx.moveTo(148, cy - 16);
+      ctx.lineTo(236, cy - 16);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(154, cy + 8, 14, 0, Math.PI);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(230, cy + 8, 14, 0, Math.PI);
+      ctx.stroke();
+    } else {
+      // Livro aberto clássico (Português e demais matérias)
+      ctx.beginPath();
+      ctx.moveTo(142, cy - 20);
+      ctx.quadraticCurveTo(167, cy - 28, 192, cy - 14);
+      ctx.quadraticCurveTo(217, cy - 28, 242, cy - 20);
+      ctx.lineTo(242, cy + 28);
+      ctx.quadraticCurveTo(217, cy + 20, 192, cy + 32);
+      ctx.quadraticCurveTo(167, cy + 20, 142, cy + 28);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(192, cy - 14);
+      ctx.lineTo(192, cy + 32);
+      ctx.stroke();
+    }
+  }
+
+  ctx.fillStyle = 'rgba(226, 194, 125, 0.55)';
+  ctx.fillRect(132, hasImage ? 428 : 422, 120, 2);
+}
+
+function createBookCoverTexture(
+  title: string,
+  code: string | undefined,
+  baseHex: string,
+  coverStyle: StudyBookCoverStyle | undefined,
+  coverImageUrl?: string,
+  hideCoverTitle?: boolean
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  const drawBase = () => {
+    if (!ctx) return;
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 384, 512);
+
+    if (coverStyle === 'linen') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 512; i += 6) {
+        ctx.beginPath();
+        ctx.moveTo(0, i);
+        ctx.lineTo(384, i);
+        ctx.stroke();
+      }
+    } else if (coverStyle === 'leather') {
+      const grad = ctx.createRadialGradient(192, 240, 40, 192, 256, 300);
+      grad.addColorStop(0, 'rgba(255,255,255,0.12)');
+      grad.addColorStop(1, 'rgba(0,0,0,0.32)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 384, 512);
+    }
+
+    if (!hideCoverTitle) {
+      drawCoverTextOverlay(ctx, title, code, coverStyle, false);
+    }
+  };
+
+  drawBase();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+
+  if (coverImageUrl && ctx) {
+    const img = new Image();
+    if (!coverImageUrl.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => {
+      const scale = Math.max(384 / img.width, 512 / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      const dx = (384 - dw) / 2;
+      const dy = (512 - dh) / 2;
+      ctx.clearRect(0, 0, 384, 512);
+      ctx.drawImage(img, dx, dy, dw, dh);
+      if (!hideCoverTitle) {
+        drawCoverTextOverlay(ctx, title, code, coverStyle, true);
+      }
+      tex.needsUpdate = true;
+    };
+    img.src = coverImageUrl;
+  }
+
+  return tex;
+}
+
+export default function StudyDesk3DCarousel({
+  disciplines,
+  selectedDisciplineId,
+  onSelectDiscipline,
+  cycleCurrentDisciplineId,
+  rightPanel,
+}: StudyDesk3DCarouselProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const selectedIndex = useMemo(() => {
+    if (disciplines.length === 0) return 0;
+    const idx = disciplines.findIndex((d) => d.id === selectedDisciplineId);
+    return idx >= 0 ? idx : 0;
+  }, [disciplines, selectedDisciplineId]);
+
+  const selectedDiscipline = disciplines[selectedIndex] ?? null;
+
+  const targetIndexRef = useRef(selectedIndex);
+  const currentFloatIndexRef = useRef(selectedIndex);
+  const disciplinesRef = useRef(disciplines);
+  const onSelectRef = useRef(onSelectDiscipline);
+
+  useEffect(() => {
+    targetIndexRef.current = selectedIndex;
+  }, [selectedIndex]);
+
+  useEffect(() => {
+    disciplinesRef.current = disciplines;
+  }, [disciplines]);
+
+  useEffect(() => {
+    onSelectRef.current = onSelectDiscipline;
+  }, [onSelectDiscipline]);
+
+  // Navegação por teclado (setas esquerda/direita)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (disciplinesRef.current.length === 0) return;
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const prevIdx = Math.max(0, targetIndexRef.current - 1);
+        onSelectRef.current(disciplinesRef.current[prevIdx].id);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        const nextIdx = Math.min(disciplinesRef.current.length - 1, targetIndexRef.current + 1);
+        onSelectRef.current(disciplinesRef.current[nextIdx].id);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Cena Three.js: bancada iluminada + carrossel giratório aproximado
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const width = container.clientWidth || 800;
+    const height = container.clientHeight || 420;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#162033');
+    scene.fog = new THREE.FogExp2('#162033', 0.032);
+
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 50);
+    camera.position.set(0, 1.92, 3.65);
+    camera.lookAt(0, 0.72, -0.88);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.38;
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    // Iluminação clara e bem distribuída
+    const ambient = new THREE.AmbientLight('#ffffff', 0.45);
+    scene.add(ambient);
+
+    const hemi = new THREE.HemisphereLight('#ffffff', '#4b3629', 1.4);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight('#fff8eb', 2.8);
+    keyLight.position.set(2.8, 5.2, 4.4);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 16;
+    keyLight.shadow.camera.left = -5;
+    keyLight.shadow.camera.right = 5;
+    keyLight.shadow.camera.top = 4;
+    keyLight.shadow.camera.bottom = -4;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight('#e0f2fe', 1.35);
+    fillLight.position.set(-3.4, 3.0, 3.8);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight('#fef08a', 0.85);
+    rimLight.position.set(0, 3.4, -4.0);
+    scene.add(rimLight);
+
+    // Mesa de madeira elegante
+    const woodTex = createWoodTexture();
+    const deskGeo = new THREE.BoxGeometry(16, 0.24, 8);
+    const deskMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      roughness: 0.52,
+      metalness: 0.05,
+    });
+    const desk = new THREE.Mesh(deskGeo, deskMat);
+    desk.position.set(0, -0.12, -0.4);
+    desk.receiveShadow = true;
+    scene.add(desk);
+
+    // Parede atrás limpa (sem post-its)
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: '#1b263b',
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(16, 6.5, 0.2), wallMat);
+    backWall.position.set(0, 2.4, -3.55);
+    backWall.receiveShadow = true;
+    scene.add(backWall);
+
+    // ── ABAJUR / LAMPARINA NA MESA (ESQUERDA) ──
+    const lampGroup = new THREE.Group();
+    lampGroup.position.set(-2.35, 0, -0.45);
+    scene.add(lampGroup);
+
+    const lampMetalMat = new THREE.MeshStandardMaterial({
+      color: '#d4b46a',
+      roughness: 0.28,
+      metalness: 0.78,
+    });
+    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.06, 32), lampMetalMat);
+    lampBase.position.y = 0.03;
+    lampBase.castShadow = true;
+    lampGroup.add(lampBase);
+
+    const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.92, 16), lampMetalMat);
+    lampStem.position.y = 0.48;
+    lampStem.castShadow = true;
+    lampGroup.add(lampStem);
+
+    const lampShadeMat = new THREE.MeshStandardMaterial({
+      color: '#fef3c7',
+      emissive: '#fbbf24',
+      emissiveIntensity: 0.42,
+      roughness: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const lampShade = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.2, 0.38, 0.38, 32, 1, true),
+      lampShadeMat
+    );
+    lampShade.position.y = 1.02;
+    lampShade.castShadow = true;
+    lampGroup.add(lampShade);
+
+    const bulbMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.07, 16, 16),
+      new THREE.MeshBasicMaterial({ color: '#fef08a' })
+    );
+    bulbMesh.position.y = 0.94;
+    lampGroup.add(bulbMesh);
+
+    const lampWarmLight = new THREE.PointLight('#ffe4b5', 6.5, 8, 1.2);
+    lampWarmLight.position.set(0, 0.88, 0.12);
+    lampGroup.add(lampWarmLight);
+
+    // ── CANECA DE CAFÉ NA MESA (DIREITA) ──
+    const mugGroup = new THREE.Group();
+    mugGroup.position.set(2.05, 0, 0.12);
+    scene.add(mugGroup);
+
+    const coasterMat = new THREE.MeshStandardMaterial({ color: '#3b261a', roughness: 0.8 });
+    const coaster = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.24, 0.02, 28), coasterMat);
+    coaster.position.y = 0.01;
+    coaster.receiveShadow = true;
+    mugGroup.add(coaster);
+
+    const ceramicMat = new THREE.MeshStandardMaterial({
+      color: '#f8fafc',
+      roughness: 0.24,
+      metalness: 0.05,
+    });
+    const mugBody = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.14, 0.31, 32), ceramicMat);
+    mugBody.position.y = 0.175;
+    mugBody.castShadow = true;
+    mugBody.receiveShadow = true;
+    mugGroup.add(mugBody);
+
+    const mugHandle = new THREE.Mesh(
+      new THREE.TorusGeometry(0.085, 0.022, 12, 24, Math.PI),
+      ceramicMat
+    );
+    mugHandle.rotation.z = -Math.PI / 2;
+    mugHandle.position.set(0.145, 0.175, 0);
+    mugHandle.castShadow = true;
+    mugGroup.add(mugHandle);
+
+    const coffeeSurface = new THREE.Mesh(
+      new THREE.CircleGeometry(0.138, 28),
+      new THREE.MeshStandardMaterial({ color: '#2b160a', roughness: 0.15, metalness: 0.05 })
+    );
+    coffeeSurface.rotation.x = -Math.PI / 2;
+    coffeeSurface.position.y = 0.332;
+    mugGroup.add(coffeeSurface);
+
+    // ── VASOS DE PLANTAS DISCRETOS AO FUNDO DA MESA ──
+    const potMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.6 });
+    const soilMat = new THREE.MeshStandardMaterial({ color: '#2e1d12', roughness: 0.95 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#2d6a4f', roughness: 0.65 });
+    const plantPositions: [number, number, number][] = [
+      [-2.75, 0, -1.85],
+      [2.6, 0, -1.8],
+    ];
+    for (const [px, py, pz] of plantPositions) {
+      const plant = new THREE.Group();
+      plant.position.set(px, py, pz);
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.34, 24), potMat);
+      pot.position.y = 0.17;
+      pot.castShadow = true;
+      pot.receiveShadow = true;
+      plant.add(pot);
+
+      const soil = new THREE.Mesh(new THREE.CircleGeometry(0.2, 20), soilMat);
+      soil.rotation.x = -Math.PI / 2;
+      soil.position.y = 0.341;
+      plant.add(soil);
+
+      const leafOffsets: [number, number, number, number][] = [
+        [0, 0.52, 0, 0.18],
+        [-0.12, 0.46, 0.08, 0.14],
+        [0.13, 0.48, -0.06, 0.15],
+        [0.04, 0.58, 0.1, 0.13],
+        [-0.08, 0.55, -0.1, 0.14],
+      ];
+      for (const [lx, ly, lz, r] of leafOffsets) {
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), leafMat);
+        leaf.position.set(lx, ly, lz);
+        leaf.scale.set(1.1, 0.75, 1.1);
+        leaf.castShadow = true;
+        plant.add(leaf);
+      }
+      scene.add(plant);
+    }
+
+    // ── ESTRUTURA GIRATÓRIA DO CARROSSEL ──
+    const CAROUSEL_CENTER_Z = -1.15;
+    const CAROUSEL_RADIUS = 1.62;
+
+    const turntableBaseGroup = new THREE.Group();
+    turntableBaseGroup.position.set(0, 0, CAROUSEL_CENTER_Z);
+    scene.add(turntableBaseGroup);
+
+    const pedestalMat = new THREE.MeshStandardMaterial({
+      color: '#1e293b',
+      roughness: 0.42,
+      metalness: 0.32,
+    });
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: '#d4b46a',
+      roughness: 0.3,
+      metalness: 0.78,
+    });
+
+    const fixedBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.12, 1.22, 0.05, 48),
+      pedestalMat
+    );
+    fixedBase.position.y = 0.025;
+    fixedBase.receiveShadow = true;
+    turntableBaseGroup.add(fixedBase);
+
+    const rotatingWheel = new THREE.Group();
+    rotatingWheel.position.y = 0.05;
+    turntableBaseGroup.add(rotatingWheel);
+
+    const platterMat = new THREE.MeshStandardMaterial({
+      map: woodTex,
+      color: '#e5cbb0',
+      roughness: 0.45,
+      metalness: 0.06,
+    });
+    const platter = new THREE.Mesh(
+      new THREE.CylinderGeometry(CAROUSEL_RADIUS + 0.34, CAROUSEL_RADIUS + 0.38, 0.06, 64),
+      platterMat
+    );
+    platter.position.y = 0.03;
+    platter.receiveShadow = true;
+    platter.castShadow = true;
+    rotatingWheel.add(platter);
+
+    const brassRim = new THREE.Mesh(
+      new THREE.TorusGeometry(CAROUSEL_RADIUS + 0.35, 0.018, 12, 64),
+      brassMat
+    );
+    brassRim.rotation.x = Math.PI / 2;
+    brassRim.position.y = 0.06;
+    rotatingWheel.add(brassRim);
+
+    const centralPillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.16, 1.32, 32),
+      pedestalMat
+    );
+    centralPillar.position.y = 0.7;
+    centralPillar.castShadow = true;
+    rotatingWheel.add(centralPillar);
+
+    const topCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.18, 0.04, 32),
+      brassMat
+    );
+    topCap.position.y = 1.37;
+    rotatingWheel.add(topCap);
+
+    const spokeGeo = new THREE.BoxGeometry(0.025, 0.012, CAROUSEL_RADIUS * 2 + 0.52);
+    for (let s = 0; s < 6; s++) {
+      const spoke = new THREE.Mesh(spokeGeo, brassMat);
+      spoke.position.y = 0.062;
+      spoke.rotation.y = (s * Math.PI) / 6;
+      rotatingWheel.add(spoke);
+    }
+
+    const booksGroup = new THREE.Group();
+    booksGroup.position.set(0, 0.06, CAROUSEL_CENTER_Z);
+    scene.add(booksGroup);
+
+    const textureCache = new Map<string, THREE.CanvasTexture>();
+    const bookGroups = new Map<
+      string,
+      { group: THREE.Group; coverMat: THREE.MeshStandardMaterial }
+    >();
+
+    const pagesMat = new THREE.MeshStandardMaterial({ color: '#f8f5ec', roughness: 0.85 });
+
+    const getOrCreateBook = (disc: StudyDiscipline, index: number) => {
+      const colorMeta = getDisciplineColorMeta(disc.color);
+      const texKey = `${disc.id}_${disc.name}_${disc.code ?? ''}_${disc.color}_${disc.coverStyle ?? 'classic'}_${disc.coverImageUrl ?? ''}_${disc.hideCoverTitle ? '1' : '0'}`;
+      let coverTex = textureCache.get(texKey);
+      if (!coverTex) {
+        coverTex = createBookCoverTexture(
+          disc.name,
+          disc.code,
+          colorMeta.hex,
+          disc.coverStyle,
+          disc.coverImageUrl,
+          disc.hideCoverTitle
+        );
+        textureCache.set(texKey, coverTex);
+      }
+
+      let entry = bookGroups.get(disc.id);
+      if (!entry) {
+        const group = new THREE.Group();
+        group.userData = { disciplineId: disc.id, index };
+
+        const thickness = 0.16 + (index % 4) * 0.022;
+        const bookHeight = 1.24 + (index % 3) * 0.035;
+        const bookWidth = 0.86;
+
+        const coverMat = new THREE.MeshStandardMaterial({
+          map: coverTex,
+          roughness: disc.coverStyle === 'leather' ? 0.38 : 0.45,
+          metalness: 0.05,
+        });
+
+        const frontCover = new THREE.Mesh(
+          new THREE.BoxGeometry(bookWidth, bookHeight, 0.022),
+          coverMat
+        );
+        frontCover.position.z = thickness / 2;
+        frontCover.castShadow = true;
+        frontCover.receiveShadow = true;
+        group.add(frontCover);
+
+        const backCover = new THREE.Mesh(
+          new THREE.BoxGeometry(bookWidth, bookHeight, 0.022),
+          coverMat
+        );
+        backCover.position.z = -thickness / 2;
+        backCover.castShadow = true;
+        backCover.receiveShadow = true;
+        group.add(backCover);
+
+        const spine = new THREE.Mesh(
+          new THREE.BoxGeometry(0.032, bookHeight, thickness + 0.022),
+          coverMat
+        );
+        spine.position.x = -bookWidth / 2 + 0.004;
+        spine.castShadow = true;
+        spine.receiveShadow = true;
+        group.add(spine);
+
+        const pages = new THREE.Mesh(
+          new THREE.BoxGeometry(bookWidth - 0.04, bookHeight - 0.05, thickness - 0.024),
+          pagesMat
+        );
+        pages.position.x = 0.01;
+        pages.castShadow = true;
+        group.add(pages);
+
+        entry = { group, coverMat };
+        bookGroups.set(disc.id, entry);
+      } else {
+        entry.group.userData = { disciplineId: disc.id, index };
+        if (entry.coverMat.map !== coverTex) {
+          entry.coverMat.map = coverTex;
+          entry.coverMat.needsUpdate = true;
+        }
+      }
+      return entry.group;
+    };
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragMoved = false;
+
+    const handlePointerDown = (e: PointerEvent) => {
+      isDragging = true;
+      dragMoved = false;
+      dragStartX = e.clientX;
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (!isDragging) return;
+      const dx = e.clientX - dragStartX;
+      if (Math.abs(dx) > 10) dragMoved = true;
+      if (Math.abs(dx) > 46 && disciplinesRef.current.length > 0) {
+        const step = dx > 0 ? -1 : 1;
+        const nextIdx = Math.max(
+          0,
+          Math.min(disciplinesRef.current.length - 1, targetIndexRef.current + step)
+        );
+        if (nextIdx !== targetIndexRef.current) {
+          onSelectRef.current(disciplinesRef.current[nextIdx].id);
+        }
+        dragStartX = e.clientX;
+      }
+    };
+
+    const handlePointerUp = (e: PointerEvent) => {
+      if (!isDragging) return;
+      isDragging = false;
+      if (dragMoved) return;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(booksGroup.children, true);
+      if (hits.length > 0) {
+        let obj: THREE.Object3D | null = hits[0].object;
+        while (obj && !obj.userData?.disciplineId) {
+          obj = obj.parent;
+        }
+        if (obj?.userData?.disciplineId) {
+          onSelectRef.current(String(obj.userData.disciplineId));
+        }
+      }
+    };
+
+    const dom = renderer.domElement;
+    dom.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+
+    const handleResize = () => {
+      if (!container) return;
+      const w = container.clientWidth || 800;
+      const h = container.clientHeight || 420;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    window.addEventListener('resize', handleResize);
+
+    let rafId = 0;
+
+    const animate = () => {
+      rafId = requestAnimationFrame(animate);
+      const list = disciplinesRef.current;
+      const target = targetIndexRef.current;
+      currentFloatIndexRef.current += (target - currentFloatIndexRef.current) * 0.12;
+      const centerFloat = currentFloatIndexRef.current;
+
+      const ANGLE_STEP =
+        list.length > 0 ? Math.min(0.55, (Math.PI * 2) / Math.max(list.length, 6)) : 0.52;
+
+      rotatingWheel.rotation.y = -centerFloat * ANGLE_STEP;
+
+      const activeIds = new Set<string>();
+
+      for (let i = 0; i < list.length; i++) {
+        const disc = list[i];
+        if (!disc) continue;
+        activeIds.add(disc.id);
+        const book = getOrCreateBook(disc, i);
+        if (!book.parent) booksGroup.add(book);
+
+        const offset = i - centerFloat;
+        const absOffset = Math.abs(offset);
+        const angle = offset * ANGLE_STEP;
+
+        book.position.x = Math.sin(angle) * CAROUSEL_RADIUS;
+        book.position.z = Math.cos(angle) * CAROUSEL_RADIUS + (absOffset < 0.45 ? 0.16 : 0);
+        book.position.y = 0.65 + (absOffset < 0.45 ? 0.1 : 0);
+
+        book.rotation.y = angle;
+        book.rotation.x = absOffset < 0.45 ? -0.16 : -0.05;
+
+        const scale = absOffset < 0.45 ? 1.08 : Math.max(0.84, 1 - Math.min(absOffset, 4) * 0.04);
+        book.scale.setScalar(scale);
+      }
+
+      for (const child of [...booksGroup.children]) {
+        const id = child.userData?.disciplineId as string | undefined;
+        if (!id || !activeIds.has(id)) {
+          booksGroup.remove(child);
+        }
+      }
+
+      renderer.render(scene, camera);
+    };
+
+    animate();
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      dom.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('resize', handleResize);
+      textureCache.forEach((t) => t.dispose());
+      woodTex.dispose();
+      renderer.dispose();
+    };
+  }, []);
+
+  const filteredNavList = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return disciplines;
+    return disciplines.filter(
+      (d) =>
+        d.name.toLowerCase().includes(q) ||
+        (d.code && d.code.toLowerCase().includes(q))
+    );
+  }, [disciplines, searchQuery]);
+
+  const goPrev = () => {
+    if (disciplines.length === 0) return;
+    const prevIdx = Math.max(0, selectedIndex - 1);
+    onSelectDiscipline(disciplines[prevIdx].id);
+  };
+
+  const goNext = () => {
+    if (disciplines.length === 0) return;
+    const nextIdx = Math.min(disciplines.length - 1, selectedIndex + 1);
+    onSelectDiscipline(disciplines[nextIdx].id);
+  };
+
+  const totalStr = String(disciplines.length).padStart(2, '0');
+  const currentStr = disciplines.length > 0 ? String(selectedIndex + 1).padStart(2, '0') : '00';
+  const isCycleActiveBook =
+    Boolean(cycleCurrentDisciplineId) && selectedDiscipline?.id === cycleCurrentDisciplineId;
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+      {/* ── BANCADA COM CARROSSEL GIRATÓRIO (7 COLUNAS) ── */}
+      <div
+        className={`${
+          rightPanel ? 'lg:col-span-7' : 'lg:col-span-12'
+        } relative rounded-2xl overflow-hidden border border-white/[0.08] bg-[#162033]`}
+      >
+        <div
+          ref={containerRef}
+          className="w-full h-[380px] sm:h-[430px] cursor-grab active:cursor-grabbing select-none"
+        />
+
+        {/* Filtro de matéria no canto superior esquerdo */}
+        <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5 z-10">
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSearchOpen((v) => !v)}
+              className={`px-2.5 py-1 rounded-lg backdrop-blur border text-xs inline-flex items-center gap-1.5 transition-colors ${
+                searchOpen
+                  ? 'bg-blue-600 border-blue-500 text-white'
+                  : 'bg-[#0c1322]/85 hover:bg-[#1e293b] border-white/[0.12] text-slate-200'
+              }`}
+            >
+              <Search size={12} />
+              <span>Filtrar matéria</span>
+            </button>
+            {isCycleActiveBook && (
+              <span className="px-2 py-1 rounded-lg bg-emerald-950/85 backdrop-blur border border-emerald-400/35 text-[11px] font-medium text-emerald-200 inline-flex items-center gap-1">
+                <Repeat size={11} />
+                Atual do ciclo
+              </span>
+            )}
+          </div>
+
+          {searchOpen && (
+              <div className="w-64 rounded-xl bg-[#0c1322]/95 backdrop-blur border border-white/[0.14] p-2 shadow-xl space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <Search size={12} className="text-slate-400 shrink-0 ml-1" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Buscar matéria..."
+                    autoFocus
+                    className="flex-1 min-w-0 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none py-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchOpen(false);
+                      setSearchQuery('');
+                    }}
+                    className="p-1 text-slate-400 hover:text-white"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+                <div className="max-h-44 overflow-y-auto space-y-0.5 pr-0.5">
+                  {filteredNavList.length === 0 ? (
+                    <p className="text-[11px] text-slate-500 px-2 py-2">Nenhuma matéria.</p>
+                  ) : (
+                    filteredNavList.map((d) => {
+                      const cMeta = getDisciplineColorMeta(d.color);
+                      const isSel = d.id === selectedDiscipline?.id;
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => {
+                            onSelectDiscipline(d.id);
+                            setSearchOpen(false);
+                          }}
+                          className={`w-full text-left px-2 py-1.5 rounded text-xs flex items-center justify-between gap-2 ${
+                            isSel
+                              ? 'bg-blue-600/30 text-white'
+                              : 'text-slate-200 hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${cMeta.dotCls}`} />
+                            <span className="truncate">{d.name}</span>
+                          </span>
+                          {d.code && (
+                            <span className="text-[10px] font-mono text-amber-300/80 shrink-0">
+                              {d.code}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+          )}
+        </div>
+
+        {/* Setas laterais centralizadas na bancada (como na referência) */}
+        {disciplines.length > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={goPrev}
+              disabled={selectedIndex === 0}
+              aria-label="Disciplina anterior"
+              className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0c1322]/80 hover:bg-[#1e293b] disabled:opacity-25 border border-white/[0.15] text-white flex items-center justify-center transition-colors shadow-lg"
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={goNext}
+              disabled={selectedIndex >= disciplines.length - 1}
+              aria-label="Próxima disciplina"
+              className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0c1322]/80 hover:bg-[#1e293b] disabled:opacity-25 border border-white/[0.15] text-white flex items-center justify-center transition-colors shadow-lg"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </>
+        )}
+
+        {/* Pílula central inferior: ◀ 02 de 08 ▶ */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex items-center justify-center">
+          <div className="pointer-events-auto inline-flex items-center gap-3 px-4 py-1.5 rounded-full bg-[#0b101d]/90 backdrop-blur border border-white/[0.14] shadow-xl">
+            <button
+              type="button"
+              onClick={goPrev}
+              disabled={selectedIndex === 0 || disciplines.length === 0}
+              className="text-slate-300 hover:text-white disabled:opacity-30"
+              aria-label="Anterior"
+            >
+              <ChevronLeft size={13} />
+            </button>
+            <span className="text-xs font-mono font-semibold text-white tracking-wider">
+              {currentStr} de {totalStr}
+            </span>
+            <button
+              type="button"
+              onClick={goNext}
+              disabled={selectedIndex >= disciplines.length - 1 || disciplines.length === 0}
+              className="text-slate-300 hover:text-white disabled:opacity-30"
+              aria-label="Próxima"
+            >
+              <ChevronRight size={13} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ── PAINEL À DIREITA (DESEMPENHO COMPARATIVO) ── */}
+      {rightPanel && <div className="lg:col-span-5 flex flex-col">{rightPanel}</div>}
+    </div>
+  );
+}

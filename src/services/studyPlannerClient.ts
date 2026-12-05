@@ -3,9 +3,12 @@ import {
   DEFAULT_STUDY_CYCLE_CONFIG,
   type ActiveTimerState,
   type CompletedPendingSession,
+  type StudyActivityRecord,
   type StudyCycleConfig,
   type StudyDifficultyType,
+  type StudyDiscipline,
   type StudyMoodType,
+  type StudyPlan,
   type StudyPlanEntry,
   type StudyPlanStatus,
   type StudyTimeSession,
@@ -15,6 +18,10 @@ const CACHE_PREFIX = 'study_planner_entries_v1_';
 const CYCLE_PREFIX = 'study_planner_cycle_v1_';
 const TIMER_PREFIX = 'study_planner_active_timer_v1_';
 const PENDING_PREFIX = 'study_planner_pending_session_v1_';
+const DISCIPLINES_PREFIX = 'study_planner_disciplines_v1_';
+const PLANS_PREFIX = 'study_planner_plans_v1_';
+const ACTIVE_PLAN_PREFIX = 'study_planner_active_plan_v1_';
+const ACTIVITIES_PREFIX = 'study_planner_activities_v1_';
 
 function safeUserKey(userId?: string | null): string {
   const trimmed = String(userId ?? '').trim();
@@ -143,6 +150,126 @@ export function savePendingCompletedSession(
 export interface StudyPlannerBundle {
   entries: StudyPlanEntry[];
   cycleConfig: StudyCycleConfig;
+  disciplines?: StudyDiscipline[];
+  plans?: StudyPlan[];
+  activePlanId?: string | null;
+  activities?: StudyActivityRecord[];
+}
+
+export function readDisciplinesCache(userId?: string | null): StudyDiscipline[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(`${DISCIPLINES_PREFIX}${safeUserKey(userId)}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StudyDiscipline[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveDisciplinesCache(
+  userId: string | null | undefined,
+  disciplines: StudyDiscipline[]
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `${DISCIPLINES_PREFIX}${safeUserKey(userId)}`,
+      JSON.stringify(disciplines)
+    );
+  } catch {
+    // ignore
+  }
+}
+
+export function readPlansCache(userId?: string | null): StudyPlan[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(`${PLANS_PREFIX}${safeUserKey(userId)}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StudyPlan[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePlansCache(
+  userId: string | null | undefined,
+  plans: StudyPlan[]
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `${PLANS_PREFIX}${safeUserKey(userId)}`,
+      JSON.stringify(plans)
+    );
+  } catch {
+    // ignore
+  }
+}
+
+export function readActivePlanIdCache(userId?: string | null): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(`${ACTIVE_PLAN_PREFIX}${safeUserKey(userId)}`) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActivePlanIdCache(
+  userId: string | null | undefined,
+  activePlanId: string | null
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const key = `${ACTIVE_PLAN_PREFIX}${safeUserKey(userId)}`;
+    if (!activePlanId) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, activePlanId);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function readActivitiesCache(userId?: string | null): StudyActivityRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(`${ACTIVITIES_PREFIX}${safeUserKey(userId)}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StudyActivityRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveActivitiesCache(
+  userId: string | null | undefined,
+  activities: StudyActivityRecord[]
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `${ACTIVITIES_PREFIX}${safeUserKey(userId)}`,
+      JSON.stringify(activities)
+    );
+  } catch {
+    // ignore
+  }
+}
+
+function persistBundleCaches(uid: string, data: Partial<StudyPlannerBundle>) {
+  if (Array.isArray(data.entries)) saveStudyPlannerCache(uid, data.entries);
+  if (data.cycleConfig) saveStudyCycleCache(uid, data.cycleConfig);
+  if (Array.isArray(data.disciplines)) saveDisciplinesCache(uid, data.disciplines);
+  if (Array.isArray(data.plans)) savePlansCache(uid, data.plans);
+  if (data.activePlanId !== undefined) saveActivePlanIdCache(uid, data.activePlanId ?? null);
+  if (Array.isArray(data.activities)) saveActivitiesCache(uid, data.activities);
 }
 
 export async function fetchStudyPlannerBundle(
@@ -151,14 +278,31 @@ export async function fetchStudyPlannerBundle(
   const uid = safeUserKey(userId);
   const localEntries = readStudyPlannerCache(uid);
   const localCycle = readStudyCycleCache(uid);
+  const localDisciplines = readDisciplinesCache(uid);
+  const localPlans = readPlansCache(uid);
+  const localActivePlanId = readActivePlanIdCache(uid);
+  const localActivities = readActivitiesCache(uid);
   try {
     const res = await fetch(`/api/study-planner?userId=${encodeURIComponent(uid)}`, {
       cache: 'no-store',
     });
-    if (!res.ok) return { entries: localEntries, cycleConfig: localCycle };
+    if (!res.ok) {
+      return {
+        entries: localEntries,
+        cycleConfig: localCycle,
+        disciplines: localDisciplines,
+        plans: localPlans,
+        activePlanId: localActivePlanId,
+        activities: localActivities,
+      };
+    }
     const data = (await res.json()) as Partial<StudyPlannerBundle>;
     const serverEntries = Array.isArray(data.entries) ? data.entries : [];
     const serverCycle = data.cycleConfig ?? DEFAULT_STUDY_CYCLE_CONFIG;
+    const serverDisciplines = Array.isArray(data.disciplines) ? data.disciplines : [];
+    const serverPlans = Array.isArray(data.plans) ? data.plans : [];
+    const serverActivePlanId = data.activePlanId ?? null;
+    const serverActivities = Array.isArray(data.activities) ? data.activities : [];
 
     const serverEmpty =
       serverEntries.length === 0 &&
@@ -170,14 +314,35 @@ export async function fetchStudyPlannerBundle(
       localCycle.weeklySlots.length > 0;
 
     if (serverEmpty && localHasData) {
-      return await apiSyncStudyPlannerBundle(uid, localEntries, localCycle);
+      const synced = await apiSyncStudyPlannerBundle(uid, localEntries, localCycle);
+      return {
+        ...synced,
+        disciplines: serverDisciplines,
+        plans: serverPlans,
+        activePlanId: serverActivePlanId,
+        activities: serverActivities,
+      };
     }
 
-    saveStudyPlannerCache(uid, serverEntries);
-    saveStudyCycleCache(uid, serverCycle);
-    return { entries: serverEntries, cycleConfig: serverCycle };
+    const bundle: StudyPlannerBundle = {
+      entries: serverEntries,
+      cycleConfig: serverCycle,
+      disciplines: serverDisciplines,
+      plans: serverPlans,
+      activePlanId: serverActivePlanId,
+      activities: serverActivities,
+    };
+    persistBundleCaches(uid, bundle);
+    return bundle;
   } catch {
-    return { entries: localEntries, cycleConfig: localCycle };
+    return {
+      entries: localEntries,
+      cycleConfig: localCycle,
+      disciplines: localDisciplines,
+      plans: localPlans,
+      activePlanId: localActivePlanId,
+      activities: localActivities,
+    };
   }
 }
 
@@ -210,9 +375,26 @@ async function postPlannerAction(
   };
   const entries = Array.isArray(data.entries) ? data.entries : readStudyPlannerCache(uid);
   const cycleConfig = data.cycleConfig ?? readStudyCycleCache(uid);
-  saveStudyPlannerCache(uid, entries);
-  saveStudyCycleCache(uid, cycleConfig);
-  return { entries, cycleConfig };
+  const disciplines = Array.isArray(data.disciplines)
+    ? data.disciplines
+    : readDisciplinesCache(uid);
+  const plans = Array.isArray(data.plans) ? data.plans : readPlansCache(uid);
+  const activePlanId =
+    data.activePlanId !== undefined ? data.activePlanId : readActivePlanIdCache(uid);
+  const activities = Array.isArray(data.activities)
+    ? data.activities
+    : readActivitiesCache(uid);
+
+  const bundle: StudyPlannerBundle = {
+    entries,
+    cycleConfig,
+    disciplines,
+    plans,
+    activePlanId,
+    activities,
+  };
+  persistBundleCaches(uid, bundle);
+  return bundle;
 }
 
 export interface CreateStudyEntryInput {
@@ -307,4 +489,95 @@ export async function apiSyncStudyPlannerBundle(
   } catch {
     return { entries, cycleConfig };
   }
+}
+
+// ============================================================================
+// API DA ARQUITETURA SEPARADA: DISCIPLINAS, PLANOS, CICLO E HISTÓRICO
+// ============================================================================
+
+export async function apiCreateDiscipline(
+  userId: string | null | undefined,
+  discipline: {
+    name: string;
+    color?: string;
+    code?: string;
+    coverStyle?: StudyDiscipline['coverStyle'];
+    coverImageUrl?: string;
+    hideCoverTitle?: boolean;
+    subjects?: string[];
+  }
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'createDiscipline', discipline });
+}
+
+export async function apiUpdateDiscipline(
+  userId: string | null | undefined,
+  disciplineId: string,
+  patch: Partial<StudyDiscipline>
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'updateDiscipline', disciplineId, patch });
+}
+
+export async function apiDeleteDiscipline(
+  userId: string | null | undefined,
+  disciplineId: string
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'deleteDiscipline', disciplineId });
+}
+
+export async function apiCreateStudyPlan(
+  userId: string | null | undefined,
+  plan: Partial<StudyPlan>
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'createStudyPlan', plan });
+}
+
+export async function apiUpdateStudyPlan(
+  userId: string | null | undefined,
+  planId: string,
+  patch: Partial<StudyPlan>
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'updateStudyPlan', planId, patch });
+}
+
+export async function apiDeleteStudyPlan(
+  userId: string | null | undefined,
+  planId: string
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'deleteStudyPlan', planId });
+}
+
+export async function apiSetActiveStudyPlan(
+  userId: string | null | undefined,
+  planId: string | null
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'setActiveStudyPlan', planId });
+}
+
+export async function apiAdvancePlanCycle(
+  userId: string | null | undefined,
+  planId: string
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'advancePlanCycle', planId });
+}
+
+export async function apiStartNextPlanRound(
+  userId: string | null | undefined,
+  planId: string
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'startNextPlanRound', planId });
+}
+
+export async function apiCreateActivityRecord(
+  userId: string | null | undefined,
+  activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'createActivityRecord', activity });
+}
+
+export async function apiDeleteActivityRecord(
+  userId: string | null | undefined,
+  activityId: string
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'deleteActivityRecord', activityId });
 }
