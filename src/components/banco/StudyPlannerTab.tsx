@@ -77,6 +77,7 @@ import {
   apiDeleteStudyPlan,
   apiSetActiveStudyPlan,
   apiStartNextPlanRound,
+  apiUpdateActivityRecord,
   apiUpdateDiscipline,
   apiUpdateStudyPlan,
   fetchStudyPlannerBundle,
@@ -104,6 +105,8 @@ import {
 
 interface StudyPlannerTabProps {
   userId?: string;
+  activeSubTab?: PlannerSubTab;
+  onSubTabChange?: (next: PlannerSubTab) => void;
   entries: StudyPlanEntry[];
   cycleConfig: StudyCycleConfig;
   loading: boolean;
@@ -161,6 +164,8 @@ const ACTION_TYPE_LABELS: Record<StudySessionActionType, string> = {
 
 export default function StudyPlannerTab({
   userId = 'guest',
+  activeSubTab,
+  onSubTabChange,
   entries,
   cycleConfig,
   loading,
@@ -184,7 +189,12 @@ export default function StudyPlannerTab({
   onDeleteEntry,
   onSaveCycleConfig,
 }: StudyPlannerTabProps) {
-  const [subTab, setSubTab] = useState<PlannerSubTab>('bench');
+  const [internalSubTab, setInternalSubTab] = useState<PlannerSubTab>('bench');
+  const subTab = activeSubTab ?? internalSubTab;
+  const setSubTab = (next: PlannerSubTab) => {
+    setInternalSubTab(next);
+    onSubTabChange?.(next);
+  };
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   // Estado da Arquitetura Separada: Disciplinas, Planos (Ciclo/Cronograma) e Histórico Independente
@@ -571,178 +581,11 @@ export default function StudyPlannerTab({
     [plans, activePlanId]
   );
 
-  const sidebarNavItems: {
-    id: PlannerSubTab;
-    label: string;
-    icon: React.ReactNode;
-    badge?: string | number | null;
-  }[] = [
-    { id: 'bench', label: 'Início', icon: <Home size={15} /> },
-    { id: 'plans', label: 'Planos', icon: <Layers size={15} />, badge: plans.length || null },
-    { id: 'disciplines' as PlannerSubTab, label: 'Disciplinas', icon: <BookOpen size={15} />, badge: disciplines.filter((d) => !d.archived).length || null },
-    { id: 'execute', label: 'Histórico', icon: <History size={15} />, badge: activities.length || null },
-    {
-      id: 'timer',
-      label: 'Cronômetro',
-      icon: <Clock size={15} />,
-      badge: activeTimer && liveTimerStats ? formatClockHms(liveTimerStats.activeSeconds) : null,
-    },
-    { id: 'cycle', label: 'Ciclo de Estudos', icon: <Repeat size={15} /> },
-    { id: 'table', label: 'Configurações', icon: <Settings size={15} /> },
-  ];
-
   return (
-    <div className="w-full max-w-[1560px] mx-auto pb-8">
-      <div className="rounded-2xl bg-[#080e1c] border border-white/[0.08] overflow-hidden flex flex-col lg:flex-row min-h-[780px] shadow-2xl">
-        {/* ── SIDEBAR VERTICAL FIXA: NEXUS DE ESTUDOS ── */}
-        <aside className="w-full lg:w-60 shrink-0 bg-[#0b1222] border-b lg:border-b-0 lg:border-r border-white/[0.07] p-4 flex flex-col justify-between gap-5">
-          <div className="space-y-5">
-            {/* Logo Nexus de Estudos */}
-            <div className="flex items-center gap-2.5 px-2 pt-1">
-              <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
-                <Landmark size={18} />
-              </div>
-              <div className="leading-tight">
-                <span className="block text-sm font-bold tracking-wider text-amber-200">
-                  NEXUS
-                </span>
-                <span className="block text-[10px] tracking-[0.2em] uppercase text-slate-400">
-                  DE ESTUDOS
-                </span>
-              </div>
-            </div>
-
-            {/* Itens de navegação */}
-            <nav className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible pb-1 lg:pb-0">
-              {sidebarNavItems.map((item) => {
-                const active = subTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setSubTab(item.id)}
-                    className={`px-3 py-2.5 rounded-xl text-xs font-medium flex items-center justify-between gap-2 transition-all whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-lg shadow-blue-600/20'
-                        : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      {item.icon}
-                      <span>{item.label}</span>
-                    </span>
-                    {item.badge !== undefined && item.badge !== null && (
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
-                          active ? 'bg-white/20 text-white' : 'bg-white/[0.06] text-slate-400'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* Rodapé da sidebar: frase motivacional e indicador de nível */}
-          <div className="hidden lg:flex flex-col gap-3 pt-4 border-t border-white/[0.06] relative overflow-hidden rounded-xl bg-gradient-to-b from-transparent via-[#131d33]/60 to-amber-950/25 p-3">
-            <p className="text-[11px] italic text-slate-300 leading-relaxed text-center">
-              &ldquo;Disciplina constrói liberdade.&rdquo;
-            </p>
-
-            <div className="rounded-xl bg-[#0f172a]/90 border border-amber-500/25 p-2.5 flex items-center justify-center gap-2 text-[11px] font-semibold text-amber-200">
-              <Trophy size={13} className="text-amber-400" />
-              <span>Você consegue!</span>
-            </div>
-          </div>
-        </aside>
-
-        {/* ── ÁREA PRINCIPAL ── */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 space-y-5 bg-[#080e1c]">
-          {/* Cabeçalho Principal */}
-          <header className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-white/[0.07]">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-blue-500/15 border border-blue-400/25 text-sky-400 flex items-center justify-center shrink-0">
-                <Rocket size={18} />
-              </div>
-              <div>
-                <h2 className="text-lg sm:text-xl font-semibold text-white tracking-tight">
-                  Olá, Estudante!
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Vamos continuar sua jornada rumo aos seus objetivos.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Seletor rápido do Plano Ativo */}
-              <div className="inline-flex items-center gap-2 rounded-xl bg-[#0f172a] border border-white/[0.09] px-3 py-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                <span className="text-[11px] text-slate-400 hidden sm:inline">Plano Ativo:</span>
-                <select
-                  value={activePlan?.id ?? ''}
-                  onChange={async (e) => {
-                    applyBundle(await apiSetActiveStudyPlan(userId, e.target.value || null));
-                  }}
-                  className="bg-transparent text-xs font-medium text-white focus:outline-none cursor-pointer"
-                >
-                  {plans.length === 0 ? (
-                    <option value="" className="bg-[#0f172a]">
-                      Geral ({disciplines.filter((d) => !d.archived).length} matérias)
-                    </option>
-                  ) : (
-                    plans.map((p) => (
-                      <option key={p.id} value={p.id} className="bg-[#0f172a]">
-                        {p.name}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-
-              {/* Notificações / Preferências */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setHeaderPrefsOpen((v) => !v)}
-                  className="w-9 h-9 rounded-xl bg-[#0f172a] hover:bg-[#1e293b] border border-white/[0.09] text-slate-300 flex items-center justify-center transition-colors"
-                  title="Notificações e preferências"
-                >
-                  <Bell size={15} />
-                </button>
-                {headerPrefsOpen && (
-                  <div className="absolute right-0 mt-2 w-60 rounded-xl bg-[#0f172a] border border-white/[0.12] shadow-2xl p-3 z-40 space-y-2 text-xs">
-                    <div className="flex items-center justify-between text-slate-400 pb-2 border-b border-white/[0.08]">
-                      <span>Resumo rápido</span>
-                      <strong className="text-white">{activities.length} sessões</strong>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowRadar((v) => !v);
-                        setHeaderPrefsOpen(false);
-                      }}
-                      className="w-full px-2 py-1.5 rounded-lg hover:bg-white/[0.06] text-slate-200 flex items-center justify-between text-left"
-                    >
-                      <span>Mostrar radar de revisões</span>
-                      {showRadar && <Check size={13} className="text-emerald-400" />}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Avatar do usuário */}
-              <div
-                className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 border border-white/20 text-xs font-bold text-white flex items-center justify-center shrink-0"
-                title={userId === 'guest' ? 'Estudante' : userId}
-              >
-                {userId === 'guest' ? 'ES' : userId.slice(0, 2).toUpperCase()}
-              </div>
-            </div>
-          </header>
+    <div className="w-full max-w-none mx-auto pb-6">
+      <div className="rounded-2xl bg-[#070b14] border border-white/[0.07] overflow-hidden shadow-2xl">
+        {/* ── ÁREA PRINCIPAL EXPANDIDA ── */}
+        <main className="w-full min-w-0 p-3 sm:p-5 space-y-4 bg-gradient-to-b from-[#0a1120] via-[#070b14] to-[#060911]">
 
       {/* ── BARRA COMPACTA DO TEMPORIZADOR QUANDO ATIVO EM OUTRA SUB-ABA ── */}
       {activeTimer && liveTimerStats && subTab !== 'timer' && (
@@ -855,6 +698,9 @@ export default function StudyPlannerTab({
           }}
           onSaveActivity={async (activity) => {
             applyBundle(await apiCreateActivityRecord(userId, activity));
+          }}
+          onUpdateActivity={async (activityId, patch) => {
+            applyBundle(await apiUpdateActivityRecord(userId, activityId, patch));
           }}
           onDeleteActivity={async (activityId) => {
             applyBundle(await apiDeleteActivityRecord(userId, activityId));

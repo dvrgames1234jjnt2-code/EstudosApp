@@ -23,14 +23,11 @@ import {
   getDisciplineColorMeta,
   getMoodMeta,
   getStudyBlockMeta,
-  getStudyFocusMeta,
   STUDY_BLOCK_OPTIONS,
-  STUDY_FOCUS_OPTIONS,
   STUDY_MOOD_OPTIONS,
   type StudyActivityRecord,
   type StudyBlockType,
   type StudyDiscipline,
-  type StudyFocusLevel,
   type StudyMoodType,
   type StudyPlan,
 } from '@/types/studyPlanner';
@@ -123,7 +120,7 @@ export default function StudyExecutionAndHistoryView({
   } | null>(null);
 
   const [mood, setMood] = useState<StudyMoodType>('focado');
-  const [focus, setFocus] = useState<StudyFocusLevel>(4);
+  const [objectiveInput, setObjectiveInput] = useState('');
   const [actualDate, setActualDate] = useState(() => formatLocalDateKey(new Date()));
   const [questionsDoneInput, setQuestionsDoneInput] = useState('');
   const [questionsCorrectInput, setQuestionsCorrectInput] = useState('');
@@ -280,7 +277,7 @@ export default function StudyExecutionAndHistoryView({
         durationSeconds: finishedDraft.durationSeconds,
         pausedSeconds: finishedDraft.pausedSeconds,
         mood,
-        focus,
+        objective: objectiveInput.trim() || undefined,
         plannedDate: finishedDraft.plannedDate,
         actualDate,
         startedAt: finishedDraft.startedAt,
@@ -296,6 +293,7 @@ export default function StudyExecutionAndHistoryView({
       });
       setFinishedDraft(null);
       setSubject('');
+      setObjectiveInput('');
       setQuestionsDoneInput('');
       setQuestionsCorrectInput('');
       setNotes('');
@@ -582,27 +580,14 @@ export default function StudyExecutionAndHistoryView({
               </div>
 
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Nível de Foco</label>
-                <div className="grid grid-cols-5 gap-1">
-                  {STUDY_FOCUS_OPTIONS.map((f) => (
-                    <button
-                      key={f.level}
-                      type="button"
-                      onClick={() => setFocus(f.level)}
-                      title={f.label}
-                      className={`py-2 rounded-lg text-xs font-semibold border transition-colors ${
-                        focus === f.level
-                          ? 'border-emerald-500 bg-emerald-500/20 text-emerald-200'
-                          : 'border-white/[0.08] bg-[#202020] text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {f.level}
-                    </button>
-                  ))}
-                </div>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  Selecionado: <strong>{getStudyFocusMeta(focus).label}</strong>
-                </p>
+                <label className="block text-[11px] text-slate-400 mb-1">Objetivo</label>
+                <input
+                  type="text"
+                  value={objectiveInput}
+                  onChange={(e) => setObjectiveInput(e.target.value)}
+                  placeholder="Ex: Dominar o tema e fazer 20 questões"
+                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-3 py-2 text-xs text-white focus:outline-none"
+                />
               </div>
 
               <div>
@@ -771,7 +756,7 @@ export default function StudyExecutionAndHistoryView({
                   <th className="py-2 pr-3 font-medium">Bloco</th>
                   <th className="py-2 pr-3 font-medium">Tempo</th>
                   <th className="py-2 pr-3 font-medium">Humor</th>
-                  <th className="py-2 pr-3 font-medium">Foco</th>
+                  <th className="py-2 pr-3 font-medium">Objetivo</th>
                   <th className="py-2 pr-3 font-medium">Planejada</th>
                   <th className="py-2 pr-3 font-medium">Realizada</th>
                   <th className="py-2 text-right font-medium">Ações</th>
@@ -783,7 +768,6 @@ export default function StudyExecutionAndHistoryView({
                   const colorMeta = getDisciplineColorMeta(disc?.color);
                   const blockMeta = getStudyBlockMeta(act.blockType);
                   const moodMeta = getMoodMeta(act.mood);
-                  const focusMeta = getStudyFocusMeta(act.focus);
                   return (
                     <tr key={act.id} className="hover:bg-white/[0.02]">
                       <td className="py-2.5 pr-3">
@@ -811,16 +795,20 @@ export default function StudyExecutionAndHistoryView({
                         {formatDurationSeconds(act.durationSeconds)}
                       </td>
                       <td className={`py-2.5 pr-3 ${moodMeta.textCls}`}>{moodMeta.label}</td>
-                      <td className="py-2.5 pr-3">
-                        <span className={`px-2 py-0.5 rounded border text-[11px] ${focusMeta.badgeCls}`}>
-                          {focusMeta.shortLabel} · {focusMeta.label}
-                        </span>
+                      <td className="py-2.5 pr-3 text-slate-300 max-w-[200px] truncate">
+                        {act.objective || '—'}
                       </td>
                       <td className="py-2.5 pr-3 text-slate-400">
                         {formatDateBrShort(act.plannedDate)}
                       </td>
                       <td className="py-2.5 pr-3 text-slate-200">
-                        {formatDateBrShort(act.actualDate)}
+                        {act.actualDate ? (
+                          formatDateBrShort(act.actualDate)
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-md border border-amber-400/35 bg-amber-500/10 text-[10px] font-light text-amber-200">
+                            Programada
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 text-right">
                         <button

@@ -687,9 +687,10 @@ export interface StudyActivityRecord {
   durationSeconds: number;
   pausedSeconds: number;
   mood: StudyMoodType;
-  focus: StudyFocusLevel;
-  plannedDate: string | null; // YYYY-MM-DD
-  actualDate: string; // YYYY-MM-DD
+  focus?: StudyFocusLevel;
+  objective?: string;
+  plannedDate: string | null; // YYYY-MM-DD (Data desejada / programada)
+  actualDate: string | null; // YYYY-MM-DD (Data realizada — null enquanto apenas programada)
   startedAt: string; // ISO
   endedAt: string; // ISO
   notes?: string;

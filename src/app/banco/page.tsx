@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import {
@@ -200,6 +200,9 @@ export default function BancoPage() {
   const [editingQuestion, setEditingQuestion] = useState<BancoQuestion | null>(null);
   const [orgNodes, setOrgNodes]     = useState<any[]>([]);
   const [navMenuOpen, setNavMenuOpen] = useState(false);
+  const [plannerSubTab, setPlannerSubTab] = useState<
+    "bench" | "plans" | "disciplines" | "execute" | "table" | "timer" | "cycle"
+  >("bench");
   const [studyEntries, setStudyEntries] = useState<StudyPlanEntry[]>(() =>
     readStudyPlannerCache("guest")
   );
@@ -1224,7 +1227,7 @@ export default function BancoPage() {
     [questions]
   );
 
-  const ADMIN_ONLY_TABS: ActiveTab[] = ["notion", "flashcards", "cadernos", "verificador", "admin"];
+  const ADMIN_ONLY_TABS: ActiveTab[] = ["flashcards", "verificador", "admin"];
   const effectiveTab: ActiveTab =
     !isAdmin && ADMIN_ONLY_TABS.includes(activeTab) ? "inicio" : activeTab;
 
@@ -1244,11 +1247,11 @@ export default function BancoPage() {
       { id: "planejamento" as ActiveTab, icon: CalendarClock, label: "Plano de Estudos", count: studyEntries.length },
       { id: "resolver" as ActiveTab, icon: Layers, label: "Questão Ativa", badge: selectedQuestion ? "●" : null },
       { id: "simulados" as ActiveTab, icon: ClipboardList, label: "Simulados", count: provasDisponiveis.length },
+      { id: "notion" as ActiveTab, icon: BookMarked, label: "Notion Question" },
+      { id: "cadernos" as ActiveTab, icon: FolderTree, label: "Cadernos" },
       ...(isAdmin
         ? [
-            { id: "notion" as ActiveTab, icon: BookMarked, label: "Notion Question" },
             { id: "flashcards" as ActiveTab, icon: RotateCw, label: "Flashcards 3D" },
-            { id: "cadernos" as ActiveTab, icon: FolderTree, label: "Cadernos" },
             { id: "verificador" as ActiveTab, icon: CheckCheck, label: "Confrontar IDs" },
             { id: "admin" as ActiveTab, icon: SlidersHorizontal, label: "Admin" },
           ]
@@ -1483,8 +1486,8 @@ export default function BancoPage() {
                 const isDisabled = tab.id === "resolver" && !selectedQuestion;
 
                 return (
+                  <Fragment key={tab.id}>
                   <button
-                    key={tab.id}
                     type="button"
                     onClick={() => {
                       if (isDisabled) return;
@@ -1528,6 +1531,43 @@ export default function BancoPage() {
                       )}
                     </span>
                   </button>
+                  {tab.id === "planejamento" && (
+                    <div className="ml-4 pl-3 border-l border-white/[0.08] flex flex-col gap-0.5 my-1">
+                      {(
+                        [
+                          { id: "bench", label: "Início (Bancada)" },
+                          { id: "plans", label: "Planos" },
+                          { id: "disciplines", label: "Disciplinas" },
+                          { id: "execute", label: "Histórico" },
+                          { id: "timer", label: "Cronômetro" },
+                          { id: "cycle", label: "Ciclo de Estudos" },
+                          { id: "table", label: "Configurações" },
+                        ] as const
+                      ).map((sub) => {
+                        const subActive =
+                          effectiveTab === "planejamento" && plannerSubTab === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveTab("planejamento");
+                              setPlannerSubTab(sub.id);
+                              setNavMenuOpen(false);
+                            }}
+                            className={`h-8 px-2.5 rounded-lg text-left text-xs transition-colors ${
+                              subActive
+                                ? "bg-blue-600/25 text-blue-200 font-medium"
+                                : "text-slate-400 hover:text-white hover:bg-white/[0.04]"
+                            }`}
+                          >
+                            {sub.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Fragment>
                 );
               })}
             </nav>
@@ -1563,6 +1603,8 @@ export default function BancoPage() {
           {effectiveTab === "planejamento" && (
             <StudyPlannerTab
               userId={plannerUserKey}
+              activeSubTab={plannerSubTab}
+              onSubTabChange={setPlannerSubTab}
               entries={studyEntries}
               cycleConfig={cycleConfig}
               loading={loadingStudyEntries}
@@ -1719,8 +1761,8 @@ export default function BancoPage() {
             </div>
           )}
 
-          {/* ── NOTION QUESTION (ADMIN APENAS) ── */}
-          {effectiveTab === "notion" && isAdmin && (
+          {/* ── NOTION QUESTION ── */}
+          {effectiveTab === "notion" && (
             <div>
               <NotionQuestionTab user={user} />
             </div>
@@ -1735,8 +1777,8 @@ export default function BancoPage() {
             </div>
           )}
 
-          {/* ── CADERNOS (ADMIN APENAS) ── */}
-          {effectiveTab === "cadernos" && isAdmin && (
+          {/* ── CADERNOS ── */}
+          {effectiveTab === "cadernos" && (
             <div>
               {loadingQuestions ? (
                 <div className="flex flex-col items-center justify-center py-32 gap-6">

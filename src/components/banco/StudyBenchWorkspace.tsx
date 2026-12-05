@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   BarChart3,
+  CalendarClock,
+  Check,
   Edit3,
   History,
   ImagePlus,
@@ -24,16 +26,13 @@ import {
   getDisciplineColorMeta,
   getMoodMeta,
   getStudyBlockMeta,
-  getStudyFocusMeta,
   STUDY_BLOCK_OPTIONS,
-  STUDY_FOCUS_OPTIONS,
   STUDY_MOOD_OPTIONS,
   type StudyActivityRecord,
   type StudyBlockType,
   type StudyBookCoverStyle,
   type StudyCycleRepeatMode,
   type StudyDiscipline,
-  type StudyFocusLevel,
   type StudyMoodType,
   type StudyPlan,
   type StudyPlanOrganizationMode,
@@ -62,6 +61,7 @@ interface StudyBenchWorkspaceProps {
   onAdvancePlanCycle: (planId: string) => Promise<void>;
   onStartNextPlanRound: (planId: string) => Promise<void>;
   onSaveActivity: (activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>) => Promise<void>;
+  onUpdateActivity?: (activityId: string, patch: Partial<StudyActivityRecord>) => Promise<void>;
   onDeleteActivity: (activityId: string) => Promise<void>;
   onOpenFullPlanner: () => void;
 }
@@ -78,6 +78,7 @@ export default function StudyBenchWorkspace({
   onUpdatePlan,
   onSetActivePlan,
   onSaveActivity,
+  onUpdateActivity,
   onDeleteActivity,
   onOpenFullPlanner,
 }: StudyBenchWorkspaceProps) {
@@ -106,15 +107,17 @@ export default function StudyBenchWorkspace({
   const [newPlanRepeat, setNewPlanRepeat] = useState<StudyCycleRepeatMode>('auto_loop');
   const [newPlanCoverImageUrl, setNewPlanCoverImageUrl] = useState('');
 
-  // Registro rápido de atividade na matéria selecionada
+  // Registro rápido de atividade na matéria selecionada (realizada ou programada)
   const [showRegisterForm, setShowRegisterForm] = useState(false);
+  const [regMode, setRegMode] = useState<'completed' | 'planned'>('completed');
   const [regSubject, setRegSubject] = useState('');
   const [regBlockType, setRegBlockType] = useState<StudyBlockType>('estudo');
   const [regMinutes, setRegMinutes] = useState('45');
   const [regQuestionsDone, setRegQuestionsDone] = useState('');
   const [regQuestionsCorrect, setRegQuestionsCorrect] = useState('');
   const [regMood, setRegMood] = useState<StudyMoodType>('disciplinado');
-  const [regFocus, setRegFocus] = useState<StudyFocusLevel>(4);
+  const [regObjective, setRegObjective] = useState('');
+  const [regPlannedDate, setRegPlannedDate] = useState(() => formatLocalDateKey(new Date()));
   const [regActualDate, setRegActualDate] = useState(() => formatLocalDateKey(new Date()));
   const [regNotes, setRegNotes] = useState('');
   const [savingReg, setSavingReg] = useState(false);
@@ -252,6 +255,11 @@ export default function StudyBenchWorkspace({
     const mins = Math.max(1, Math.round(Number(regMinutes) || 0));
     const nowIso = new Date().toISOString();
     const startIso = new Date(Date.now() - mins * 60000).toISOString();
+    const plannedDate = regPlannedDate.trim() || null;
+    const actualDate =
+      regMode === 'planned'
+        ? regActualDate.trim() || null
+        : regActualDate.trim() || formatLocalDateKey(new Date());
     setSavingReg(true);
     try {
       await onSaveActivity({
@@ -263,9 +271,9 @@ export default function StudyBenchWorkspace({
         durationSeconds: mins * 60,
         pausedSeconds: 0,
         mood: regMood,
-        focus: regFocus,
-        plannedDate: null,
-        actualDate: regActualDate || formatLocalDateKey(new Date()),
+        objective: regObjective.trim() || undefined,
+        plannedDate,
+        actualDate,
         startedAt: startIso,
         endedAt: nowIso,
         notes: regNotes.trim() || undefined,
@@ -278,6 +286,7 @@ export default function StudyBenchWorkspace({
           : undefined,
       });
       setRegSubject('');
+      setRegObjective('');
       setRegQuestionsDone('');
       setRegQuestionsCorrect('');
       setRegNotes('');
@@ -312,7 +321,8 @@ export default function StudyBenchWorkspace({
         return false;
       }
       if (filterBlock !== 'all' && a.blockType !== filterBlock) return false;
-      if (minDate && a.actualDate < minDate) return false;
+      const refDate = a.actualDate || a.plannedDate || '';
+      if (minDate && (!refDate || refDate < minDate)) return false;
       if (filterCycleRound === 'active_plan' && activePlan && a.planId !== activePlan.id) {
         return false;
       }
@@ -377,6 +387,7 @@ export default function StudyBenchWorkspace({
     }
 
     for (const a of baseActivities) {
+      if (!a.actualDate) continue;
       const disc = disciplines.find((d) => d.id === a.disciplineId);
       const row = map.get(a.disciplineId) ?? {
         id: a.disciplineId,
@@ -435,7 +446,8 @@ export default function StudyBenchWorkspace({
   }, [comparativeRows, chartMetric]);
 
   const weeklySummary = useMemo(() => {
-    const allDays = new Set(activities.map((a) => a.actualDate));
+    const completed = activities.filter((a) => Boolean(a.actualDate));
+    const allDays = new Set(completed.map((a) => a.actualDate as string));
     let streak = 0;
     let cursor = allDays.has(todayKey) ? todayKey : addDaysToDateKey(todayKey, -1);
     while (allDays.has(cursor)) {
@@ -446,13 +458,13 @@ export default function StudyBenchWorkspace({
     const last7: { dateKey: string; minutes: number }[] = [];
     for (let i = 6; i >= 0; i--) {
       const dk = addDaysToDateKey(todayKey, -i);
-      const sec = activities
+      const sec = completed
         .filter((a) => a.actualDate === dk)
         .reduce((acc, a) => acc + (a.durationSeconds || 0), 0);
       last7.push({ dateKey: dk, minutes: Math.round(sec / 60) });
     }
-    const totalAllSec = activities.reduce((acc, a) => acc + (a.durationSeconds || 0), 0);
-    const totalAllQuestions = activities.reduce((acc, a) => acc + (a.questionsDone || 0), 0);
+    const totalAllSec = completed.reduce((acc, a) => acc + (a.durationSeconds || 0), 0);
+    const totalAllQuestions = completed.reduce((acc, a) => acc + (a.questionsDone || 0), 0);
     return { streak, last7, totalAllSec, totalAllQuestions };
   }, [activities, todayKey]);
 
@@ -468,9 +480,11 @@ export default function StudyBenchWorkspace({
     };
 
     for (const a of filteredActivities) {
-      totalSec += a.durationSeconds || 0;
-      totalQuestions += a.questionsDone || 0;
-      uniqueDays.add(a.actualDate);
+      if (a.actualDate) {
+        totalSec += a.durationSeconds || 0;
+        totalQuestions += a.questionsDone || 0;
+        uniqueDays.add(a.actualDate);
+      }
       byBlock[a.blockType] = (byBlock[a.blockType] || 0) + 1;
     }
 
@@ -503,18 +517,18 @@ export default function StudyBenchWorkspace({
 
   // Painel à direita do carrossel: Desempenho Comparativo (Gráfico Rosca Animado)
   const comparativeDonutPanel = (
-    <section className="rounded-2xl bg-[#131a29] border border-white/[0.08] p-4 flex flex-col justify-between h-full min-h-[380px] sm:min-h-[430px] gap-3">
+    <section className="card-editorial p-5 flex flex-col justify-between h-full min-h-[430px] sm:min-h-[500px] gap-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <BarChart3 size={14} className="text-sky-400" />
-          <h3 className="text-xs font-semibold text-white">Desempenho Comparativo</h3>
+          <BarChart3 size={14} className="text-sky-400/90" />
+          <h3 className="text-sm font-light tracking-tight text-white">Desempenho Comparativo</h3>
         </div>
 
         <div className="flex items-center gap-1.5">
           <select
             value={filterCycleRound}
             onChange={(e) => setFilterCycleRound(e.target.value)}
-            className="rounded-md bg-[#0c1322] border border-white/[0.1] px-2 py-1 text-[11px] text-slate-200 focus:outline-none max-w-[130px]"
+            className="rounded-lg bg-[#090e1a] border border-white/[0.08] px-2 py-1 text-[11px] font-light text-slate-300 focus:outline-none max-w-[130px]"
           >
             <option value="all">Todos ciclos</option>
             {activePlan && <option value="active_plan">Plano ativo</option>}
@@ -525,12 +539,12 @@ export default function StudyBenchWorkspace({
             ))}
           </select>
 
-          <div className="inline-flex rounded-md bg-[#0c1322] border border-white/[0.1] p-0.5 text-[10px]">
+          <div className="inline-flex rounded-lg bg-[#090e1a] border border-white/[0.12] border-b-2 p-0.5 text-[10px]">
             <button
               type="button"
               onClick={() => setChartMetric('time')}
-              className={`px-2 py-0.5 rounded transition-colors ${
-                chartMetric === 'time' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+              className={`px-2 py-0.5 rounded-md font-light transition-colors ${
+                chartMetric === 'time' ? 'bg-blue-600/90 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
               Tempo
@@ -538,9 +552,9 @@ export default function StudyBenchWorkspace({
             <button
               type="button"
               onClick={() => setChartMetric('questions')}
-              className={`px-2 py-0.5 rounded transition-colors ${
+              className={`px-2 py-0.5 rounded-md font-light transition-colors ${
                 chartMetric === 'questions'
-                  ? 'bg-blue-600 text-white'
+                  ? 'bg-blue-600/90 text-white'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -551,27 +565,27 @@ export default function StudyBenchWorkspace({
       </div>
 
       {donutData.segments.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center rounded-xl border border-dashed border-white/[0.1] p-4 text-center text-xs text-slate-400">
-          Registre atividades para ver a relação de desempenho entre todas as matérias.
+        <div className="flex-1 flex items-center justify-center rounded-xl border border-dashed border-white/[0.08] p-4 text-center text-xs font-light text-slate-400">
+          Registre atividades realizadas para visualizar o desempenho comparativo.
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-2 text-center rounded-xl bg-[#0c1322]/75 border border-white/[0.06] px-2.5 py-2">
+          <div className="grid grid-cols-3 gap-2 text-center rounded-xl bg-[#090e1a]/80 border border-white/[0.06] px-2.5 py-2.5">
             <div>
-              <span className="block text-[10px] text-slate-400">Tempo</span>
-              <span className="text-xs font-mono font-bold text-white">
+              <span className="block text-[9px] uppercase tracking-[0.14em] text-slate-500">Tempo</span>
+              <span className="text-xs font-mono font-light text-white">
                 {formatDurationSeconds(weeklySummary.totalAllSec)}
               </span>
             </div>
             <div>
-              <span className="block text-[10px] text-slate-400">Questões</span>
-              <span className="text-xs font-mono font-bold text-emerald-300">
+              <span className="block text-[9px] uppercase tracking-[0.14em] text-slate-500">Questões</span>
+              <span className="text-xs font-mono font-light text-emerald-300">
                 {weeklySummary.totalAllQuestions}
               </span>
             </div>
             <div>
-              <span className="block text-[10px] text-slate-400">Sequência</span>
-              <span className="text-xs font-mono font-bold text-amber-300">
+              <span className="block text-[9px] uppercase tracking-[0.14em] text-slate-500">Sequência</span>
+              <span className="text-xs font-mono font-light text-amber-300">
                 {weeklySummary.streak} {weeklySummary.streak === 1 ? 'dia' : 'dias'}
               </span>
             </div>
@@ -723,34 +737,38 @@ export default function StudyBenchWorkspace({
 
   return (
     <div className="space-y-5">
-      {/* ── BARRA SUPERIOR: PLANO ATIVO + AÇÕES RÁPIDAS + ARQUIVADAS ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#131a29] border border-white/[0.08] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
+      {/* ── BARRA COMPACTA DE PLANO & MATÉRIAS ── */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 card-editorial px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {activePlan?.coverImageUrl && (
             <img
               src={activePlan.coverImageUrl}
               alt={activePlan.name}
-              className="w-8 h-8 rounded-lg object-cover border border-white/[0.15]"
+              className="w-7 h-7 rounded-lg object-cover border border-white/[0.15]"
             />
           )}
-          <span className="text-xs text-slate-400">Plano na bancada:</span>
-          <select
-            value={activePlan?.id ?? ''}
-            onChange={(e) => onSetActivePlan(e.target.value || null)}
-            className="rounded-lg bg-[#0c1322] border border-white/[0.1] px-3 py-1.5 text-xs text-white focus:outline-none"
-          >
-            {plans.length === 0 ? (
-              <option value="">Todas as disciplinas ({activeDisciplines.length})</option>
-            ) : (
-              plans.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.organizationMode === 'cycle' ? 'Ciclo' : 'Cronograma'})
+          <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#080d1a] border border-white/[0.12] border-b-2 px-3 py-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+            <select
+              value={activePlan?.id ?? ''}
+              onChange={(e) => onSetActivePlan(e.target.value || null)}
+              className="bg-transparent text-xs font-light tracking-wide text-white focus:outline-none cursor-pointer"
+            >
+              {plans.length === 0 ? (
+                <option value="" className="bg-[#080e1c]">
+                  Geral ({activeDisciplines.length} matérias)
                 </option>
-              ))
-            )}
-          </select>
+              ) : (
+                plans.map((p) => (
+                  <option key={p.id} value={p.id} className="bg-[#080e1c]">
+                    {p.name}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
           {activePlan && (
-            <label className="px-2.5 py-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-xs text-slate-200 inline-flex items-center gap-1 cursor-pointer">
+            <label className="btn-carton px-2.5 py-1.5 bg-white/[0.03] hover:bg-white/[0.07] text-xs font-light text-slate-200 inline-flex items-center gap-1.5 cursor-pointer">
               <ImagePlus size={12} />
               <span>Capa do plano</span>
               <input
@@ -769,7 +787,7 @@ export default function StudyBenchWorkspace({
           <button
             type="button"
             onClick={() => setShowNewPlan((v) => !v)}
-            className="px-2.5 py-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-xs text-slate-200 inline-flex items-center gap-1"
+            className="btn-carton px-2.5 py-1.5 bg-white/[0.03] hover:bg-white/[0.07] text-xs font-light text-slate-200 inline-flex items-center gap-1"
           >
             <Plus size={12} />
             Plano
@@ -777,7 +795,7 @@ export default function StudyBenchWorkspace({
           <button
             type="button"
             onClick={() => setShowNewDisc((v) => !v)}
-            className="px-2.5 py-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-xs text-slate-200 inline-flex items-center gap-1"
+            className="btn-carton px-2.5 py-1.5 bg-white/[0.03] hover:bg-white/[0.07] text-xs font-light text-slate-200 inline-flex items-center gap-1"
           >
             <Plus size={12} />
             Disciplina
@@ -786,10 +804,10 @@ export default function StudyBenchWorkspace({
             <button
               type="button"
               onClick={() => setEditingDisciplineOpen((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-lg border text-xs inline-flex items-center gap-1.5 transition-colors ${
+              className={`btn-carton px-2.5 py-1.5 text-xs font-light inline-flex items-center gap-1.5 ${
                 editingDisciplineOpen
-                  ? 'border-blue-500 bg-blue-600 text-white'
-                  : 'border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-slate-200'
+                  ? 'border-blue-400/60 bg-blue-600/80 text-white'
+                  : 'bg-white/[0.03] hover:bg-white/[0.07] text-slate-200'
               }`}
             >
               <Edit3 size={12} />
@@ -800,10 +818,10 @@ export default function StudyBenchWorkspace({
             <button
               type="button"
               onClick={() => setShowArchivedList((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-lg border text-xs inline-flex items-center gap-1.5 transition-colors ${
+              className={`btn-carton px-2.5 py-1.5 text-xs font-light inline-flex items-center gap-1.5 ${
                 showArchivedList
                   ? 'border-amber-500/60 bg-amber-500/20 text-amber-200'
-                  : 'border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-amber-300'
+                  : 'bg-white/[0.03] hover:bg-white/[0.07] text-amber-300'
               }`}
             >
               <Archive size={12} />
@@ -812,14 +830,6 @@ export default function StudyBenchWorkspace({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenFullPlanner}
-          className="text-xs text-sky-300 hover:text-sky-200 inline-flex items-center gap-1.5"
-        >
-          <Layers size={13} />
-          Gerenciar planos completos
-        </button>
       </div>
 
       {/* Painel de disciplinas arquivadas para desarquivar */}
@@ -1249,80 +1259,107 @@ export default function StudyBenchWorkspace({
         rightPanel={comparativeDonutPanel}
       />
 
-      {/* ── LINHA INFERIOR: HISTÓRICO RECENTE (7 COLS) + RESUMO GERAL (5 COLS) ── */}
+      {/* ── LINHA INFERIOR: HISTÓRICO RECENTE LIMPO (7 COLS) + RESUMO GERAL (5 COLS) ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <section className="lg:col-span-7 rounded-2xl bg-[#131a29] border border-white/[0.08] p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <History size={15} className="text-amber-300" />
-            <h3 className="text-sm font-semibold text-white">
-              Registro & Histórico
-              {onlySelectedDiscipline && selectedDiscipline
-                ? ` — ${selectedDiscipline.name}`
-                : ' (Todas as matérias)'}
-            </h3>
-            {selectedDiscipline && (
+        <section className="lg:col-span-7 card-editorial p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <History size={15} className="text-amber-300/90" />
+              <h3 className="text-sm font-light tracking-tight text-white">Histórico Recente</h3>
               <button
                 type="button"
-                onClick={() => setShowRegisterForm((v) => !v)}
-                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white inline-flex items-center gap-1"
+                onClick={() => setOnlySelectedDiscipline((v) => !v)}
+                className="text-[11px] font-light px-2.5 py-0.5 rounded-full border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 transition-colors"
               >
-                <Plus size={12} />
-                Registrar atividade
+                {onlySelectedDiscipline && selectedDiscipline
+                  ? selectedDiscipline.name
+                  : 'Todas'}
               </button>
-            )}
+            </div>
+
+            <div className="flex items-center gap-3">
+              {selectedDiscipline && (
+                <button
+                  type="button"
+                  onClick={() => setShowRegisterForm((v) => !v)}
+                  className="btn-carton px-3 py-1 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-xs font-light text-emerald-200 inline-flex items-center gap-1.5"
+                >
+                  <Plus size={12} />
+                  Registrar / Programar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenFullPlanner}
+                className="text-xs font-light text-sky-400/90 hover:text-sky-300 inline-flex items-center gap-1 transition-colors"
+              >
+                Ver Todos →
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
-            <span>
-              Total: <strong className="text-white">{formatDurationSeconds(metrics.totalSec)}</strong>
-            </span>
-            <span>·</span>
-            <span>
-              Questões: <strong className="text-indigo-300">{metrics.totalQuestions}</strong>
-            </span>
-            <span>·</span>
-            <span>
-              Sessões: <strong className="text-white">{metrics.sessions}</strong>
-            </span>
-            <span>·</span>
-            <span>
-              Frequência: <strong className="text-white">{metrics.frequencyDays} dias</strong>
-            </span>
-            {metrics.cycleProgress !== null && (
-              <>
-                <span>·</span>
-                <span>
-                  Ciclo: <strong className="text-emerald-300">{metrics.cycleProgress}%</strong>
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Formulário de registro rápido vinculado à matéria selecionada */}
+        {/* Formulário de registro rápido (realizada ou programada) */}
         {showRegisterForm && selectedDiscipline && (
           <form
             onSubmit={handleSaveManualActivity}
-            className="rounded-xl bg-[#0c1322] border border-emerald-500/35 p-4 space-y-3"
+            className="card-carton bg-[#090f1d] border-emerald-500/35 p-4 space-y-3.5"
           >
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
+              <span className="text-[11px] font-light tracking-wide text-slate-300">
+                {selectedDiscipline.name}
+              </span>
+              <div className="inline-flex rounded-lg bg-[#0c1322] border border-white/[0.12] p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegMode('completed');
+                    if (!regActualDate) setRegActualDate(formatLocalDateKey(new Date()));
+                  }}
+                  className={`px-2.5 py-1 rounded-md font-light inline-flex items-center gap-1 transition-colors ${
+                    regMode === 'completed'
+                      ? 'bg-emerald-600/85 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Check size={11} />
+                  Já realizada
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegMode('planned');
+                    setRegActualDate('');
+                    if (!regPlannedDate) setRegPlannedDate(formatLocalDateKey(new Date()));
+                  }}
+                  className={`px-2.5 py-1 rounded-md font-light inline-flex items-center gap-1 transition-colors ${
+                    regMode === 'planned'
+                      ? 'bg-amber-600/85 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <CalendarClock size={11} />
+                  Programar
+                </button>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <div className="sm:col-span-4">
-                <label className="block text-[11px] text-slate-400 mb-1">Assunto</label>
+                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Assunto</label>
                 <input
                   type="text"
                   value={regSubject}
                   onChange={(e) => setRegSubject(e.target.value)}
                   placeholder="Ex: Crase, Copom..."
-                  className="w-full rounded-lg bg-[#131a29] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none focus:border-sky-500/60"
                 />
               </div>
-              <div className="sm:col-span-3">
-                <label className="block text-[11px] text-slate-400 mb-1">Bloco</label>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Bloco</label>
                 <select
                   value={regBlockType}
                   onChange={(e) => setRegBlockType(e.target.value as StudyBlockType)}
-                  className="w-full rounded-lg bg-[#131a29] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2 py-1.5 text-xs font-light text-white focus:outline-none"
                 >
                   {STUDY_BLOCK_OPTIONS.map((b) => (
                     <option key={b.id} value={b.id}>
@@ -1332,55 +1369,68 @@ export default function StudyBenchWorkspace({
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-[11px] text-slate-400 mb-1">Minutos</label>
+                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Minutos</label>
                 <input
                   type="number"
                   min={1}
                   value={regMinutes}
                   onChange={(e) => setRegMinutes(e.target.value)}
-                  className="w-full rounded-lg bg-[#131a29] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none"
                 />
               </div>
-              <div className="sm:col-span-3">
-                <label className="block text-[11px] text-slate-400 mb-1">Data realizada</label>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] uppercase tracking-wider text-amber-300/90 mb-1 font-light">Data desejada</label>
+                <input
+                  type="date"
+                  value={regPlannedDate}
+                  onChange={(e) => setRegPlannedDate(e.target.value)}
+                  className="w-full rounded-lg bg-[#0d1526] border border-amber-500/25 px-2 py-1.5 text-[11px] font-light text-white focus:outline-none focus:border-amber-400/60"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] uppercase tracking-wider text-emerald-300/90 mb-1 font-light">Data realizada</label>
                 <input
                   type="date"
                   value={regActualDate}
-                  onChange={(e) => setRegActualDate(e.target.value)}
-                  className="w-full rounded-lg bg-[#131a29] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setRegActualDate(val);
+                    setRegMode(val ? 'completed' : 'planned');
+                  }}
+                  className="w-full rounded-lg bg-[#0d1526] border border-emerald-500/25 px-2 py-1.5 text-[11px] font-light text-white focus:outline-none focus:border-emerald-400/60"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <div className="sm:col-span-2">
-                <label className="block text-[11px] text-slate-400 mb-1">Questões</label>
+                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Questões</label>
                 <input
                   type="number"
                   min={0}
                   value={regQuestionsDone}
                   onChange={(e) => setRegQuestionsDone(e.target.value)}
                   placeholder="Ex: 20"
-                  className="w-full rounded-lg bg-[#131a29] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-[11px] text-slate-400 mb-1">Acertos</label>
+                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Acertos</label>
                 <input
                   type="number"
                   min={0}
                   value={regQuestionsCorrect}
                   onChange={(e) => setRegQuestionsCorrect(e.target.value)}
                   placeholder="Ex: 16"
-                  className="w-full rounded-lg bg-[#131a29] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none"
                 />
               </div>
               <div className="sm:col-span-3">
-                <label className="block text-[11px] text-slate-400 mb-1">Humor</label>
+                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Humor</label>
                 <select
                   value={regMood}
                   onChange={(e) => setRegMood(e.target.value as StudyMoodType)}
-                  className="w-full rounded-lg bg-[#131a29] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none"
                 >
                   {STUDY_MOOD_OPTIONS.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -1390,23 +1440,14 @@ export default function StudyBenchWorkspace({
                 </select>
               </div>
               <div className="sm:col-span-5">
-                <label className="block text-[11px] text-slate-400 mb-1">Foco (1 a 5)</label>
-                <div className="grid grid-cols-5 gap-1">
-                  {STUDY_FOCUS_OPTIONS.map((f) => (
-                    <button
-                      key={f.level}
-                      type="button"
-                      onClick={() => setRegFocus(f.level)}
-                      className={`py-1.5 rounded text-xs font-semibold border ${
-                        regFocus === f.level
-                          ? 'border-emerald-500 bg-emerald-500/20 text-emerald-200'
-                          : 'border-white/[0.08] bg-[#131a29] text-slate-400'
-                      }`}
-                    >
-                      {f.level}
-                    </button>
-                  ))}
-                </div>
+                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Objetivo</label>
+                <input
+                  type="text"
+                  value={regObjective}
+                  onChange={(e) => setRegObjective(e.target.value)}
+                  placeholder="Ex: Entender juros compostos e resolver 20 questões"
+                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none focus:border-sky-500/60"
+                />
               </div>
             </div>
 
@@ -1416,146 +1457,127 @@ export default function StudyBenchWorkspace({
                 value={regNotes}
                 onChange={(e) => setRegNotes(e.target.value)}
                 placeholder="Observações (opcional)..."
-                className="flex-1 rounded-lg bg-[#131a29] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                className="flex-1 rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShowRegisterForm(false)}
-                className="px-3 py-1.5 text-xs text-slate-400 hover:text-white"
+                className="px-3 py-1.5 text-xs font-light text-slate-400 hover:text-white"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={savingReg}
-                className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                className={`btn-carton px-4 py-1.5 text-xs font-light text-white inline-flex items-center gap-1.5 ${
+                  regMode === 'planned' && !regActualDate
+                    ? 'bg-amber-600/90 hover:bg-amber-500 border-amber-400/50'
+                    : 'bg-emerald-600/90 hover:bg-emerald-500 border-emerald-400/50'
+                }`}
               >
                 <Save size={13} />
-                {savingReg ? 'Salvando...' : 'Salvar'}
+                {savingReg
+                  ? 'Salvando...'
+                  : regMode === 'planned' && !regActualDate
+                  ? 'Programar'
+                  : 'Salvar'}
               </button>
             </div>
           </form>
         )}
 
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] border-y border-white/[0.06] py-2.5">
-          {STUDY_BLOCK_OPTIONS.map((b) => (
-            <span key={b.id} className={`px-2 py-0.5 rounded border ${b.badgeCls}`}>
-              {b.label}: {metrics.byBlock[b.id] || 0}
-            </span>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <button
-            type="button"
-            onClick={() => setOnlySelectedDiscipline((v) => !v)}
-            className={`rounded-lg border px-2.5 py-1.5 text-xs text-left transition-colors ${
-              onlySelectedDiscipline
-                ? 'border-sky-500/50 bg-sky-500/15 text-sky-200'
-                : 'border-white/[0.1] bg-[#0c1322] text-slate-300'
-            }`}
-          >
-            {onlySelectedDiscipline && selectedDiscipline
-              ? `Filtrando: ${selectedDiscipline.name}`
-              : 'Mostrando todas as matérias'}
-          </button>
-
-          <select
-            value={filterPeriod}
-            onChange={(e) => setFilterPeriod(e.target.value as 'all' | 'today' | '7d' | '30d')}
-            className="rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
-          >
-            <option value="all">Todo o período</option>
-            <option value="today">Hoje</option>
-            <option value="7d">Últimos 7 dias</option>
-            <option value="30d">Últimos 30 dias</option>
-          </select>
-
-          <select
-            value={filterBlock}
-            onChange={(e) => setFilterBlock(e.target.value as StudyBlockType | 'all')}
-            className="rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
-          >
-            <option value="all">Todos os blocos</option>
-            {STUDY_BLOCK_OPTIONS.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
         {filteredActivities.length === 0 ? (
-          <p className="text-xs text-slate-400 py-4 text-center">
-            Nenhuma atividade registrada para esta seleção.
+          <p className="text-xs font-light text-slate-500 py-8 text-center">
+            Nenhuma atividade registrada ainda.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-white/[0.08] text-slate-400">
-                  <th className="py-2 pr-3 font-medium">Data</th>
-                  <th className="py-2 pr-3 font-medium">Disciplina</th>
-                  <th className="py-2 pr-3 font-medium">Assunto</th>
-                  <th className="py-2 pr-3 font-medium">Bloco</th>
-                  <th className="py-2 pr-3 font-medium">Duração</th>
-                  <th className="py-2 pr-3 font-medium">Questões</th>
-                  <th className="py-2 pr-3 font-medium">Humor</th>
-                  <th className="py-2 pr-3 font-medium">Foco</th>
-                  <th className="py-2 text-right font-medium">Ação</th>
+                <tr className="border-b border-white/[0.07] text-[10px] uppercase tracking-[0.12em] text-slate-500">
+                  <th className="py-2.5 pr-3 font-light">Data</th>
+                  <th className="py-2.5 pr-3 font-light">Disciplina</th>
+                  <th className="py-2.5 pr-3 font-light">Assunto</th>
+                  <th className="py-2.5 pr-3 font-light">Bloco</th>
+                  <th className="py-2.5 pr-3 font-light">Tempo</th>
+                  <th className="py-2.5 pr-3 font-light text-center">Humor</th>
+                  <th className="py-2.5 font-light text-right">Objetivo</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.05]">
-                {filteredActivities.map((act) => {
+              <tbody className="divide-y divide-white/[0.04]">
+                {filteredActivities.slice(0, 6).map((act) => {
                   const disc = disciplines.find((d) => d.id === act.disciplineId);
-                  const colorMeta = getDisciplineColorMeta(disc?.color);
                   const blockMeta = getStudyBlockMeta(act.blockType);
-                  const moodMeta = getMoodMeta(act.mood);
-                  const focusMeta = getStudyFocusMeta(act.focus);
+                  const mins = Math.max(1, Math.round((act.durationSeconds || 0) / 60));
+                  const isPlannedOnly = !act.actualDate;
+                  const moodEmoji =
+                    act.mood === 'feliz' || act.mood === 'motivado'
+                      ? '😄'
+                      : act.mood === 'disciplinado' || act.mood === 'focado'
+                      ? '🙂'
+                      : act.mood === 'cansado'
+                      ? '😴'
+                      : act.mood === 'ansioso' || act.mood === 'desanimado' || act.mood === 'triste'
+                      ? '😟'
+                      : '😐';
                   return (
-                    <tr key={act.id} className="hover:bg-white/[0.02]">
-                      <td className="py-2 pr-3 text-slate-300">
-                        {formatDateBrShort(act.actualDate)}
+                    <tr key={act.id} className="group hover:bg-white/[0.02] transition-colors">
+                      <td className="py-2.5 pr-3 tabular-nums">
+                        {isPlannedOnly ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className="px-1.5 py-0.5 rounded-md border border-amber-400/35 border-b-2 bg-amber-500/10 text-[10px] font-light text-amber-200">
+                              Prog. {act.plannedDate ? formatDateBrShort(act.plannedDate).slice(0, 5) : '—'}
+                            </span>
+                            {onUpdateActivity && (
+                              <button
+                                type="button"
+                                onClick={() => onUpdateActivity(act.id, { actualDate: todayKey })}
+                                className="p-1 rounded-md border border-emerald-400/35 bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 transition-colors"
+                                title="Marcar como realizada hoje"
+                              >
+                                <Check size={10} />
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="leading-tight">
+                            <span className="font-light text-slate-200">
+                              {formatDateBrShort(act.actualDate).slice(0, 5)}
+                            </span>
+                            {act.plannedDate && (
+                              <span className="block text-[9px] font-light text-slate-500">
+                                Des. {formatDateBrShort(act.plannedDate).slice(0, 5)}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
-                      <td className="py-2 pr-3">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-white">
-                          <span className={`w-2 h-2 rounded-full ${colorMeta.dotCls}`} />
-                          {disc?.name ?? act.disciplineName}
+                      <td className="py-2.5 pr-3 font-normal text-white/95">
+                        {disc?.name ?? act.disciplineName}
+                      </td>
+                      <td className="py-2.5 pr-3 font-light text-slate-300 truncate max-w-[150px]">
+                        {act.subject}
+                      </td>
+                      <td className="py-2.5 pr-3 font-light text-slate-300">{blockMeta.label}</td>
+                      <td className="py-2.5 pr-3 font-light text-slate-300 tabular-nums">{mins} min</td>
+                      <td
+                        className="py-2.5 pr-3 text-center text-sm"
+                        title={getMoodMeta(act.mood).label}
+                      >
+                        {moodEmoji}
+                      </td>
+                      <td className="py-2.5 text-right font-light text-slate-300">
+                        <span className="inline-flex items-center justify-end gap-2 max-w-[190px]">
+                          <span className="truncate">{act.objective || '—'}</span>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteActivity(act.id)}
+                            className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-400 transition-opacity shrink-0"
+                            title="Excluir"
+                          >
+                            <Trash2 size={12} />
+                          </button>
                         </span>
-                      </td>
-                      <td className="py-2 pr-3 text-slate-300">{act.subject}</td>
-                      <td className="py-2 pr-3">
-                        <span className={`px-2 py-0.5 rounded-full border text-[10px] ${blockMeta.badgeCls}`}>
-                          {blockMeta.label}
-                        </span>
-                      </td>
-                      <td className="py-2 pr-3 font-mono text-white">
-                        {formatDurationSeconds(act.durationSeconds)}
-                      </td>
-                      <td className="py-2 pr-3 text-indigo-300">
-                        {act.questionsDone !== undefined
-                          ? `${act.questionsDone}${
-                              act.questionsCorrect !== undefined
-                                ? ` (${act.questionsCorrect} ✓)`
-                                : ''
-                            }`
-                          : '—'}
-                      </td>
-                      <td className={`py-2 pr-3 ${moodMeta.textCls}`}>{moodMeta.label}</td>
-                      <td className="py-2 pr-3">
-                        <span className={`px-1.5 py-0.5 rounded border text-[10px] ${focusMeta.badgeCls}`}>
-                          {focusMeta.shortLabel}
-                        </span>
-                      </td>
-                      <td className="py-2 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onDeleteActivity(act.id)}
-                          className="p-1 text-slate-500 hover:text-rose-400"
-                          title="Excluir registro"
-                        >
-                          <Trash2 size={13} />
-                        </button>
                       </td>
                     </tr>
                   );
@@ -1567,36 +1589,36 @@ export default function StudyBenchWorkspace({
       </section>
 
         {/* RESUMO GERAL + DISTRIBUIÇÃO DOS BLOCOS (5 COLS) */}
-        <section className="lg:col-span-5 rounded-2xl bg-[#131a29] border border-white/[0.08] p-5 flex flex-col justify-between gap-4">
+        <section className="lg:col-span-5 card-editorial p-5 flex flex-col justify-between gap-4">
           <div className="flex items-center gap-2">
-            <BarChart3 size={15} className="text-amber-300" />
-            <h3 className="text-sm font-semibold text-white">Resumo Geral</h3>
+            <BarChart3 size={15} className="text-amber-300/90" />
+            <h3 className="text-sm font-light tracking-tight text-white">Resumo Geral</h3>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2.5">
-            <div className="rounded-xl bg-[#0c1322] border border-white/[0.06] p-3 text-center">
-              <span className="block text-lg font-bold text-white">{activeDisciplines.length}</span>
-              <span className="text-[11px] text-slate-400">Disciplinas</span>
+            <div className="card-carton bg-[#0b1222] p-3 text-center">
+              <span className="block text-xl font-extralight tracking-tight text-white">{activeDisciplines.length}</span>
+              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Disciplinas</span>
             </div>
-            <div className="rounded-xl bg-[#0c1322] border border-white/[0.06] p-3 text-center">
-              <span className="block text-lg font-bold text-purple-300">{plans.length}</span>
-              <span className="text-[11px] text-slate-400">Planos</span>
+            <div className="card-carton bg-[#0b1222] p-3 text-center">
+              <span className="block text-xl font-extralight tracking-tight text-purple-300">{plans.length}</span>
+              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Planos</span>
             </div>
-            <div className="rounded-xl bg-[#0c1322] border border-white/[0.06] p-3 text-center">
-              <span className="block text-lg font-bold text-emerald-300">{activities.length}</span>
-              <span className="text-[11px] text-slate-400">Sessões</span>
+            <div className="card-carton bg-[#0b1222] p-3 text-center">
+              <span className="block text-xl font-extralight tracking-tight text-emerald-300">{activities.length}</span>
+              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Sessões</span>
             </div>
-            <div className="rounded-xl bg-[#0c1322] border border-white/[0.06] p-3 text-center">
-              <span className="block text-lg font-bold text-amber-300">
+            <div className="card-carton bg-[#0b1222] p-3 text-center">
+              <span className="block text-xl font-extralight tracking-tight text-amber-300">
                 {metrics.cycleProgress !== null ? `${metrics.cycleProgress}%` : '—'}
               </span>
-              <span className="text-[11px] text-slate-400">Conclusão</span>
+              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Conclusão</span>
             </div>
           </div>
 
           {/* Distribuição dos Blocos */}
-          <div className="rounded-xl bg-[#0c1322] border border-white/[0.06] p-3.5 space-y-2.5">
-            <span className="block text-xs font-medium text-slate-300">
+          <div className="rounded-xl bg-[#090e1a]/80 border border-white/[0.06] p-3.5 space-y-2.5">
+            <span className="block text-[10px] uppercase tracking-[0.12em] font-light text-slate-400">
               Distribuição dos Blocos
             </span>
             <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1607,10 +1629,10 @@ export default function StudyBenchWorkspace({
                 return (
                   <div
                     key={b.id}
-                    className="flex items-center justify-between rounded-lg bg-[#131a29] px-2.5 py-1.5 border border-white/[0.05]"
+                    className="flex items-center justify-between rounded-lg bg-[#0d1424] px-2.5 py-1.5 border border-white/[0.05]"
                   >
-                    <span className="text-slate-300">{b.label}</span>
-                    <span className="font-mono font-semibold text-white">{pct}%</span>
+                    <span className="font-light text-slate-300">{b.label}</span>
+                    <span className="font-mono font-light text-white">{pct}%</span>
                   </div>
                 );
               })}

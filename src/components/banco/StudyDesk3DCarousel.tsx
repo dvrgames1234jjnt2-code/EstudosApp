@@ -259,13 +259,25 @@ export default function StudyDesk3DCarousel({
   const selectedDiscipline = disciplines[selectedIndex] ?? null;
 
   const targetIndexRef = useRef(selectedIndex);
+  const unwrappedTargetRef = useRef(selectedIndex);
   const currentFloatIndexRef = useRef(selectedIndex);
   const disciplinesRef = useRef(disciplines);
   const onSelectRef = useRef(onSelectDiscipline);
 
   useEffect(() => {
+    const len = disciplines.length;
+    const prev = targetIndexRef.current;
+    if (len > 1) {
+      let delta = selectedIndex - prev;
+      const half = len / 2;
+      while (delta > half) delta -= len;
+      while (delta < -half) delta += len;
+      unwrappedTargetRef.current += delta;
+    } else {
+      unwrappedTargetRef.current = selectedIndex;
+    }
     targetIndexRef.current = selectedIndex;
-  }, [selectedIndex]);
+  }, [selectedIndex, disciplines.length]);
 
   useEffect(() => {
     disciplinesRef.current = disciplines;
@@ -284,11 +296,13 @@ export default function StudyDesk3DCarousel({
 
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        const prevIdx = Math.max(0, targetIndexRef.current - 1);
+        const len = disciplinesRef.current.length;
+        const prevIdx = (targetIndexRef.current - 1 + len) % len;
         onSelectRef.current(disciplinesRef.current[prevIdx].id);
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        const nextIdx = Math.min(disciplinesRef.current.length - 1, targetIndexRef.current + 1);
+        const len = disciplinesRef.current.length;
+        const nextIdx = (targetIndexRef.current + 1) % len;
         onSelectRef.current(disciplinesRef.current[nextIdx].id);
       }
     };
@@ -305,12 +319,12 @@ export default function StudyDesk3DCarousel({
     const height = container.clientHeight || 420;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#162033');
-    scene.fog = new THREE.FogExp2('#162033', 0.032);
+    scene.background = new THREE.Color('#0c1322');
+    scene.fog = new THREE.FogExp2('#0c1322', 0.04);
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 50);
-    camera.position.set(0, 1.92, 3.65);
-    camera.lookAt(0, 0.72, -0.88);
+    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 50);
+    camera.position.set(0, 1.38, 3.85);
+    camera.lookAt(0, 0.72, -0.55);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(width, height);
@@ -318,19 +332,19 @@ export default function StudyDesk3DCarousel({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.38;
+    renderer.toneMappingExposure = 1.28;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Iluminação clara e bem distribuída
-    const ambient = new THREE.AmbientLight('#ffffff', 0.45);
+    // Iluminação quente de mesa de estudos com contraste elegante
+    const ambient = new THREE.AmbientLight('#dbeafe', 0.38);
     scene.add(ambient);
 
-    const hemi = new THREE.HemisphereLight('#ffffff', '#4b3629', 1.4);
+    const hemi = new THREE.HemisphereLight('#f8fafc', '#3b2416', 1.15);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#fff8eb', 2.8);
-    keyLight.position.set(2.8, 5.2, 4.4);
+    const keyLight = new THREE.DirectionalLight('#fff2dc', 2.4);
+    keyLight.position.set(2.2, 4.6, 4.8);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
     keyLight.shadow.camera.near = 1;
@@ -342,31 +356,31 @@ export default function StudyDesk3DCarousel({
     keyLight.shadow.bias = -0.0005;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight('#e0f2fe', 1.35);
-    fillLight.position.set(-3.4, 3.0, 3.8);
+    const fillLight = new THREE.DirectionalLight('#bae6fd', 1.05);
+    fillLight.position.set(-3.2, 2.6, 4.0);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight('#fef08a', 0.85);
-    rimLight.position.set(0, 3.4, -4.0);
+    const rimLight = new THREE.DirectionalLight('#fde68a', 0.75);
+    rimLight.position.set(0.5, 3.2, -3.8);
     scene.add(rimLight);
 
-    // Mesa de madeira elegante
+    // Mesa de madeira com leve brilho quente
     const woodTex = createWoodTexture();
     const deskGeo = new THREE.BoxGeometry(16, 0.24, 8);
     const deskMat = new THREE.MeshStandardMaterial({
       map: woodTex,
-      roughness: 0.52,
-      metalness: 0.05,
+      roughness: 0.38,
+      metalness: 0.08,
     });
     const desk = new THREE.Mesh(deskGeo, deskMat);
     desk.position.set(0, -0.12, -0.4);
     desk.receiveShadow = true;
     scene.add(desk);
 
-    // Parede atrás limpa (sem post-its)
+    // Parede atrás escura e suave
     const wallMat = new THREE.MeshStandardMaterial({
-      color: '#1b263b',
-      roughness: 0.88,
+      color: '#0e172a',
+      roughness: 0.92,
       metalness: 0.02,
     });
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(16, 6.5, 0.2), wallMat);
@@ -374,102 +388,122 @@ export default function StudyDesk3DCarousel({
     backWall.receiveShadow = true;
     scene.add(backWall);
 
-    // ── ABAJUR / LAMPARINA NA MESA (ESQUERDA) ──
+    // ── LUMINÁRIA ARTICULADA DE MESA (ESQUERDA, FORA DO PRATO) ──
     const lampGroup = new THREE.Group();
-    lampGroup.position.set(-2.35, 0, -0.45);
+    lampGroup.position.set(-2.95, 0, -0.25);
     scene.add(lampGroup);
 
-    const lampMetalMat = new THREE.MeshStandardMaterial({
+    const lampDarkMetal = new THREE.MeshStandardMaterial({
+      color: '#1e2430',
+      roughness: 0.35,
+      metalness: 0.75,
+    });
+    const lampBrassMat = new THREE.MeshStandardMaterial({
       color: '#d4b46a',
       roughness: 0.28,
-      metalness: 0.78,
+      metalness: 0.8,
     });
-    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.06, 32), lampMetalMat);
-    lampBase.position.y = 0.03;
+    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.05, 32), lampDarkMetal);
+    lampBase.position.y = 0.025;
     lampBase.castShadow = true;
     lampGroup.add(lampBase);
 
-    const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.92, 16), lampMetalMat);
-    lampStem.position.y = 0.48;
-    lampStem.castShadow = true;
-    lampGroup.add(lampStem);
+    const lowerArm = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.68, 16), lampDarkMetal);
+    lowerArm.position.set(-0.06, 0.37, 0);
+    lowerArm.rotation.z = 0.18;
+    lowerArm.castShadow = true;
+    lampGroup.add(lowerArm);
+
+    const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.036, 16, 16), lampBrassMat);
+    elbowJoint.position.set(-0.12, 0.70, 0);
+    lampGroup.add(elbowJoint);
+
+    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.56, 16), lampBrassMat);
+    upperArm.position.set(0.05, 0.91, 0);
+    upperArm.rotation.z = -0.68;
+    upperArm.castShadow = true;
+    lampGroup.add(upperArm);
+
+    const shadeGroup = new THREE.Group();
+    shadeGroup.position.set(0.24, 1.10, 0);
+    shadeGroup.rotation.z = -0.65;
+    lampGroup.add(shadeGroup);
 
     const lampShadeMat = new THREE.MeshStandardMaterial({
-      color: '#fef3c7',
-      emissive: '#fbbf24',
-      emissiveIntensity: 0.42,
-      roughness: 0.55,
+      color: '#1e2430',
+      roughness: 0.4,
+      metalness: 0.7,
       side: THREE.DoubleSide,
     });
     const lampShade = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.2, 0.38, 0.38, 32, 1, true),
+      new THREE.ConeGeometry(0.28, 0.32, 32, 1, true),
       lampShadeMat
     );
-    lampShade.position.y = 1.02;
     lampShade.castShadow = true;
-    lampGroup.add(lampShade);
+    shadeGroup.add(lampShade);
 
     const bulbMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.07, 16, 16),
+      new THREE.SphereGeometry(0.075, 16, 16),
       new THREE.MeshBasicMaterial({ color: '#fef08a' })
     );
-    bulbMesh.position.y = 0.94;
-    lampGroup.add(bulbMesh);
+    bulbMesh.position.y = -0.06;
+    shadeGroup.add(bulbMesh);
 
-    const lampWarmLight = new THREE.PointLight('#ffe4b5', 6.5, 8, 1.2);
-    lampWarmLight.position.set(0, 0.88, 0.12);
+    const lampWarmLight = new THREE.PointLight('#ffcf87', 9.0, 7.5, 1.3);
+    lampWarmLight.position.set(0.35, 0.92, 0.16);
     lampGroup.add(lampWarmLight);
 
-    // ── CANECA DE CAFÉ NA MESA (DIREITA) ──
+    // ── CANECA DE CAFÉ DISCRETA À DIREITA (FORA DO PRATO) ──
     const mugGroup = new THREE.Group();
-    mugGroup.position.set(2.05, 0, 0.12);
+    mugGroup.position.set(2.72, 0, 0.32);
     scene.add(mugGroup);
 
-    const coasterMat = new THREE.MeshStandardMaterial({ color: '#3b261a', roughness: 0.8 });
-    const coaster = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.24, 0.02, 28), coasterMat);
-    coaster.position.y = 0.01;
+    const coasterMat = new THREE.MeshStandardMaterial({ color: '#2e1d12', roughness: 0.8 });
+    const coaster = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.19, 0.018, 28), coasterMat);
+    coaster.position.y = 0.009;
     coaster.receiveShadow = true;
     mugGroup.add(coaster);
 
     const ceramicMat = new THREE.MeshStandardMaterial({
-      color: '#f8fafc',
-      roughness: 0.24,
+      color: '#e2e8f0',
+      roughness: 0.25,
       metalness: 0.05,
     });
-    const mugBody = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.14, 0.31, 32), ceramicMat);
-    mugBody.position.y = 0.175;
+    const mugBody = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.115, 0.25, 32), ceramicMat);
+    mugBody.position.y = 0.14;
     mugBody.castShadow = true;
     mugBody.receiveShadow = true;
     mugGroup.add(mugBody);
 
     const mugHandle = new THREE.Mesh(
-      new THREE.TorusGeometry(0.085, 0.022, 12, 24, Math.PI),
+      new THREE.TorusGeometry(0.07, 0.018, 12, 24, Math.PI),
       ceramicMat
     );
     mugHandle.rotation.z = -Math.PI / 2;
-    mugHandle.position.set(0.145, 0.175, 0);
+    mugHandle.position.set(0.12, 0.14, 0);
     mugHandle.castShadow = true;
     mugGroup.add(mugHandle);
 
     const coffeeSurface = new THREE.Mesh(
-      new THREE.CircleGeometry(0.138, 28),
+      new THREE.CircleGeometry(0.112, 28),
       new THREE.MeshStandardMaterial({ color: '#2b160a', roughness: 0.15, metalness: 0.05 })
     );
     coffeeSurface.rotation.x = -Math.PI / 2;
-    coffeeSurface.position.y = 0.332;
+    coffeeSurface.position.y = 0.266;
     mugGroup.add(coffeeSurface);
 
-    // ── VASOS DE PLANTAS DISCRETOS AO FUNDO DA MESA ──
-    const potMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.6 });
+    // ── VASOS DE PLANTAS AO FUNDO (ESQUERDA E DIREITA) ──
+    const potMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.55 });
     const soilMat = new THREE.MeshStandardMaterial({ color: '#2e1d12', roughness: 0.95 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: '#2d6a4f', roughness: 0.65 });
-    const plantPositions: [number, number, number][] = [
-      [-2.75, 0, -1.85],
-      [2.6, 0, -1.8],
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#2d6a4f', roughness: 0.55 });
+    const plantConfigs: { pos: [number, number, number]; scale: number }[] = [
+      { pos: [-2.85, 0, -1.85], scale: 0.9 },
+      { pos: [2.65, 0, -1.85], scale: 1.35 },
     ];
-    for (const [px, py, pz] of plantPositions) {
+    for (const cfg of plantConfigs) {
       const plant = new THREE.Group();
-      plant.position.set(px, py, pz);
+      plant.position.set(...cfg.pos);
+      plant.scale.setScalar(cfg.scale);
       const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.34, 24), potMat);
       pot.position.y = 0.17;
       pot.castShadow = true;
@@ -482,25 +516,25 @@ export default function StudyDesk3DCarousel({
       plant.add(soil);
 
       const leafOffsets: [number, number, number, number][] = [
-        [0, 0.52, 0, 0.18],
-        [-0.12, 0.46, 0.08, 0.14],
-        [0.13, 0.48, -0.06, 0.15],
-        [0.04, 0.58, 0.1, 0.13],
-        [-0.08, 0.55, -0.1, 0.14],
+        [0, 0.54, 0, 0.2],
+        [-0.14, 0.48, 0.09, 0.16],
+        [0.15, 0.5, -0.07, 0.17],
+        [0.05, 0.62, 0.12, 0.15],
+        [-0.1, 0.58, -0.11, 0.16],
       ];
       for (const [lx, ly, lz, r] of leafOffsets) {
         const leaf = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), leafMat);
         leaf.position.set(lx, ly, lz);
-        leaf.scale.set(1.1, 0.75, 1.1);
+        leaf.scale.set(1.15, 0.72, 1.15);
         leaf.castShadow = true;
         plant.add(leaf);
       }
       scene.add(plant);
     }
 
-    // ── ESTRUTURA GIRATÓRIA DO CARROSSEL ──
-    const CAROUSEL_CENTER_Z = -1.15;
-    const CAROUSEL_RADIUS = 1.62;
+    // ── PRATO GIRATÓRIO LARGO E BAIXO (SEM PILAR CENTRAL ATRAPALHANDO) ──
+    const CAROUSEL_CENTER_Z = -1.85;
+    const CAROUSEL_RADIUS = 2.45;
 
     const turntableBaseGroup = new THREE.Group();
     turntableBaseGroup.position.set(0, 0, CAROUSEL_CENTER_Z);
@@ -518,25 +552,25 @@ export default function StudyDesk3DCarousel({
     });
 
     const fixedBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.12, 1.22, 0.05, 48),
+      new THREE.CylinderGeometry(1.6, 1.72, 0.03, 48),
       pedestalMat
     );
-    fixedBase.position.y = 0.025;
+    fixedBase.position.y = 0.015;
     fixedBase.receiveShadow = true;
     turntableBaseGroup.add(fixedBase);
 
     const rotatingWheel = new THREE.Group();
-    rotatingWheel.position.y = 0.05;
+    rotatingWheel.position.y = 0.03;
     turntableBaseGroup.add(rotatingWheel);
 
     const platterMat = new THREE.MeshStandardMaterial({
       map: woodTex,
-      color: '#e5cbb0',
-      roughness: 0.45,
+      color: '#d9b592',
+      roughness: 0.38,
       metalness: 0.06,
     });
     const platter = new THREE.Mesh(
-      new THREE.CylinderGeometry(CAROUSEL_RADIUS + 0.34, CAROUSEL_RADIUS + 0.38, 0.06, 64),
+      new THREE.CylinderGeometry(CAROUSEL_RADIUS + 0.25, CAROUSEL_RADIUS + 0.3, 0.06, 64),
       platterMat
     );
     platter.position.y = 0.03;
@@ -545,29 +579,14 @@ export default function StudyDesk3DCarousel({
     rotatingWheel.add(platter);
 
     const brassRim = new THREE.Mesh(
-      new THREE.TorusGeometry(CAROUSEL_RADIUS + 0.35, 0.018, 12, 64),
+      new THREE.TorusGeometry(CAROUSEL_RADIUS + 0.26, 0.016, 12, 64),
       brassMat
     );
     brassRim.rotation.x = Math.PI / 2;
     brassRim.position.y = 0.06;
     rotatingWheel.add(brassRim);
 
-    const centralPillar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.11, 0.16, 1.32, 32),
-      pedestalMat
-    );
-    centralPillar.position.y = 0.7;
-    centralPillar.castShadow = true;
-    rotatingWheel.add(centralPillar);
-
-    const topCap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.18, 0.04, 32),
-      brassMat
-    );
-    topCap.position.y = 1.37;
-    rotatingWheel.add(topCap);
-
-    const spokeGeo = new THREE.BoxGeometry(0.025, 0.012, CAROUSEL_RADIUS * 2 + 0.52);
+    const spokeGeo = new THREE.BoxGeometry(0.02, 0.01, CAROUSEL_RADIUS * 2 + 0.4);
     for (let s = 0; s < 6; s++) {
       const spoke = new THREE.Mesh(spokeGeo, brassMat);
       spoke.position.y = 0.062;
@@ -682,11 +701,9 @@ export default function StudyDesk3DCarousel({
       const dx = e.clientX - dragStartX;
       if (Math.abs(dx) > 10) dragMoved = true;
       if (Math.abs(dx) > 46 && disciplinesRef.current.length > 0) {
+        const len = disciplinesRef.current.length;
         const step = dx > 0 ? -1 : 1;
-        const nextIdx = Math.max(
-          0,
-          Math.min(disciplinesRef.current.length - 1, targetIndexRef.current + step)
-        );
+        const nextIdx = (targetIndexRef.current + step + len) % len;
         if (nextIdx !== targetIndexRef.current) {
           onSelectRef.current(disciplinesRef.current[nextIdx].id);
         }
@@ -735,12 +752,11 @@ export default function StudyDesk3DCarousel({
     const animate = () => {
       rafId = requestAnimationFrame(animate);
       const list = disciplinesRef.current;
-      const target = targetIndexRef.current;
+      const target = unwrappedTargetRef.current;
       currentFloatIndexRef.current += (target - currentFloatIndexRef.current) * 0.12;
       const centerFloat = currentFloatIndexRef.current;
 
-      const ANGLE_STEP =
-        list.length > 0 ? Math.min(0.55, (Math.PI * 2) / Math.max(list.length, 6)) : 0.52;
+      const ANGLE_STEP = list.length > 0 ? (Math.PI * 2) / Math.max(list.length, 6) : 0.6;
 
       rotatingWheel.rotation.y = -centerFloat * ANGLE_STEP;
 
@@ -753,18 +769,19 @@ export default function StudyDesk3DCarousel({
         const book = getOrCreateBook(disc, i);
         if (!book.parent) booksGroup.add(book);
 
-        const offset = i - centerFloat;
-        const absOffset = Math.abs(offset);
-        const angle = offset * ANGLE_STEP;
+        const rawAngle = (i - centerFloat) * ANGLE_STEP;
+        const angle = Math.atan2(Math.sin(rawAngle), Math.cos(rawAngle));
+        const absAngle = Math.abs(angle);
+        const isFront = absAngle < ANGLE_STEP * 0.45;
 
         book.position.x = Math.sin(angle) * CAROUSEL_RADIUS;
-        book.position.z = Math.cos(angle) * CAROUSEL_RADIUS + (absOffset < 0.45 ? 0.16 : 0);
-        book.position.y = 0.65 + (absOffset < 0.45 ? 0.1 : 0);
+        book.position.z = Math.cos(angle) * CAROUSEL_RADIUS + (isFront ? 0.12 : 0);
+        book.position.y = 0.68 + (isFront ? 0.06 : 0);
 
-        book.rotation.y = angle;
-        book.rotation.x = absOffset < 0.45 ? -0.16 : -0.05;
+        book.rotation.y = angle * 0.55;
+        book.rotation.x = 0;
 
-        const scale = absOffset < 0.45 ? 1.08 : Math.max(0.84, 1 - Math.min(absOffset, 4) * 0.04);
+        const scale = isFront ? 1.12 : Math.max(0.8, 1 - (absAngle / Math.PI) * 0.22);
         book.scale.setScalar(scale);
       }
 
@@ -804,13 +821,13 @@ export default function StudyDesk3DCarousel({
 
   const goPrev = () => {
     if (disciplines.length === 0) return;
-    const prevIdx = Math.max(0, selectedIndex - 1);
+    const prevIdx = (selectedIndex - 1 + disciplines.length) % disciplines.length;
     onSelectDiscipline(disciplines[prevIdx].id);
   };
 
   const goNext = () => {
     if (disciplines.length === 0) return;
-    const nextIdx = Math.min(disciplines.length - 1, selectedIndex + 1);
+    const nextIdx = (selectedIndex + 1) % disciplines.length;
     onSelectDiscipline(disciplines[nextIdx].id);
   };
 
@@ -825,30 +842,30 @@ export default function StudyDesk3DCarousel({
       <div
         className={`${
           rightPanel ? 'lg:col-span-7' : 'lg:col-span-12'
-        } relative rounded-2xl overflow-hidden border border-white/[0.08] bg-[#162033]`}
+        } relative rounded-2xl overflow-hidden border border-white/[0.08] border-b-2 shadow-[0_14px_40px_-20px_rgba(0,0,0,0.85)] bg-[#162033]`}
       >
         <div
           ref={containerRef}
-          className="w-full h-[380px] sm:h-[430px] cursor-grab active:cursor-grabbing select-none"
+          className="w-full h-[430px] sm:h-[500px] cursor-grab active:cursor-grabbing select-none"
         />
 
         {/* Filtro de matéria no canto superior esquerdo */}
-        <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5 z-10">
+        <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5 z-20">
           <div className="pointer-events-auto flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setSearchOpen((v) => !v)}
-              className={`px-2.5 py-1 rounded-lg backdrop-blur border text-xs inline-flex items-center gap-1.5 transition-colors ${
+              className={`btn-carton px-3 py-1 backdrop-blur text-xs font-light inline-flex items-center gap-1.5 whitespace-nowrap ${
                 searchOpen
-                  ? 'bg-blue-600 border-blue-500 text-white'
-                  : 'bg-[#0c1322]/85 hover:bg-[#1e293b] border-white/[0.12] text-slate-200'
+                  ? 'bg-blue-600/90 border-blue-400/60 text-white'
+                  : 'bg-[#0a101d]/85 hover:bg-[#162033] border-white/[0.15] text-slate-200'
               }`}
             >
               <Search size={12} />
               <span>Filtrar matéria</span>
             </button>
             {isCycleActiveBook && (
-              <span className="px-2 py-1 rounded-lg bg-emerald-950/85 backdrop-blur border border-emerald-400/35 text-[11px] font-medium text-emerald-200 inline-flex items-center gap-1">
+              <span className="card-carton px-2.5 py-1 bg-emerald-950/85 backdrop-blur border-emerald-400/40 text-[11px] font-light text-emerald-200 inline-flex items-center gap-1">
                 <Repeat size={11} />
                 Atual do ciclo
               </span>
@@ -917,49 +934,47 @@ export default function StudyDesk3DCarousel({
           )}
         </div>
 
-        {/* Setas laterais centralizadas na bancada (como na referência) */}
+        {/* Setas laterais centralizadas na bancada (rotação contínua) */}
         {disciplines.length > 1 && (
           <>
             <button
               type="button"
               onClick={goPrev}
-              disabled={selectedIndex === 0}
               aria-label="Disciplina anterior"
-              className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0c1322]/80 hover:bg-[#1e293b] disabled:opacity-25 border border-white/[0.15] text-white flex items-center justify-center transition-colors shadow-lg"
+              className="btn-carton absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0a101d]/85 hover:bg-[#1a2438] border-white/[0.16] text-white flex items-center justify-center"
             >
-              <ChevronLeft size={18} />
+              <ChevronLeft size={17} />
             </button>
             <button
               type="button"
               onClick={goNext}
-              disabled={selectedIndex >= disciplines.length - 1}
               aria-label="Próxima disciplina"
-              className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0c1322]/80 hover:bg-[#1e293b] disabled:opacity-25 border border-white/[0.15] text-white flex items-center justify-center transition-colors shadow-lg"
+              className="btn-carton absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0a101d]/85 hover:bg-[#1a2438] border-white/[0.16] text-white flex items-center justify-center"
             >
-              <ChevronRight size={18} />
+              <ChevronRight size={17} />
             </button>
           </>
         )}
 
         {/* Pílula central inferior: ◀ 02 de 08 ▶ */}
         <div className="pointer-events-none absolute inset-x-0 bottom-3 flex items-center justify-center">
-          <div className="pointer-events-auto inline-flex items-center gap-3 px-4 py-1.5 rounded-full bg-[#0b101d]/90 backdrop-blur border border-white/[0.14] shadow-xl">
+          <div className="pointer-events-auto card-carton inline-flex items-center gap-3 px-4 py-1.5 rounded-full bg-[#090f1d]/90 backdrop-blur border-white/[0.16]">
             <button
               type="button"
               onClick={goPrev}
-              disabled={selectedIndex === 0 || disciplines.length === 0}
+              disabled={disciplines.length === 0}
               className="text-slate-300 hover:text-white disabled:opacity-30"
               aria-label="Anterior"
             >
               <ChevronLeft size={13} />
             </button>
-            <span className="text-xs font-mono font-semibold text-white tracking-wider">
+            <span className="text-xs font-mono font-light text-white tracking-[0.16em]">
               {currentStr} de {totalStr}
             </span>
             <button
               type="button"
               onClick={goNext}
-              disabled={selectedIndex >= disciplines.length - 1 || disciplines.length === 0}
+              disabled={disciplines.length === 0}
               className="text-slate-300 hover:text-white disabled:opacity-30"
               aria-label="Próxima"
             >

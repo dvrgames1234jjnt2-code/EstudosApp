@@ -372,7 +372,9 @@ function sanitizeStudyPlan(raw: Partial<StudyPlan>): StudyPlan {
 
 function sanitizeActivityRecord(raw: Partial<StudyActivityRecord>): StudyActivityRecord {
   const nowIso = new Date().toISOString();
-  const actualDate = sanitizeDateKey(raw.actualDate) || getTodayDateKey();
+  const plannedDate = sanitizeDateKey(raw.plannedDate);
+  const parsedActual = sanitizeDateKey(raw.actualDate);
+  const actualDate = parsedActual || (plannedDate ? null : getTodayDateKey());
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : makeId('act'),
     planId: typeof raw.planId === 'string' && raw.planId ? raw.planId : null,
@@ -383,8 +385,9 @@ function sanitizeActivityRecord(raw: Partial<StudyActivityRecord>): StudyActivit
     durationSeconds: Math.max(0, Math.round(Number(raw.durationSeconds) || 0)),
     pausedSeconds: Math.max(0, Math.round(Number(raw.pausedSeconds) || 0)),
     mood: sanitizeMood(raw.mood),
-    focus: sanitizeFocusLevel(raw.focus),
-    plannedDate: sanitizeDateKey(raw.plannedDate),
+    focus: raw.focus ? sanitizeFocusLevel(raw.focus) : undefined,
+    objective: raw.objective ? String(raw.objective).trim().slice(0, 240) : undefined,
+    plannedDate,
     actualDate,
     startedAt: typeof raw.startedAt === 'string' && raw.startedAt ? raw.startedAt : nowIso,
     endedAt: typeof raw.endedAt === 'string' && raw.endedAt ? raw.endedAt : nowIso,
@@ -407,7 +410,9 @@ function sanitizeActivityRecord(raw: Partial<StudyActivityRecord>): StudyActivit
 
 function sortActivities(list: StudyActivityRecord[]): StudyActivityRecord[] {
   return [...list].sort((a, b) => {
-    if (a.actualDate !== b.actualDate) return b.actualDate.localeCompare(a.actualDate);
+    const aKey = a.actualDate || a.plannedDate || '';
+    const bKey = b.actualDate || b.plannedDate || '';
+    if (aKey !== bKey) return bKey.localeCompare(aKey);
     return b.endedAt.localeCompare(a.endedAt);
   });
 }
@@ -1033,15 +1038,38 @@ export async function POST(req: NextRequest) {
 
     if (action === 'createActivityRecord') {
       const payload = (body.activity ?? {}) as Partial<StudyActivityRecord>;
+      const plannedDate = sanitizeDateKey(payload.plannedDate);
+      const parsedActual = sanitizeDateKey(payload.actualDate);
       const activity = sanitizeActivityRecord({
         ...payload,
         id: makeId('act'),
-        actualDate: sanitizeDateKey(payload.actualDate) || clientTodayKey,
+        plannedDate,
+        actualDate: parsedActual || (plannedDate ? null : clientTodayKey),
         createdAt: nowIso,
       });
       store.activitiesByUser[userId] = sortActivities([activity, ...currentActivities]);
       await writeStore(store);
       return NextResponse.json({ activity, ...buildUserBundle(store, userId) });
+    }
+
+    if (action === 'updateActivityRecord') {
+      const activityId = String(body.activityId ?? '');
+      const patch = (body.patch ?? {}) as Partial<StudyActivityRecord>;
+      const idx = currentActivities.findIndex((a) => a.id === activityId);
+      if (idx < 0) {
+        return NextResponse.json({ error: 'Registro não encontrado.' }, { status: 404 });
+      }
+      const prev = currentActivities[idx];
+      const updated = sanitizeActivityRecord({
+        ...prev,
+        ...patch,
+        id: prev.id,
+        createdAt: prev.createdAt,
+      });
+      currentActivities[idx] = updated;
+      store.activitiesByUser[userId] = sortActivities(currentActivities);
+      await writeStore(store);
+      return NextResponse.json({ activity: updated, ...buildUserBundle(store, userId) });
     }
 
     if (action === 'deleteActivityRecord') {

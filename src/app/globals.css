@@ -55,10 +55,22 @@ button, a, select, input, textarea, label {
 }
 
 @theme inline {
-  --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist-sans), 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer utilities {
+  .card-editorial {
+    @apply rounded-2xl bg-[#0b1120]/95 border border-white/[0.06] shadow-[0_12px_36px_-18px_rgba(0,0,0,0.75)];
+  }
+
+  .card-carton {
+    @apply rounded-xl border border-white/[0.14] border-b-2 shadow-[0_3px_0_0_rgba(2,6,23,0.75)] transition-all duration-150;
+  }
+
+  .btn-carton {
+    @apply rounded-xl border border-white/[0.15] border-b-2 shadow-[0_2px_0_0_rgba(2,6,23,0.7)] active:translate-y-[1px] active:shadow-none transition-all duration-150;
+  }
   .animate-fade-in {
     animation: fadeIn 0.12s ease-out forwards;
   }

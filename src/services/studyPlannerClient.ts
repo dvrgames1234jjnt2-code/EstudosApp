@@ -575,6 +575,14 @@ export async function apiCreateActivityRecord(
   return postPlannerAction(userId, { action: 'createActivityRecord', activity });
 }
 
+export async function apiUpdateActivityRecord(
+  userId: string | null | undefined,
+  activityId: string,
+  patch: Partial<StudyActivityRecord>
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'updateActivityRecord', activityId, patch });
+}
+
 export async function apiDeleteActivityRecord(
   userId: string | null | undefined,
   activityId: string
