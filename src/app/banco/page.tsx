@@ -161,7 +161,7 @@ function buildStatsMap(rows: any[]): UserAnswers {
   return result;
 }
 
-const OWNER_ADMIN_EMAILS = new Set(["jonathhaslima@gmail.com"]);
+const OWNER_ADMIN_EMAILS = new Set(["jonathhaslima@gmail.com", "jonilds18@gmail.com"]);
 
 function isMissingTableError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;

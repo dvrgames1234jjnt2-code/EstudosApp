@@ -20,9 +20,11 @@ DROP POLICY IF EXISTS "Permitir gerenciamento de notion_blocks_admins" ON public
 CREATE POLICY "Permitir gerenciamento de notion_blocks_admins"
     ON public.notion_blocks_admins FOR ALL USING (true) WITH CHECK (true);
 
--- Cadastra seu e-mail principal como administrador:
+-- Cadastra os e-mails principais como administradores:
 INSERT INTO public.notion_blocks_admins (email)
-VALUES ('jonathhaslima@gmail.com')
+VALUES
+    ('jonathhaslima@gmail.com'),
+    ('jonilds18@gmail.com')
 ON CONFLICT (email) DO NOTHING;
 
 

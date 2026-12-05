@@ -19,6 +19,13 @@ interface StudyDesk3DCarouselProps {
   emptyStateActions?: React.ReactNode;
 }
 
+/** Distância circular COM sinal entre o índice i e o centro c (range -len/2 .. +len/2). */
+function circularSignedDist(i: number, c: number, len: number): number {
+  let d = (((i - c) % len) + len) % len;
+  if (d > len / 2) d -= len;
+  return d;
+}
+
 function createWoodTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -110,6 +117,7 @@ function drawCoverTextOverlay(
 
   // Ilustração/ícone dourado discreto abaixo do título
   ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
   if (!hasImage && coverStyle !== 'minimal') {
     const lower = title.toLowerCase();
     ctx.strokeStyle = 'rgba(226, 194, 125, 0.78)';
@@ -123,7 +131,7 @@ function drawCoverTextOverlay(
       ctx.moveTo(132, cy + 45);
       ctx.quadraticCurveTo(192, cy + 5, 252, cy + 20);
       ctx.stroke();
-    } else if (lower.includes('inform') || lower.includes('ti') || lower.includes('comput')) {
+    } else if (lower.includes('inform') || /\bti\b/.test(lower) || lower.includes('comput')) {
       ctx.strokeRect(150, cy - 26, 84, 56);
       ctx.font = '700 24px monospace';
       ctx.fillText('</>', 192, cy + 10);
@@ -186,8 +194,7 @@ function createBookCoverTexture(
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
-  const drawBase = () => {
-    if (!ctx) return;
+  if (ctx) {
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, 384, 512);
 
@@ -211,9 +218,8 @@ function createBookCoverTexture(
     if (!hideCoverTitle) {
       drawCoverTextOverlay(ctx, title, code, coverStyle, false);
     }
-  };
+  }
 
-  drawBase();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
 
@@ -235,6 +241,8 @@ function createBookCoverTexture(
       }
       tex.needsUpdate = true;
     };
+    // Em caso de erro (CORS/404) mantém a capa de cor sólida já desenhada.
+    img.onerror = () => {};
     img.src = coverImageUrl;
   }
 
@@ -264,11 +272,24 @@ export default function StudyDesk3DCarousel({
   const targetIndexRef = useRef(selectedIndex);
   const unwrappedTargetRef = useRef(selectedIndex);
   const currentFloatIndexRef = useRef(selectedIndex);
+  const prevLenRef = useRef(disciplines.length);
   const disciplinesRef = useRef(disciplines);
   const onSelectRef = useRef(onSelectDiscipline);
+  const syncBooksRef = useRef<(() => void) | null>(null);
 
+  // Alvo "desenrolado": gira sempre pelo caminho mais curto.
+  // Se o tamanho da lista mudou, reseta tudo para evitar delta errado.
   useEffect(() => {
     const len = disciplines.length;
+
+    if (prevLenRef.current !== len) {
+      prevLenRef.current = len;
+      unwrappedTargetRef.current = selectedIndex;
+      currentFloatIndexRef.current = selectedIndex;
+      targetIndexRef.current = selectedIndex;
+      return;
+    }
+
     const prev = targetIndexRef.current;
     if (len > 1) {
       let delta = selectedIndex - prev;
@@ -278,12 +299,15 @@ export default function StudyDesk3DCarousel({
       unwrappedTargetRef.current += delta;
     } else {
       unwrappedTargetRef.current = selectedIndex;
+      currentFloatIndexRef.current = selectedIndex;
     }
     targetIndexRef.current = selectedIndex;
   }, [selectedIndex, disciplines.length]);
 
+  // Sincroniza os livros da cena apenas quando a lista muda (não a cada frame).
   useEffect(() => {
     disciplinesRef.current = disciplines;
+    syncBooksRef.current?.();
   }, [disciplines]);
 
   useEffect(() => {
@@ -295,25 +319,25 @@ export default function StudyDesk3DCarousel({
     const handleKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (disciplinesRef.current.length === 0) return;
+      const list = disciplinesRef.current;
+      if (list.length === 0) return;
+      const len = list.length;
 
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        const len = disciplinesRef.current.length;
         const prevIdx = (targetIndexRef.current - 1 + len) % len;
-        onSelectRef.current(disciplinesRef.current[prevIdx].id);
+        onSelectRef.current(list[prevIdx].id);
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        const len = disciplinesRef.current.length;
         const nextIdx = (targetIndexRef.current + 1) % len;
-        onSelectRef.current(disciplinesRef.current[nextIdx].id);
+        onSelectRef.current(list[nextIdx].id);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Cena Three.js: bancada iluminada + carrossel giratório aproximado
+  // Cena Three.js: bancada iluminada + carrossel giratório
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -327,7 +351,7 @@ export default function StudyDesk3DCarousel({
 
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 50);
     camera.position.set(0, 1.52, 4.15);
-    camera.lookAt(0, 0.70, -0.75);
+    camera.lookAt(0, 0.7, -0.75);
 
     // Probe de software WebGL para evitar travamento em dispositivos sem GPU
     let isSoftwareGl = false;
@@ -337,6 +361,8 @@ export default function StudyDesk3DCarousel({
       const dbg = gl?.getExtension('WEBGL_debug_renderer_info');
       const gpuStr = dbg && gl ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
       isSoftwareGl = /SwiftShader|llvmpipe|Software Rasterizer/i.test(gpuStr);
+      // Libera o contexto do probe imediatamente (evita "Too many WebGL contexts")
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
     } catch {
       isSoftwareGl = false;
     }
@@ -361,6 +387,7 @@ export default function StudyDesk3DCarousel({
     scene.environment = envRT.texture;
     scene.environmentIntensity = 0.35;
     pmremGenerator.dispose();
+    roomEnv.dispose();
 
     const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
@@ -406,7 +433,7 @@ export default function StudyDesk3DCarousel({
     desk.receiveShadow = true;
     scene.add(desk);
 
-    // Parede atrás suficientemente recuada para nunca atravessar o prato giratório (fundo em Z=-4.62)
+    // Parede atrás, recuada para nunca atravessar o prato giratório
     const wallMat = new THREE.MeshStandardMaterial({
       color: '#0e172a',
       roughness: 0.92,
@@ -432,29 +459,38 @@ export default function StudyDesk3DCarousel({
       roughness: 0.28,
       metalness: 0.8,
     });
-    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.05, 32), lampDarkMetal);
+    const lampBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.26, 0.05, 32),
+      lampDarkMetal
+    );
     lampBase.position.y = 0.025;
     lampBase.castShadow = true;
     lampGroup.add(lampBase);
 
-    const lowerArm = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.68, 16), lampDarkMetal);
+    const lowerArm = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.028, 0.68, 16),
+      lampDarkMetal
+    );
     lowerArm.position.set(-0.06, 0.37, 0);
     lowerArm.rotation.z = 0.18;
     lowerArm.castShadow = true;
     lampGroup.add(lowerArm);
 
     const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.036, 16, 16), lampBrassMat);
-    elbowJoint.position.set(-0.12, 0.70, 0);
+    elbowJoint.position.set(-0.12, 0.7, 0);
     lampGroup.add(elbowJoint);
 
-    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.56, 16), lampBrassMat);
+    const upperArm = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.024, 0.56, 16),
+      lampBrassMat
+    );
     upperArm.position.set(0.05, 0.91, 0);
     upperArm.rotation.z = -0.68;
     upperArm.castShadow = true;
     lampGroup.add(upperArm);
 
     const shadeGroup = new THREE.Group();
-    shadeGroup.position.set(0.24, 1.10, 0);
+    shadeGroup.position.set(0.24, 1.1, 0);
     shadeGroup.rotation.z = -0.65;
     lampGroup.add(shadeGroup);
 
@@ -521,7 +557,7 @@ export default function StudyDesk3DCarousel({
     coffeeSurface.position.y = 0.266;
     mugGroup.add(coffeeSurface);
 
-    // ── VASOS DE PLANTAS AO FUNDO (COM FOLGA REAL DA BORDA DO PRATO) ──
+    // ── VASOS DE PLANTAS AO FUNDO ──
     const potMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.55 });
     const soilMat = new THREE.MeshStandardMaterial({ color: '#2e1d12', roughness: 0.95 });
     const leafMat = new THREE.MeshStandardMaterial({ color: '#2d6a4f', roughness: 0.55 });
@@ -561,9 +597,9 @@ export default function StudyDesk3DCarousel({
       scene.add(plant);
     }
 
-    // ── PRATO GIRATÓRIO LARGO E BAIXO (SEM PILAR CENTRAL ATRAPALHANDO) ──
+    // ── PRATO GIRATÓRIO LARGO E BAIXO ──
     const CAROUSEL_CENTER_Z = -1.85;
-    const CAROUSEL_RADIUS = 2.45;
+    const CAROUSEL_RADIUS = 1.55;
 
     const turntableBaseGroup = new THREE.Group();
     turntableBaseGroup.position.set(0, 0, CAROUSEL_CENTER_Z);
@@ -623,102 +659,142 @@ export default function StudyDesk3DCarousel({
       rotatingWheel.add(spoke);
     }
 
+    // ── LIVROS ──
+    // booksGroup fica no mesmo centro do prato; cada livro é posicionado
+    // pelo ângulo RELATIVO ao livro central (não pelo índice absoluto).
     const booksGroup = new THREE.Group();
     booksGroup.position.set(0, 0.06, CAROUSEL_CENTER_Z);
     scene.add(booksGroup);
 
-    const textureCache = new Map<string, THREE.CanvasTexture>();
-    const bookGroups = new Map<
-      string,
-      { group: THREE.Group; coverMat: THREE.MeshStandardMaterial }
-    >();
-
     const pagesMat = new THREE.MeshStandardMaterial({ color: '#f8f5ec', roughness: 0.85 });
 
-    const getOrCreateBook = (disc: StudyDiscipline, index: number) => {
-      const colorMeta = getDisciplineColorMeta(disc.color);
-      const texKey = `${disc.id}_${disc.name}_${disc.code ?? ''}_${disc.color}_${disc.coverStyle ?? 'classic'}_${disc.coverImageUrl ?? ''}_${disc.hideCoverTitle ? '1' : '0'}`;
-      let coverTex = textureCache.get(texKey);
-      if (!coverTex) {
-        coverTex = createBookCoverTexture(
-          disc.name,
-          disc.code,
-          colorMeta.hex,
-          disc.coverStyle,
-          disc.coverImageUrl,
-          disc.hideCoverTitle
-        );
-        coverTex.anisotropy = maxAniso;
-        textureCache.set(texKey, coverTex);
-      }
+    type BookEntry = {
+      group: THREE.Group;
+      coverMat: THREE.MeshStandardMaterial;
+      geometries: THREE.BufferGeometry[];
+    };
+    const bookEntries = new Map<string, BookEntry>();
+    const coverTextures = new Map<string, { key: string; tex: THREE.CanvasTexture }>();
+    let orderedBooks: THREE.Group[] = [];
 
-      let entry = bookGroups.get(disc.id);
-      if (!entry) {
-        const group = new THREE.Group();
-        group.userData = { disciplineId: disc.id, index };
-
-        const thickness = 0.16 + (index % 4) * 0.022;
-        const bookHeight = 1.24 + (index % 3) * 0.035;
-        const bookWidth = 0.86;
-
-        const coverMat = new THREE.MeshStandardMaterial({
-          map: coverTex,
-          roughness: disc.coverStyle === 'leather' ? 0.38 : 0.45,
-          metalness: 0.05,
-        });
-
-        const frontCover = new THREE.Mesh(
-          new THREE.BoxGeometry(bookWidth, bookHeight, 0.022),
-          coverMat
-        );
-        frontCover.position.z = thickness / 2;
-        frontCover.castShadow = true;
-        frontCover.receiveShadow = true;
-        group.add(frontCover);
-
-        const backCover = new THREE.Mesh(
-          new THREE.BoxGeometry(bookWidth, bookHeight, 0.022),
-          coverMat
-        );
-        backCover.position.z = -thickness / 2;
-        backCover.castShadow = true;
-        backCover.receiveShadow = true;
-        group.add(backCover);
-
-        const spine = new THREE.Mesh(
-          new THREE.BoxGeometry(0.032, bookHeight, thickness + 0.022),
-          coverMat
-        );
-        spine.position.x = -bookWidth / 2 + 0.004;
-        spine.castShadow = true;
-        spine.receiveShadow = true;
-        group.add(spine);
-
-        const pages = new THREE.Mesh(
-          new THREE.BoxGeometry(bookWidth - 0.04, bookHeight - 0.05, thickness - 0.024),
-          pagesMat
-        );
-        pages.position.x = 0.01;
-        pages.castShadow = true;
-        group.add(pages);
-
-        entry = { group, coverMat };
-        bookGroups.set(disc.id, entry);
-      } else {
-        entry.group.userData = { disciplineId: disc.id, index };
-        if (entry.coverMat.map !== coverTex) {
-          entry.coverMat.map = coverTex;
-          entry.coverMat.needsUpdate = true;
-        }
-      }
-      return entry.group;
+    const disposeBook = (entry: BookEntry) => {
+      booksGroup.remove(entry.group);
+      entry.geometries.forEach((g) => g.dispose());
+      entry.coverMat.dispose();
     };
 
+    const syncBooks = () => {
+      const list = disciplinesRef.current;
+      const activeIds = new Set<string>();
+      const nextOrdered: THREE.Group[] = [];
+
+      list.forEach((disc, index) => {
+        activeIds.add(disc.id);
+
+        const colorMeta = getDisciplineColorMeta(disc.color);
+        const texKey = `${disc.name}_${disc.code ?? ''}_${disc.color}_${disc.coverStyle ?? 'classic'}_${disc.coverImageUrl ?? ''}_${disc.hideCoverTitle ? '1' : '0'}`;
+
+        let texEntry = coverTextures.get(disc.id);
+        if (!texEntry || texEntry.key !== texKey) {
+          texEntry?.tex.dispose();
+          const tex = createBookCoverTexture(
+            disc.name,
+            disc.code,
+            colorMeta.hex,
+            disc.coverStyle,
+            disc.coverImageUrl,
+            disc.hideCoverTitle
+          );
+          tex.anisotropy = maxAniso;
+          texEntry = { key: texKey, tex };
+          coverTextures.set(disc.id, texEntry);
+        }
+
+        let entry = bookEntries.get(disc.id);
+        if (!entry) {
+          const group = new THREE.Group();
+          const thickness = 0.16 + (index % 4) * 0.022;
+          const bookHeight = 1.24 + (index % 3) * 0.035;
+          const bookWidth = 0.86;
+
+          const coverMat = new THREE.MeshStandardMaterial({
+            map: texEntry.tex,
+            roughness: disc.coverStyle === 'leather' ? 0.38 : 0.45,
+            metalness: 0.05,
+          });
+
+          const coverGeo = new THREE.BoxGeometry(bookWidth, bookHeight, 0.022);
+          const spineGeo = new THREE.BoxGeometry(0.032, bookHeight, thickness + 0.022);
+          const pagesGeo = new THREE.BoxGeometry(
+            bookWidth - 0.04,
+            bookHeight - 0.05,
+            thickness - 0.024
+          );
+
+          const frontCover = new THREE.Mesh(coverGeo, coverMat);
+          frontCover.position.z = thickness / 2;
+          frontCover.castShadow = true;
+          frontCover.receiveShadow = true;
+          group.add(frontCover);
+
+          const backCover = new THREE.Mesh(coverGeo, coverMat);
+          backCover.position.z = -thickness / 2;
+          backCover.castShadow = true;
+          backCover.receiveShadow = true;
+          group.add(backCover);
+
+          const spine = new THREE.Mesh(spineGeo, coverMat);
+          spine.position.x = -bookWidth / 2 + 0.004;
+          spine.castShadow = true;
+          spine.receiveShadow = true;
+          group.add(spine);
+
+          const pages = new THREE.Mesh(pagesGeo, pagesMat);
+          pages.position.x = 0.01;
+          pages.castShadow = true;
+          group.add(pages);
+
+          entry = { group, coverMat, geometries: [coverGeo, spineGeo, pagesGeo] };
+          bookEntries.set(disc.id, entry);
+          booksGroup.add(group);
+        } else if (entry.coverMat.map !== texEntry.tex) {
+          entry.coverMat.map = texEntry.tex;
+          entry.coverMat.needsUpdate = true;
+        }
+
+        entry.group.userData = { disciplineId: disc.id, index };
+        nextOrdered.push(entry.group);
+      });
+
+      // Remove (e libera) livros de disciplinas que saíram da lista
+      for (const [id, entry] of [...bookEntries]) {
+        if (!activeIds.has(id)) {
+          disposeBook(entry);
+          bookEntries.delete(id);
+        }
+      }
+      for (const [id, texEntry] of [...coverTextures]) {
+        if (!activeIds.has(id)) {
+          texEntry.tex.dispose();
+          coverTextures.delete(id);
+        }
+      }
+
+      orderedBooks = nextOrdered;
+    };
+
+    syncBooksRef.current = syncBooks;
+    syncBooks();
+
+    // ── INTERAÇÃO (arrastar / clicar) ──
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let isDragging = false;
     let dragStartX = 0;
     let dragMoved = false;
+
+    const dom = renderer.domElement;
+    dom.style.touchAction = 'pan-y';
 
     const handlePointerDown = (e: PointerEvent) => {
       isDragging = true;
@@ -730,12 +806,13 @@ export default function StudyDesk3DCarousel({
       if (!isDragging) return;
       const dx = e.clientX - dragStartX;
       if (Math.abs(dx) > 10) dragMoved = true;
-      if (Math.abs(dx) > 46 && disciplinesRef.current.length > 0) {
-        const len = disciplinesRef.current.length;
+      const list = disciplinesRef.current;
+      if (Math.abs(dx) > 46 && list.length > 0) {
+        const len = list.length;
         const step = dx > 0 ? -1 : 1;
         const nextIdx = (targetIndexRef.current + step + len) % len;
         if (nextIdx !== targetIndexRef.current) {
-          onSelectRef.current(disciplinesRef.current[nextIdx].id);
+          onSelectRef.current(list[nextIdx].id);
         }
         dragStartX = e.clientX;
       }
@@ -746,7 +823,7 @@ export default function StudyDesk3DCarousel({
       isDragging = false;
       if (dragMoved) return;
 
-      const rect = renderer.domElement.getBoundingClientRect();
+      const rect = dom.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
@@ -762,27 +839,73 @@ export default function StudyDesk3DCarousel({
       }
     };
 
-    const dom = renderer.domElement;
+    // Gesto cancelado pelo navegador: encerra o drag sem disparar clique
+    const handlePointerCancel = () => {
+      isDragging = false;
+      dragMoved = true;
+    };
+
     dom.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
 
-    const handleResize = () => {
-      if (!container) return;
-      const w = container.clientWidth || 800;
-      const h = container.clientHeight || 420;
+    // Redimensionamento acompanha o container (não só a janela)
+    const resizeObserver = new ResizeObserver(() => {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (!w || !h) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-    };
-    window.addEventListener('resize', handleResize);
+    });
+    resizeObserver.observe(container);
 
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
 
+    // ── LOOP DE ANIMAÇÃO ──
     let rafId = 0;
     let contextLost = false;
+
+    const animate = () => {
+      if (contextLost) return;
+      rafId = requestAnimationFrame(animate);
+
+      const target = unwrappedTargetRef.current;
+      currentFloatIndexRef.current += (target - currentFloatIndexRef.current) * 0.12;
+      const centerFloat = currentFloatIndexRef.current;
+
+      const len = orderedBooks.length;
+      const ANGLE_STEP = len > 0 ? (Math.PI * 2) / len : 0;
+
+      rotatingWheel.rotation.y = -centerFloat * ANGLE_STEP;
+
+      for (let i = 0; i < len; i++) {
+        const book = orderedBooks[i];
+
+        // Distância circular com sinal: 0 = livro na frente do prato
+        const signed = circularSignedDist(i, centerFloat, len);
+        const dist = Math.abs(signed);
+        const angle = signed * ANGLE_STEP;
+
+        // 1 quando está na frente, caindo suavemente para 0 ao se afastar
+        const front = Math.max(0, 1 - dist);
+
+        book.position.x = Math.sin(angle) * CAROUSEL_RADIUS;
+        book.position.z = Math.cos(angle) * CAROUSEL_RADIUS + 0.12 * front;
+        book.position.y = 0.68 + 0.06 * front;
+
+        // Capa apontando para fora do prato
+        book.rotation.y = angle;
+
+        const baseScale = Math.max(0.8, 1 - (dist / len) * 0.4);
+        book.scale.setScalar(baseScale + (1.18 - baseScale) * front);
+      }
+
+      renderer.render(scene, camera);
+    };
 
     const handleContextLost = (e: Event) => {
       e.preventDefault();
@@ -796,63 +919,24 @@ export default function StudyDesk3DCarousel({
     dom.addEventListener('webglcontextlost', handleContextLost);
     dom.addEventListener('webglcontextrestored', handleContextRestored);
 
-    const animate = () => {
-      if (contextLost) return;
-      rafId = requestAnimationFrame(animate);
-      const list = disciplinesRef.current;
-      const target = unwrappedTargetRef.current;
-      currentFloatIndexRef.current += (target - currentFloatIndexRef.current) * 0.12;
-      const centerFloat = currentFloatIndexRef.current;
-
-      const ANGLE_STEP = list.length > 0 ? (Math.PI * 2) / Math.max(list.length, 6) : 0.6;
-
-      rotatingWheel.rotation.y = -centerFloat * ANGLE_STEP;
-
-      const activeIds = new Set<string>();
-
-      for (let i = 0; i < list.length; i++) {
-        const disc = list[i];
-        if (!disc) continue;
-        activeIds.add(disc.id);
-        const book = getOrCreateBook(disc, i);
-        if (!book.parent) booksGroup.add(book);
-
-        const rawAngle = (i - centerFloat) * ANGLE_STEP;
-        const angle = Math.atan2(Math.sin(rawAngle), Math.cos(rawAngle));
-        const absAngle = Math.abs(angle);
-        const isFront = absAngle < ANGLE_STEP * 0.45;
-
-        book.position.x = Math.sin(angle) * CAROUSEL_RADIUS;
-        book.position.z = Math.cos(angle) * CAROUSEL_RADIUS + (isFront ? 0.12 : 0);
-        book.position.y = 0.68 + (isFront ? 0.06 : 0);
-
-        book.rotation.y = angle * 0.55;
-        book.rotation.x = 0;
-
-        const scale = isFront ? 1.12 : Math.max(0.8, 1 - (absAngle / Math.PI) * 0.22);
-        book.scale.setScalar(scale);
-      }
-
-      for (const child of [...booksGroup.children]) {
-        const id = child.userData?.disciplineId as string | undefined;
-        if (!id || !activeIds.has(id)) {
-          booksGroup.remove(child);
-        }
-      }
-
-      renderer.render(scene, camera);
-    };
-
     animate();
 
     return () => {
+      syncBooksRef.current = null;
       cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
       dom.removeEventListener('pointerdown', handlePointerDown);
       dom.removeEventListener('webglcontextlost', handleContextLost);
       dom.removeEventListener('webglcontextrestored', handleContextRestored);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+
+      bookEntries.forEach(disposeBook);
+      bookEntries.clear();
+      coverTextures.forEach((t) => t.tex.dispose());
+      coverTextures.clear();
+
       scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.geometry) mesh.geometry.dispose();
@@ -864,10 +948,14 @@ export default function StudyDesk3DCarousel({
           m.dispose();
         }
       });
-      textureCache.forEach((t) => t.dispose());
       woodTex.dispose();
       envRT.dispose();
       renderer.dispose();
+      // Sem isso o navegador mantém o contexto vivo (Strict Mode / navegação → tela preta)
+      renderer.forceContextLoss();
+      if (dom.parentNode === container) {
+        container.removeChild(dom);
+      }
     };
   }, []);
 
@@ -875,9 +963,7 @@ export default function StudyDesk3DCarousel({
     const q = searchQuery.trim().toLowerCase();
     if (!q) return disciplines;
     return disciplines.filter(
-      (d) =>
-        d.name.toLowerCase().includes(q) ||
-        (d.code && d.code.toLowerCase().includes(q))
+      (d) => d.name.toLowerCase().includes(q) || (d.code && d.code.toLowerCase().includes(q))
     );
   }, [disciplines, searchQuery]);
 
@@ -908,10 +994,11 @@ export default function StudyDesk3DCarousel({
       >
         <div
           ref={containerRef}
+          style={{ touchAction: 'pan-y' }}
           className="w-full h-[430px] sm:h-[500px] cursor-grab active:cursor-grabbing select-none"
         />
 
-        {/* Filtro de matéria no canto superior esquerdo (sem backdrop-blur nem pílulas sobre WebGL) */}
+        {/* Filtro de matéria no canto superior esquerdo */}
         <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5 z-20">
           <div className="pointer-events-auto flex items-center gap-1.5">
             <button
@@ -935,7 +1022,7 @@ export default function StudyDesk3DCarousel({
           </div>
 
           {searchOpen && (
-            <div className="w-64 rounded-xl bg-[#0c1322] border border-white/[0.16] p-2 shadow-2xl space-y-1.5">
+            <div className="pointer-events-auto w-64 rounded-xl bg-[#0c1322] border border-white/[0.16] p-2 shadow-2xl space-y-1.5">
               <div className="flex items-center gap-1.5">
                 <Search size={12} className="text-slate-400 shrink-0 ml-1" />
                 <input
@@ -953,6 +1040,7 @@ export default function StudyDesk3DCarousel({
                     setSearchQuery('');
                   }}
                   className="p-1 text-slate-400 hover:text-white"
+                  aria-label="Fechar busca"
                 >
                   <X size={12} />
                 </button>
@@ -971,11 +1059,10 @@ export default function StudyDesk3DCarousel({
                         onClick={() => {
                           onSelectDiscipline(d.id);
                           setSearchOpen(false);
+                          setSearchQuery('');
                         }}
                         className={`w-full text-left px-2 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 ${
-                          isSel
-                            ? 'bg-blue-600/30 text-white'
-                            : 'text-slate-200 hover:bg-white/[0.06]'
+                          isSel ? 'bg-blue-600/30 text-white' : 'text-slate-200 hover:bg-white/[0.06]'
                         }`}
                       >
                         <span className="flex items-center gap-2 min-w-0">
@@ -1004,11 +1091,10 @@ export default function StudyDesk3DCarousel({
                 <BookOpen size={17} />
               </div>
               <div className="space-y-1">
-                <h4 className="text-sm font-medium text-white">
-                  Nenhuma matéria na bancada
-                </h4>
+                <h4 className="text-sm font-medium text-white">Nenhuma matéria na bancada</h4>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Cadastre uma disciplina acima ou importe as matérias do banco de questões para montar os livros.
+                  Cadastre uma disciplina acima ou importe as matérias do banco de questões para
+                  montar os livros.
                 </p>
               </div>
               {emptyStateActions}
@@ -1038,7 +1124,7 @@ export default function StudyDesk3DCarousel({
           </>
         )}
 
-        {/* Indicador inferior limpo (zero-pill, sem backdrop-blur) */}
+        {/* Indicador inferior */}
         <div className="pointer-events-none absolute inset-x-0 bottom-3 flex items-center justify-center z-20">
           <div className="pointer-events-auto inline-flex items-center gap-3 px-3.5 py-1.5 rounded-xl bg-[#090f1d] border border-white/[0.18] shadow-lg">
             <button

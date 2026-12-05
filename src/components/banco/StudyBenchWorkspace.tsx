@@ -129,6 +129,8 @@ export default function StudyBenchWorkspace({
 
   // Registro rápido de atividade na matéria selecionada (realizada ou programada)
   const [showRegisterForm, setShowRegisterForm] = useState(false);
+  const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
+  const [regDisciplineId, setRegDisciplineId] = useState('');
   const [regMode, setRegMode] = useState<'completed' | 'planned'>('completed');
   const [regSubject, setRegSubject] = useState('');
   const [regBlockType, setRegBlockType] = useState<StudyBlockType>('estudo');
@@ -366,9 +368,47 @@ export default function StudyBenchWorkspace({
     }
   };
 
+  const openNewActivityForm = () => {
+    setEditingActivityId(null);
+    setRegDisciplineId(selectedDiscipline?.id ?? activeDisciplines[0]?.id ?? '');
+    setRegMode('completed');
+    setRegSubject('');
+    setRegBlockType('estudo');
+    setRegMinutes('45');
+    setRegQuestionsDone('');
+    setRegQuestionsCorrect('');
+    setRegMood('disciplinado');
+    setRegObjective('');
+    setRegPlannedDate('');
+    setRegActualDate(formatLocalDateKey(new Date()));
+    setRegNotes('');
+    setRegError(null);
+    setShowRegisterForm(true);
+  };
+
+  const openEditActivityForm = (act: StudyActivityRecord) => {
+    setEditingActivityId(act.id);
+    setRegDisciplineId(act.disciplineId || selectedDiscipline?.id || activeDisciplines[0]?.id || '');
+    setRegMode(act.actualDate ? 'completed' : 'planned');
+    setRegSubject(act.subject || '');
+    setRegBlockType(act.blockType || 'estudo');
+    setRegMinutes(String(Math.max(1, Math.round((act.durationSeconds || 0) / 60))));
+    setRegQuestionsDone(act.questionsDone !== undefined ? String(act.questionsDone) : '');
+    setRegQuestionsCorrect(act.questionsCorrect !== undefined ? String(act.questionsCorrect) : '');
+    setRegMood(act.mood || 'disciplinado');
+    setRegObjective(act.objective || '');
+    setRegPlannedDate(act.plannedDate || '');
+    setRegActualDate(act.actualDate || '');
+    setRegNotes(act.notes || '');
+    setRegError(null);
+    setShowRegisterForm(true);
+  };
+
   const handleSaveManualActivity = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDiscipline) return;
+    const targetDisc =
+      disciplines.find((d) => d.id === regDisciplineId) ?? selectedDiscipline;
+    if (!targetDisc) return;
     const mins = Math.max(1, Math.round(Number(regMinutes) || 0));
     const qDone = regQuestionsDone.trim()
       ? Math.max(0, Math.round(Number(regQuestionsDone) || 0))
@@ -390,25 +430,43 @@ export default function StudyBenchWorkspace({
     setRegError(null);
     setSavingReg(true);
     try {
-      await onSaveActivity({
-        planId: activePlan?.id ?? null,
-        disciplineId: selectedDiscipline.id,
-        disciplineName: selectedDiscipline.name,
-        subject: regSubject.trim() || 'Estudo geral',
-        blockType: regBlockType,
-        durationSeconds: mins * 60,
-        pausedSeconds: 0,
-        mood: regMood,
-        objective: regObjective.trim() || undefined,
-        plannedDate,
-        actualDate,
-        startedAt: startIso,
-        endedAt: nowIso,
-        notes: regNotes.trim() || undefined,
-        cycleRound: activePlan?.organizationMode === 'cycle' ? activePlan.cycle.currentRound : null,
-        questionsDone: qDone,
-        questionsCorrect: qCorrect,
-      });
+      if (editingActivityId && onUpdateActivity) {
+        await onUpdateActivity(editingActivityId, {
+          disciplineId: targetDisc.id,
+          disciplineName: targetDisc.name,
+          subject: regSubject.trim() || 'Estudo geral',
+          blockType: regBlockType,
+          durationSeconds: mins * 60,
+          mood: regMood,
+          objective: regObjective.trim() || undefined,
+          plannedDate,
+          actualDate,
+          notes: regNotes.trim() || undefined,
+          questionsDone: qDone,
+          questionsCorrect: qCorrect,
+        });
+      } else {
+        await onSaveActivity({
+          planId: activePlan?.id ?? null,
+          disciplineId: targetDisc.id,
+          disciplineName: targetDisc.name,
+          subject: regSubject.trim() || 'Estudo geral',
+          blockType: regBlockType,
+          durationSeconds: mins * 60,
+          pausedSeconds: 0,
+          mood: regMood,
+          objective: regObjective.trim() || undefined,
+          plannedDate,
+          actualDate,
+          startedAt: startIso,
+          endedAt: nowIso,
+          notes: regNotes.trim() || undefined,
+          cycleRound: activePlan?.organizationMode === 'cycle' ? activePlan.cycle.currentRound : null,
+          questionsDone: qDone,
+          questionsCorrect: qCorrect,
+        });
+      }
+      setEditingActivityId(null);
       setRegSubject('');
       setRegObjective('');
       setRegQuestionsDone('');
@@ -1506,7 +1564,13 @@ export default function StudyBenchWorkspace({
               {selectedDiscipline && (
                 <button
                   type="button"
-                  onClick={() => setShowRegisterForm((v) => !v)}
+                  onClick={() => {
+                    if (showRegisterForm && !editingActivityId) {
+                      setShowRegisterForm(false);
+                    } else {
+                      openNewActivityForm();
+                    }
+                  }}
                   className="btn-carton px-3 py-1 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-xs font-light text-emerald-200 inline-flex items-center gap-1.5"
                 >
                   <Plus size={12} />
@@ -1523,16 +1587,29 @@ export default function StudyBenchWorkspace({
             </div>
           </div>
 
-        {/* Formulário de registro rápido (realizada ou programada) */}
-        {showRegisterForm && selectedDiscipline && (
+        {/* Formulário de registro rápido ou edição (realizada ou programada) */}
+        {showRegisterForm && (selectedDiscipline || editingActivityId) && (
           <form
             onSubmit={handleSaveManualActivity}
             className="card-carton bg-[#090f1d] border-emerald-500/35 p-4 space-y-3.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
-              <span className="text-[11px] font-light tracking-wide text-slate-300">
-                {selectedDiscipline.name}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-medium tracking-wide text-slate-200">
+                  {editingActivityId ? 'Editar registro' : 'Novo registro'}
+                </span>
+                <select
+                  value={regDisciplineId || selectedDiscipline?.id || ''}
+                  onChange={(e) => setRegDisciplineId(e.target.value)}
+                  className="rounded-md bg-[#0d1526] border border-white/[0.12] px-2 py-1 text-[11px] font-light text-slate-200 focus:outline-none"
+                >
+                  {disciplines.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="inline-flex rounded-lg bg-[#0c1322] border border-white/[0.12] p-0.5 text-[11px]">
                 <button
                   type="button"
@@ -1692,6 +1769,7 @@ export default function StudyBenchWorkspace({
                 type="button"
                 onClick={() => {
                   setRegError(null);
+                  setEditingActivityId(null);
                   setShowRegisterForm(false);
                 }}
                 className="px-3 py-1.5 text-xs font-light text-slate-400 hover:text-white"
@@ -1710,6 +1788,8 @@ export default function StudyBenchWorkspace({
                 <Save size={13} />
                 {savingReg
                   ? 'Salvando...'
+                  : editingActivityId
+                  ? 'Salvar alterações'
                   : regMode === 'planned' && !regActualDate
                   ? 'Programar'
                   : 'Salvar'}
@@ -1799,12 +1879,22 @@ export default function StudyBenchWorkspace({
                         {moodEmoji}
                       </td>
                       <td className="py-2.5 text-right font-light text-slate-300">
-                        <span className="inline-flex items-center justify-end gap-2 max-w-[190px]">
+                        <span className="inline-flex items-center justify-end gap-2 max-w-[210px]">
                           <span className="truncate">{act.objective || '—'}</span>
+                          {onUpdateActivity && (
+                            <button
+                              type="button"
+                              onClick={() => openEditActivityForm(act)}
+                              className="opacity-70 sm:opacity-30 group-hover:opacity-100 text-slate-400 hover:text-sky-300 transition-opacity shrink-0"
+                              title="Editar registro"
+                            >
+                              <Edit3 size={12} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onDeleteActivity(act.id)}
-                            className="opacity-0 group-hover:opacity-100 text-slate-500 hover:text-rose-400 transition-opacity shrink-0"
+                            className="opacity-70 sm:opacity-30 group-hover:opacity-100 text-slate-500 hover:text-rose-400 transition-opacity shrink-0"
                             title="Excluir"
                           >
                             <Trash2 size={12} />

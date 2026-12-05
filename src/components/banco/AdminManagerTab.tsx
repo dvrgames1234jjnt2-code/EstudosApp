@@ -27,6 +27,7 @@ import {
   Save,
   Search,
   Settings2,
+  ShieldCheck,
   SlidersHorizontal,
   Timer,
   Trash2,
@@ -57,7 +58,7 @@ import type { OrgNodeDB } from "./CadernosTab";
 import { ImportJsonModal } from "./ImportJsonModal";
 import { ModalNovaQuestao } from "./ModalNovaQuestao";
 
-type AdminSubTab = "questoes" | "simulados_biblioteca" | "tipos_regras";
+type AdminSubTab = "questoes" | "simulados_biblioteca" | "tipos_regras" | "admins";
 
 interface AdminManagerTabProps {
   questions: BancoQuestion[];
@@ -1296,6 +1297,123 @@ export default function AdminManagerTab({
     };
   }, [subTab]);
 
+  // ───────────────────────────────────────────────────────────────────────────
+  // 4. ESTADO & AÇÕES: ADMINISTRADORES (notion_blocks_admins)
+  // ───────────────────────────────────────────────────────────────────────────
+  interface AdminRow {
+    id: string;
+    email: string;
+    created_at?: string;
+  }
+  const [adminRows, setAdminRows] = useState<AdminRow[]>([]);
+  const [loadingAdmins, setLoadingAdmins] = useState(false);
+  const [adminsTableMissing, setAdminsTableMissing] = useState(false);
+  const [newAdminEmail, setNewAdminEmail] = useState("");
+  const [savingAdmin, setSavingAdmin] = useState(false);
+  const [copiedAdminSql, setCopiedAdminSql] = useState(false);
+
+  const ADMIN_TABLES_SQL = `-- Crie as tabelas de Administradores e Blocos do Notion Question no SQL Editor do Supabase:
+CREATE TABLE IF NOT EXISTS public.notion_blocks_admins (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+ALTER TABLE public.notion_blocks_admins ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Permitir leitura de notion_blocks_admins" ON public.notion_blocks_admins;
+CREATE POLICY "Permitir leitura de notion_blocks_admins" ON public.notion_blocks_admins FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Permitir gerenciamento de notion_blocks_admins" ON public.notion_blocks_admins;
+CREATE POLICY "Permitir gerenciamento de notion_blocks_admins" ON public.notion_blocks_admins FOR ALL USING (true) WITH CHECK (true);
+
+INSERT INTO public.notion_blocks_admins (email)
+VALUES ('jonathhaslima@gmail.com'), ('jonilds18@gmail.com')
+ON CONFLICT (email) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS public.notion_blocks (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    block_id TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    descricao TEXT,
+    materia TEXT,
+    ordem INTEGER,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+ALTER TABLE public.notion_blocks ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Permitir leitura de notion_blocks" ON public.notion_blocks;
+CREATE POLICY "Permitir leitura de notion_blocks" ON public.notion_blocks FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Permitir insercao e remocao de notion_blocks" ON public.notion_blocks;
+CREATE POLICY "Permitir insercao e remocao de notion_blocks" ON public.notion_blocks FOR ALL USING (true) WITH CHECK (true);`;
+
+  const fetchAdminRows = useCallback(async () => {
+    setLoadingAdmins(true);
+    try {
+      const { data, error } = await supabase
+        .from("notion_blocks_admins")
+        .select("id, email, created_at")
+        .order("created_at", { ascending: true });
+      if (error) {
+        const missing =
+          error.code === "PGRST205" ||
+          error.code === "42P01" ||
+          /Could not find the table/i.test(error.message || "");
+        setAdminsTableMissing(missing);
+        if (!missing) showToast("error", error.message);
+      } else {
+        setAdminsTableMissing(false);
+        setAdminRows((data || []) as AdminRow[]);
+      }
+    } finally {
+      setLoadingAdmins(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    if (subTab === "admins") {
+      void fetchAdminRows();
+    }
+  }, [subTab, fetchAdminRows]);
+
+  const handleAddAdminEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newAdminEmail.trim().toLowerCase();
+    if (!clean || !clean.includes("@")) {
+      showToast("error", "Informe um e-mail válido.");
+      return;
+    }
+    setSavingAdmin(true);
+    try {
+      const { error } = await supabase
+        .from("notion_blocks_admins")
+        .insert({ email: clean });
+      if (error) {
+        showToast("error", error.message);
+      } else {
+        setNewAdminEmail("");
+        showToast("success", `Administrador ${clean} adicionado.`);
+        await fetchAdminRows();
+      }
+    } finally {
+      setSavingAdmin(false);
+    }
+  };
+
+  const handleRemoveAdminEmail = async (row: AdminRow) => {
+    setSavingAdmin(true);
+    try {
+      const { error } = await supabase
+        .from("notion_blocks_admins")
+        .delete()
+        .eq("id", row.id);
+      if (error) {
+        showToast("error", error.message);
+      } else {
+        showToast("success", `Administrador ${row.email} removido.`);
+        await fetchAdminRows();
+      }
+    } finally {
+      setSavingAdmin(false);
+    }
+  };
+
   const handleSaveGlobalRules = async () => {
     const minQ = Math.max(1, Math.floor(Number(cfgMinQuestions) || 8));
     setBusy(true);
@@ -1572,6 +1690,11 @@ export default function AdminManagerTab({
                   id: "tipos_regras",
                   label: "Tipos, Regras & Cronometrados",
                   icon: Settings2,
+                },
+                {
+                  id: "admins",
+                  label: "Administradores",
+                  icon: ShieldCheck,
                 },
               ] as { id: AdminSubTab; label: string; icon: React.ComponentType<{ size?: number }> }[]
             ).map((tab) => {
@@ -3226,6 +3349,112 @@ export default function AdminManagerTab({
                 </table>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* ═══════════════════════════════════════════════════════════════════
+            SUB-ABA 4: ADMINISTRADORES (notion_blocks_admins)
+           ═══════════════════════════════════════════════════════════════════ */}
+        {subTab === "admins" && (
+          <div className="p-3 sm:p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-medium text-white">
+                  Contas Administradoras
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Gerencia quem vê a aba Admin e pode editar blocos, questões e simulados.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void fetchAdminRows()}
+                disabled={loadingAdmins}
+                className="px-3 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] text-xs text-slate-300 inline-flex items-center gap-1.5"
+              >
+                <RefreshCw size={12} className={loadingAdmins ? "animate-spin" : ""} />
+                Atualizar
+              </button>
+            </div>
+
+            {adminsTableMissing ? (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs text-amber-200 font-medium">
+                    A tabela <code className="px-1.5 py-0.5 rounded bg-black/30">notion_blocks_admins</code> ainda não foi criada no banco.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(ADMIN_TABLES_SQL);
+                      setCopiedAdminSql(true);
+                      setTimeout(() => setCopiedAdminSql(false), 2000);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs text-amber-100 inline-flex items-center gap-1.5"
+                  >
+                    {copiedAdminSql ? <Check size={12} /> : <Copy size={12} />}
+                    {copiedAdminSql ? "SQL Copiado!" : "Copiar SQL de criação"}
+                  </button>
+                </div>
+                <pre className="text-[11px] font-mono text-amber-100/85 bg-black/40 border border-white/[0.08] rounded-lg p-3 overflow-x-auto max-h-56">
+                  {ADMIN_TABLES_SQL}
+                </pre>
+              </div>
+            ) : (
+              <>
+                <form onSubmit={handleAddAdminEmail} className="flex flex-wrap gap-2">
+                  <input
+                    type="email"
+                    required
+                    value={newAdminEmail}
+                    onChange={(e) => setNewAdminEmail(e.target.value)}
+                    placeholder="novo.admin@gmail.com"
+                    className="flex-1 min-w-[220px] rounded-lg bg-[#141414] border border-white/[0.09] px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500/60"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingAdmin}
+                    className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white inline-flex items-center gap-1.5"
+                  >
+                    <Plus size={13} />
+                    Adicionar Administrador
+                  </button>
+                </form>
+
+                <div className="rounded-xl border border-white/[0.07] bg-[#161616] divide-y divide-white/[0.06]">
+                  {loadingAdmins ? (
+                    <div className="p-6 text-center text-xs text-slate-400">
+                      Carregando administradores...
+                    </div>
+                  ) : adminRows.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-400">
+                      Nenhum administrador cadastrado ainda na tabela.
+                    </div>
+                  ) : (
+                    adminRows.map((row) => (
+                      <div
+                        key={row.id}
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ShieldCheck size={14} className="text-emerald-400 shrink-0" />
+                          <span className="text-slate-100 truncate">{row.email}</span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={savingAdmin}
+                          onClick={() => void handleRemoveAdminEmail(row)}
+                          className="p-1.5 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"
+                          title="Remover administrador"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>

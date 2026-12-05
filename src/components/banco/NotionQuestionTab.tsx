@@ -31,7 +31,7 @@ const CATEGORIES = [
 
 type CategoryKey = typeof CATEGORIES[number]["key"];
 
-const NOTION_OWNER_EMAILS = new Set(["jonathhaslima@gmail.com"]);
+const NOTION_OWNER_EMAILS = new Set(["jonathhaslima@gmail.com", "jonilds18@gmail.com"]);
 
 function isMissingSupabaseTableError(err: any): boolean {
   if (!err) return false;

@@ -21,7 +21,10 @@ export default function FlashcardsPage() {
         }
         return;
       }
-      const isOwner = email.trim().toLowerCase() === 'jonathhaslima@gmail.com';
+      const normalizedEmail = email.trim().toLowerCase();
+      const isOwner =
+        normalizedEmail === 'jonathhaslima@gmail.com' ||
+        normalizedEmail === 'jonilds18@gmail.com';
       try {
         const { data, error } = await supabase
           .from('notion_blocks_admins')

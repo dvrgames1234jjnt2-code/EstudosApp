@@ -7,6 +7,7 @@ import {
   Filter,
   History,
   Pause,
+  Pencil,
   Play,
   RotateCcw,
   Save,
@@ -14,6 +15,7 @@ import {
   Sparkles,
   Square,
   Trash2,
+  X,
 } from 'lucide-react';
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
@@ -61,6 +63,7 @@ interface StudyExecutionAndHistoryViewProps {
   } | null;
   onClearPreselection: () => void;
   onSaveActivity: (activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>) => Promise<void>;
+  onUpdateActivity?: (activityId: string, patch: Partial<StudyActivityRecord>) => Promise<void>;
   onDeleteActivity: (activityId: string) => Promise<void>;
   onGoToPlans: () => void;
 }
@@ -73,6 +76,7 @@ export default function StudyExecutionAndHistoryView({
   preselectedExecution,
   onClearPreselection,
   onSaveActivity,
+  onUpdateActivity,
   onDeleteActivity,
   onGoToPlans,
 }: StudyExecutionAndHistoryViewProps) {
@@ -132,6 +136,22 @@ export default function StudyExecutionAndHistoryView({
   const [historySearch, setHistorySearch] = useState('');
   const [historyDiscFilter, setHistoryDiscFilter] = useState<string>('all');
   const [historyBlockFilter, setHistoryBlockFilter] = useState<StudyBlockType | 'all'>('all');
+
+  // Edição de registro existente no histórico
+  const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
+  const [editDiscId, setEditDiscId] = useState('');
+  const [editSubject, setEditSubject] = useState('');
+  const [editBlockType, setEditBlockType] = useState<StudyBlockType>('estudo');
+  const [editMinutes, setEditMinutes] = useState('30');
+  const [editMood, setEditMood] = useState<StudyMoodType>('disciplinado');
+  const [editObjective, setEditObjective] = useState('');
+  const [editPlannedDate, setEditPlannedDate] = useState('');
+  const [editActualDate, setEditActualDate] = useState('');
+  const [editQuestionsDone, setEditQuestionsDone] = useState('');
+  const [editQuestionsCorrect, setEditQuestionsCorrect] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const activeDisciplines = useMemo(
     () => disciplines.filter((d) => !d.archived),
@@ -314,6 +334,62 @@ export default function StudyExecutionAndHistoryView({
       setSaveError(err instanceof Error ? err.message : 'Erro ao salvar atividade.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const openEditRecord = (act: StudyActivityRecord) => {
+    setEditingActivityId(act.id);
+    setEditDiscId(act.disciplineId);
+    setEditSubject(act.subject || '');
+    setEditBlockType(act.blockType || 'estudo');
+    setEditMinutes(String(Math.max(1, Math.round((act.durationSeconds || 0) / 60))));
+    setEditMood(act.mood || 'disciplinado');
+    setEditObjective(act.objective || '');
+    setEditPlannedDate(act.plannedDate || '');
+    setEditActualDate(act.actualDate || '');
+    setEditQuestionsDone(act.questionsDone !== undefined ? String(act.questionsDone) : '');
+    setEditQuestionsCorrect(act.questionsCorrect !== undefined ? String(act.questionsCorrect) : '');
+    setEditNotes(act.notes || '');
+    setEditError(null);
+  };
+
+  const handleSaveEditedRecord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingActivityId || !onUpdateActivity) return;
+    const mins = Math.max(1, Math.round(Number(editMinutes) || 0));
+    const qDone = editQuestionsDone.trim()
+      ? Math.max(0, Math.round(Number(editQuestionsDone) || 0))
+      : undefined;
+    const qCorrect = editQuestionsCorrect.trim()
+      ? Math.max(0, Math.round(Number(editQuestionsCorrect) || 0))
+      : undefined;
+    if (qDone !== undefined && qCorrect !== undefined && qCorrect > qDone) {
+      setEditError('A quantidade de acertos não pode ser maior que as questões feitas.');
+      return;
+    }
+    const targetDisc = disciplineById.get(editDiscId);
+    setEditError(null);
+    setSavingEdit(true);
+    try {
+      await onUpdateActivity(editingActivityId, {
+        disciplineId: targetDisc?.id ?? editDiscId,
+        disciplineName: targetDisc?.name ?? 'Disciplina',
+        subject: editSubject.trim() || 'Estudo geral',
+        blockType: editBlockType,
+        durationSeconds: mins * 60,
+        mood: editMood,
+        objective: editObjective.trim() || undefined,
+        plannedDate: editPlannedDate.trim() || null,
+        actualDate: editActualDate.trim() || null,
+        questionsDone: qDone,
+        questionsCorrect: qCorrect,
+        notes: editNotes.trim() || undefined,
+      });
+      setEditingActivityId(null);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Erro ao atualizar registro.');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -758,6 +834,176 @@ export default function StudyExecutionAndHistoryView({
           </select>
         </div>
 
+        {/* Painel de Edição de Registro */}
+        {editingActivityId && onUpdateActivity && (
+          <form
+            onSubmit={handleSaveEditedRecord}
+            className="rounded-xl bg-[#16181d] border border-blue-500/40 p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
+              <span className="text-xs font-semibold text-blue-300 flex items-center gap-1.5">
+                <Pencil size={13} />
+                Editar Registro de Estudo
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditingActivityId(null)}
+                className="text-slate-400 hover:text-white p-1"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] text-slate-400 mb-1">Disciplina</label>
+                <select
+                  value={editDiscId}
+                  onChange={(e) => setEditDiscId(e.target.value)}
+                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                >
+                  {disciplines.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-4">
+                <label className="block text-[11px] text-slate-400 mb-1">Assunto</label>
+                <input
+                  type="text"
+                  value={editSubject}
+                  onChange={(e) => setEditSubject(e.target.value)}
+                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] text-slate-400 mb-1">Bloco</label>
+                <select
+                  value={editBlockType}
+                  onChange={(e) => setEditBlockType(e.target.value as StudyBlockType)}
+                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                >
+                  {STUDY_BLOCK_OPTIONS.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] text-slate-400 mb-1">Tempo (minutos)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={editMinutes}
+                  onChange={(e) => setEditMinutes(e.target.value)}
+                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] text-slate-400 mb-1">Humor</label>
+                <select
+                  value={editMood}
+                  onChange={(e) => setEditMood(e.target.value as StudyMoodType)}
+                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                >
+                  {STUDY_MOOD_OPTIONS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] text-slate-400 mb-1">Data planejada</label>
+                <input
+                  type="date"
+                  value={editPlannedDate}
+                  onChange={(e) => setEditPlannedDate(e.target.value)}
+                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] text-slate-400 mb-1">Data realizada</label>
+                <input
+                  type="date"
+                  value={editActualDate}
+                  onChange={(e) => setEditActualDate(e.target.value)}
+                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-3 grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">Questões</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editQuestionsDone}
+                    onChange={(e) => setEditQuestionsDone(e.target.value)}
+                    className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2 py-1.5 text-xs text-white focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">Acertos</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editQuestionsCorrect}
+                    onChange={(e) => setEditQuestionsCorrect(e.target.value)}
+                    className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2 py-1.5 text-xs text-white focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Objetivo</label>
+                <input
+                  type="text"
+                  value={editObjective}
+                  onChange={(e) => setEditObjective(e.target.value)}
+                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Observações</label>
+                <input
+                  type="text"
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {editError && <p className="text-xs text-rose-400">{editError}</p>}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingActivityId(null)}
+                className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white inline-flex items-center gap-1.5"
+              >
+                <Save size={13} />
+                {savingEdit ? 'Salvando...' : 'Salvar alterações'}
+              </button>
+            </div>
+          </form>
+        )}
+
         {filteredActivities.length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/[0.1] p-8 text-center text-xs text-slate-400">
             Nenhuma atividade registrada ainda. Inicie o cronômetro acima para gerar seu primeiro
@@ -827,15 +1073,27 @@ export default function StudyExecutionAndHistoryView({
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onDeleteActivity(act.id)}
-                          className="p-1.5 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"
-                          title="Excluir registro"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                      <td className="py-2.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          {onUpdateActivity && (
+                            <button
+                              type="button"
+                              onClick={() => openEditRecord(act)}
+                              className="p-1.5 rounded text-slate-400 hover:text-sky-300 hover:bg-sky-500/10"
+                              title="Editar registro"
+                            >
+                              <Pencil size={13} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onDeleteActivity(act.id)}
+                            className="p-1.5 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"
+                            title="Excluir registro"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

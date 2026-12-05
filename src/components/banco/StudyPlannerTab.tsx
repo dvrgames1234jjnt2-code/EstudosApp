@@ -803,6 +803,9 @@ export default function StudyPlannerTab({
           onSaveActivity={async (activity) => {
             applyBundle(await apiCreateActivityRecord(userId, activity));
           }}
+          onUpdateActivity={async (activityId, patch) => {
+            applyBundle(await apiUpdateActivityRecord(userId, activityId, patch));
+          }}
           onDeleteActivity={async (activityId) => {
             applyBundle(await apiDeleteActivityRecord(userId, activityId));
           }}
