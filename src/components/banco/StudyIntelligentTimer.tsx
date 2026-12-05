@@ -2,10 +2,11 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   ArrowRight,
+  BarChart2,
   Bell,
   BellOff,
-  BookOpen,
   Check,
   Clock,
   Coffee,
@@ -13,7 +14,10 @@ import {
   Flame,
   Hourglass,
   Link2,
+  Maximize2,
+  Minimize2,
   MoreVertical,
+  NotebookPen,
   Pause,
   Play,
   Plus,
@@ -28,7 +32,11 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import StudyTimerVisualStage from './StudyTimerVisualStage';
+import StudyTimerVisualStage, {
+  TIMER_ACCENT_THEMES,
+  type TimerAccentTheme,
+  type TimerVisualStyle,
+} from './StudyTimerVisualStage';
 import { ACTION_GAME_META, DisciplineBadgeIcon } from './studyPlannerGameUi';
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
@@ -712,6 +720,9 @@ export default function StudyIntelligentTimer({
   const [customPauseReason, setCustomPauseReason] = useState('');
   const [view3D, setView3D] = useState(true);
   const [showSetup3D, setShowSetup3D] = useState(true);
+  const [visualStyle, setVisualStyle] = useState<TimerVisualStyle>('orbital');
+  const [accentTheme, setAccentTheme] = useState<TimerAccentTheme>('sky');
+  const [fullscreenFocus, setFullscreenFocus] = useState(false);
   const [setupPrefsOpen, setSetupPrefsOpen] = useState(false);
   const [activeMenuOpen, setActiveMenuOpen] = useState(false);
 
@@ -821,13 +832,13 @@ export default function StudyIntelligentTimer({
         : activeTimer.mode === 'countdown'
         ? live.isPhaseFinished
           ? 'Meta Batida'
-          : 'Meta Regressiva'
-        : 'Cronômetro Livre'
+          : 'Meta Fixa'
+        : 'Contagem Livre'
       : mode === 'pomodoro'
       ? `Pomodoro ${pomoFocus}/${pomoShortBreak}`
       : mode === 'countdown'
       ? `Meta ${targetMinutes}m`
-      : 'Livre';
+      : 'Contagem Livre';
 
   const activeProgress3D =
     activeTimer && live
@@ -862,6 +873,17 @@ export default function StudyIntelligentTimer({
             </div>
 
             <div className="relative flex items-center gap-1.5 shrink-0">
+              {view3D && (
+                <button
+                  type="button"
+                  onClick={() => setFullscreenFocus((v) => !v)}
+                  title={fullscreenFocus ? 'Restaurar' : 'Tela cheia'}
+                  className="w-8 h-8 rounded-lg border border-white/[0.09] bg-[#16181d] hover:bg-white/[0.06] text-slate-300 flex items-center justify-center transition-colors"
+                >
+                  {fullscreenFocus ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setActiveMenuOpen((v) => !v)}
@@ -876,69 +898,123 @@ export default function StudyIntelligentTimer({
               </button>
 
               {activeMenuOpen && (
-                <div className="absolute right-0 top-10 z-30 w-56 rounded-xl border border-white/[0.12] bg-[#16181d] p-2 shadow-2xl space-y-1 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setView3D((v) => !v);
-                      setActiveMenuOpen(false);
-                    }}
-                    className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-slate-200 flex items-center gap-2 text-left"
-                  >
-                    <Compass size={13} className="text-sky-400" />
-                    <span>{view3D ? 'Modo Compacto' : 'Modo Painel Orbital'}</span>
-                  </button>
+                <div className="absolute right-0 top-10 z-30 w-64 rounded-xl border border-white/[0.12] bg-[#16181d] p-3 shadow-2xl space-y-2.5 text-xs">
+                  {view3D && (
+                    <div className="space-y-2 pb-2 border-b border-white/[0.07]">
+                      <div className="text-[11px] font-medium text-slate-400">Visor & Cor</div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {(
+                          [
+                            { id: 'orbital', label: 'Orbital', Icon: Compass },
+                            { id: 'cockpit', label: 'Painel', Icon: BarChart2 },
+                            { id: 'zen', label: 'Zen', Icon: Activity },
+                          ] as const
+                        ).map(({ id, label, Icon }) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setVisualStyle(id)}
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 border transition-colors ${
+                              visualStyle === id
+                                ? 'border-sky-500/50 bg-sky-500/20 text-white'
+                                : 'border-white/[0.07] bg-[#12151c] text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            <Icon size={11} />
+                            <span>{label}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {(Object.keys(TIMER_ACCENT_THEMES) as TimerAccentTheme[]).map((tid) => {
+                          const spec = TIMER_ACCENT_THEMES[tid];
+                          return (
+                            <button
+                              key={tid}
+                              type="button"
+                              onClick={() => setAccentTheme(tid)}
+                              className={`px-1.5 py-1 rounded border text-[10px] flex items-center justify-center gap-1 ${
+                                accentTheme === tid
+                                  ? 'border-white text-white bg-white/[0.08]'
+                                  : 'border-white/[0.08] text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              <span
+                                className="w-2 h-2 rounded-sm shrink-0"
+                                style={{ backgroundColor: spec.primary }}
+                              />
+                              <span>{spec.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onToggleSound();
-                      setActiveMenuOpen(false);
-                    }}
-                    className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-slate-200 flex items-center gap-2 text-left"
-                  >
-                    {activeTimer.soundEnabled ? (
-                      <>
-                        <Bell size={13} className="text-blue-400" />
-                        <span>Som ativo (Silenciar)</span>
-                      </>
-                    ) : (
-                      <>
-                        <BellOff size={13} className="text-slate-500" />
-                        <span>Mudo (Ativar som)</span>
-                      </>
-                    )}
-                  </button>
-
-                  {activeTimer.mode === 'pomodoro' && (
+                  <div className="space-y-1">
                     <button
                       type="button"
                       onClick={() => {
-                        onResetCurrentPhase();
+                        setView3D((v) => !v);
                         setActiveMenuOpen(false);
                       }}
                       className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-slate-200 flex items-center gap-2 text-left"
                     >
-                      <RotateCcw size={13} className="text-slate-400" />
-                      <span>Reiniciar fase</span>
+                      <Compass size={13} className="text-sky-400" />
+                      <span>{view3D ? 'Usar Anel Simples' : 'Usar Visor Completo'}</span>
                     </button>
-                  )}
 
-                  {!activeTimer.isPaused && (
                     <button
                       type="button"
                       onClick={() => {
-                        setPauseMenuOpen((v) => !v);
+                        onToggleSound();
                         setActiveMenuOpen(false);
                       }}
-                      className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-amber-200 flex items-center gap-2 text-left"
+                      className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-slate-200 flex items-center gap-2 text-left"
                     >
-                      <Pause size={13} />
-                      <span>Pausar com motivo...</span>
+                      {activeTimer.soundEnabled ? (
+                        <>
+                          <Bell size={13} className="text-blue-400" />
+                          <span>Som ativo (Silenciar)</span>
+                        </>
+                      ) : (
+                        <>
+                          <BellOff size={13} className="text-slate-500" />
+                          <span>Mudo (Ativar som)</span>
+                        </>
+                      )}
                     </button>
-                  )}
 
-                  <div className="pt-1 mt-1 border-t border-white/[0.07]">
+                    {activeTimer.mode === 'pomodoro' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onResetCurrentPhase();
+                          setActiveMenuOpen(false);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-slate-200 flex items-center gap-2 text-left"
+                      >
+                        <RotateCcw size={13} className="text-slate-400" />
+                        <span>Reiniciar fase</span>
+                      </button>
+                    )}
+
+                    {!activeTimer.isPaused && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPauseMenuOpen((v) => !v);
+                          setActiveMenuOpen(false);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-amber-200 flex items-center gap-2 text-left"
+                      >
+                        <Pause size={13} />
+                        <span>Pausar com motivo...</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="pt-1 border-t border-white/[0.07]">
                     <button
                       type="button"
                       onClick={() => {
@@ -983,6 +1059,13 @@ export default function StudyIntelligentTimer({
               }
               phaseBadge={activePhaseBadge}
               isGoalReached={activeTimer.mode === 'countdown' && live.isPhaseFinished}
+              hideHeader={true}
+              visualStyle={visualStyle}
+              onChangeVisualStyle={setVisualStyle}
+              accentTheme={accentTheme}
+              onChangeAccentTheme={setAccentTheme}
+              fullscreenFocus={fullscreenFocus}
+              onToggleFullscreen={() => setFullscreenFocus((v) => !v)}
               onPause={() => onPauseTimer('Pausa manual')}
               onResume={onResumeTimer}
               onAdvancePhase={onAdvancePomodoroPhase}
@@ -1043,32 +1126,34 @@ export default function StudyIntelligentTimer({
           )}
 
           <div className="space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-              <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2.5">
-                <div className="text-[10.5px] text-slate-400">Líquido</div>
-                <div className="text-base font-semibold text-white font-mono tabular-nums mt-0.5">
-                  {formatClockHms(live.activeSeconds)}
+            {!view3D && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2.5">
+                  <div className="text-[10.5px] text-slate-400">Líquido</div>
+                  <div className="text-base font-semibold text-white font-mono tabular-nums mt-0.5">
+                    {formatClockHms(live.activeSeconds)}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2.5">
+                  <div className="text-[10.5px] text-slate-400">Pausado</div>
+                  <div className="text-base font-semibold text-amber-300 font-mono tabular-nums mt-0.5">
+                    {formatClockHms(live.pausedSeconds)}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2.5">
+                  <div className="text-[10.5px] text-slate-400">Pausas</div>
+                  <div className="text-base font-semibold text-white font-mono tabular-nums mt-0.5">
+                    {live.pauseCount}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2.5">
+                  <div className="text-[10.5px] text-slate-400">Pomodoros</div>
+                  <div className="text-base font-semibold text-emerald-300 font-mono tabular-nums mt-0.5">
+                    {activeTimer.pomodoroCyclesCompleted}
+                  </div>
                 </div>
               </div>
-              <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2.5">
-                <div className="text-[10.5px] text-slate-400">Pausado</div>
-                <div className="text-base font-semibold text-amber-300 font-mono tabular-nums mt-0.5">
-                  {formatClockHms(live.pausedSeconds)}
-                </div>
-              </div>
-              <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2.5">
-                <div className="text-[10.5px] text-slate-400">Pausas</div>
-                <div className="text-base font-semibold text-white font-mono tabular-nums mt-0.5">
-                  {live.pauseCount}
-                </div>
-              </div>
-              <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2.5">
-                <div className="text-[10.5px] text-slate-400">Pomodoros</div>
-                <div className="text-base font-semibold text-emerald-300 font-mono tabular-nums mt-0.5">
-                  {activeTimer.pomodoroCyclesCompleted}
-                </div>
-              </div>
-            </div>
+            )}
 
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -1192,16 +1277,38 @@ export default function StudyIntelligentTimer({
         </section>
       ) : (
         <section className="rounded-xl bg-[#202020] border border-white/[0.07] p-5 sm:p-6 space-y-5">
-          {/* Topo do Card do Cronômetro: Objeto Relógio + Menu ... de Preferências */}
+          {/* Topo único do Card do Cronômetro */}
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl border border-sky-500/35 bg-sky-500/12 text-sky-300 flex items-center justify-center shrink-0">
                 <Clock size={20} />
               </div>
-              <h3 className="text-lg font-semibold text-white">Cronômetro</h3>
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-semibold text-white truncate">
+                  {sourceKind === 'cycle' && currentCycleItem
+                    ? currentCycleItem.discipline
+                    : sourceKind === 'entry' && selectedPlanEntry
+                    ? selectedPlanEntry.title
+                    : freeSubjectTitle.trim() || freeDiscipline.trim() || 'Cronômetro'}
+                </h3>
+                <div className="text-[11px] font-mono text-sky-300 tabular-nums">
+                  {activePhaseBadge} · {ACTION_LABELS[actionType]}
+                </div>
+              </div>
             </div>
 
-            <div className="relative flex items-center gap-2">
+            <div className="relative flex items-center gap-1.5 shrink-0">
+              {showSetup3D && (
+                <button
+                  type="button"
+                  onClick={() => setFullscreenFocus((v) => !v)}
+                  title={fullscreenFocus ? 'Restaurar' : 'Tela cheia'}
+                  className="w-8 h-8 rounded-lg border border-white/[0.09] bg-[#16181d] hover:bg-white/[0.06] text-slate-300 flex items-center justify-center transition-colors"
+                >
+                  {fullscreenFocus ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setSetupPrefsOpen((v) => !v)}
@@ -1235,6 +1342,57 @@ export default function StudyIntelligentTimer({
                         {showSetup3D ? 'Ativo' : 'Oculto'}
                       </span>
                     </button>
+
+                    {showSetup3D && (
+                      <div className="p-2 rounded-lg border border-white/[0.07] bg-[#12151c] space-y-2">
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              { id: 'orbital', label: 'Orbital', Icon: Compass },
+                              { id: 'cockpit', label: 'Painel', Icon: BarChart2 },
+                              { id: 'zen', label: 'Zen', Icon: Activity },
+                            ] as const
+                          ).map(({ id, label, Icon }) => (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => setVisualStyle(id)}
+                              className={`px-2 py-1.5 rounded text-[11px] font-medium inline-flex items-center justify-center gap-1 border ${
+                                visualStyle === id
+                                  ? 'border-sky-500/50 bg-sky-500/20 text-white'
+                                  : 'border-white/[0.07] bg-[#0e1118] text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              <Icon size={11} />
+                              <span>{label}</span>
+                            </button>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {(Object.keys(TIMER_ACCENT_THEMES) as TimerAccentTheme[]).map((tid) => {
+                            const spec = TIMER_ACCENT_THEMES[tid];
+                            return (
+                              <button
+                                key={tid}
+                                type="button"
+                                onClick={() => setAccentTheme(tid)}
+                                className={`px-1.5 py-1 rounded border text-[10px] flex items-center justify-center gap-1 ${
+                                  accentTheme === tid
+                                    ? 'border-white text-white bg-white/[0.08]'
+                                    : 'border-white/[0.08] text-slate-400 hover:text-white'
+                                }`}
+                              >
+                                <span
+                                  className="w-2 h-2 rounded-sm shrink-0"
+                                  style={{ backgroundColor: spec.primary }}
+                                />
+                                <span>{spec.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     <button
                       type="button"
@@ -1365,107 +1523,28 @@ export default function StudyIntelligentTimer({
                   : freeDiscipline.trim() || ACTION_LABELS[actionType]
               }
               phaseBadge={activePhaseBadge}
+              hideHeader={true}
+              visualStyle={visualStyle}
+              onChangeVisualStyle={setVisualStyle}
+              accentTheme={accentTheme}
+              onChangeAccentTheme={setAccentTheme}
+              fullscreenFocus={fullscreenFocus}
+              onToggleFullscreen={() => setFullscreenFocus((v) => !v)}
             />
           )}
 
-          {/* Atalho 1-Clique */}
-          <div className="p-3.5 rounded-xl border border-sky-500/25 bg-[#151a24] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 flex items-center justify-center shrink-0">
-                <Rocket size={15} />
-              </div>
-              <div className="text-xs font-semibold text-white">
-                {currentCycleItem
-                  ? `Início Rápido · ${currentCycleItem.discipline}`
-                  : 'Início Rápido'}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  onStartTimer({
-                    cycleItemId: currentCycleItem?.id ?? null,
-                    discipline: currentCycleItem?.discipline,
-                    subjectTitle: currentCycleItem
-                      ? `Ciclo: ${currentCycleItem.discipline}`
-                      : undefined,
-                    actionType: currentCycleItem?.defaultActionType ?? 'estudo',
-                    mode: 'pomodoro',
-                    targetMinutes: currentCycleItem?.targetMinutes ?? 25,
-                    pomodoroFocusMinutes: 25,
-                    pomodoroShortBreakMinutes: 5,
-                    pomodoroLongBreakMinutes: 15,
-                    pomodoroCyclesBeforeLongBreak: 4,
-                    soundEnabled,
-                    autoStartBreaks: true,
-                  })
-                }
-                className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Flame size={13} />
-                <span>Pomodoro 25/5</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  onStartTimer({
-                    cycleItemId: currentCycleItem?.id ?? null,
-                    discipline: currentCycleItem?.discipline,
-                    subjectTitle: currentCycleItem
-                      ? `Ciclo: ${currentCycleItem.discipline}`
-                      : undefined,
-                    actionType: currentCycleItem?.defaultActionType ?? 'estudo',
-                    mode: 'countdown',
-                    targetMinutes: currentCycleItem?.targetMinutes ?? 50,
-                    pomodoroFocusMinutes: 25,
-                    pomodoroShortBreakMinutes: 5,
-                    pomodoroLongBreakMinutes: 15,
-                    pomodoroCyclesBeforeLongBreak: 4,
-                    soundEnabled,
-                    autoStartBreaks: true,
-                  })
-                }
-                className="px-3 py-2 rounded-lg border border-white/[0.1] bg-[#1e2330] hover:bg-white/[0.08] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Hourglass size={13} className="text-sky-300" />
-                <span>Bloco {currentCycleItem?.targetMinutes ?? 50}m</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  onStartTimer({
-                    discipline: currentCycleItem?.discipline,
-                    actionType: 'estudo',
-                    mode: 'stopwatch',
-                    targetMinutes: 50,
-                    pomodoroFocusMinutes: 25,
-                    pomodoroShortBreakMinutes: 5,
-                    pomodoroLongBreakMinutes: 15,
-                    pomodoroCyclesBeforeLongBreak: 4,
-                    soundEnabled,
-                    autoStartBreaks: true,
-                  })
-                }
-                className="px-3 py-2 rounded-lg border border-white/[0.1] bg-[#1e2330] hover:bg-white/[0.08] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Zap size={13} className="text-emerald-300" />
-                <span>Livre</span>
-              </button>
-            </div>
-          </div>
-
+          {/* Configuração Estruturada em 3 Blocos Claros */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-6 space-y-3">
+            <div className="lg:col-span-6 space-y-2.5">
+              <div className="text-[11px] font-medium text-slate-400">
+                1. Modo de Contagem
+              </div>
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
                     { id: 'pomodoro', label: 'Pomodoro', Icon: Flame, iconCls: 'text-amber-300' },
-                    { id: 'countdown', label: 'Meta', Icon: Hourglass, iconCls: 'text-sky-300' },
-                    { id: 'stopwatch', label: 'Livre', Icon: Timer, iconCls: 'text-emerald-300' },
+                    { id: 'countdown', label: 'Meta Fixa', Icon: Hourglass, iconCls: 'text-sky-300' },
+                    { id: 'stopwatch', label: 'Contagem Livre', Icon: Timer, iconCls: 'text-emerald-300' },
                   ] as const
                 ).map((m) => {
                   const ModeIcon = m.Icon;
@@ -1474,14 +1553,14 @@ export default function StudyIntelligentTimer({
                       key={m.id}
                       type="button"
                       onClick={() => setMode(m.id)}
-                      className={`px-3 py-2.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
+                      className={`px-2.5 py-2.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                         mode === m.id
                           ? 'border-blue-500/60 bg-blue-500/12 text-white'
                           : 'border-white/[0.08] bg-[#181a1f] text-slate-300 hover:bg-white/[0.05]'
                       }`}
                     >
                       <ModeIcon size={14} className={m.iconCls} />
-                      <span>{m.label}</span>
+                      <span className="truncate">{m.label}</span>
                     </button>
                   );
                 })}
@@ -1547,43 +1626,46 @@ export default function StudyIntelligentTimer({
               )}
             </div>
 
-            <div className="lg:col-span-6 space-y-3">
+            <div className="lg:col-span-6 space-y-2.5">
+              <div className="text-[11px] font-medium text-slate-400">
+                2. Vínculo do Estudo
+              </div>
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setSourceKind('cycle')}
-                  className={`px-3 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                  className={`px-2.5 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
                     sourceKind === 'cycle'
                       ? 'border-blue-500/60 bg-blue-500/12 text-white'
                       : 'border-white/[0.08] bg-[#181a1f] text-slate-300'
                   }`}
                 >
                   <Repeat size={13} className="text-sky-300" />
-                  <span>Ciclo</span>
+                  <span>Do Ciclo</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSourceKind('entry')}
-                  className={`px-3 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                  className={`px-2.5 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
                     sourceKind === 'entry'
                       ? 'border-blue-500/60 bg-blue-500/12 text-white'
                       : 'border-white/[0.08] bg-[#181a1f] text-slate-300'
                   }`}
                 >
-                  <BookOpen size={13} className="text-amber-300" />
-                  <span>Caderno</span>
+                  <NotebookPen size={13} className="text-amber-300" />
+                  <span>Do Plano</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSourceKind('free')}
-                  className={`px-3 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                  className={`px-2.5 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
                     sourceKind === 'free'
                       ? 'border-blue-500/60 bg-blue-500/12 text-white'
                       : 'border-white/[0.08] bg-[#181a1f] text-slate-300'
                   }`}
                 >
-                  <Clock size={13} className="text-emerald-300" />
-                  <span>Livre</span>
+                  <Zap size={13} className="text-emerald-300" />
+                  <span>Avulso</span>
                 </button>
               </div>
 
@@ -1627,14 +1709,16 @@ export default function StudyIntelligentTimer({
               {sourceKind === 'entry' && (
                 <div className="p-3 rounded-lg border border-white/[0.07] bg-[#181a1f]">
                   {entries.length === 0 ? (
-                    <div className="text-xs text-slate-400">Sem registros no caderno.</div>
+                    <div className="text-xs text-slate-400">
+                      Nenhuma atividade cadastrada no Plano de Estudos.
+                    </div>
                   ) : (
                     <select
                       value={selectedEntryId}
                       onChange={(e) => setSelectedEntryId(e.target.value)}
                       className="w-full h-9 px-2.5 rounded-lg bg-[#14161a] border border-white/[0.09] text-xs text-white"
                     >
-                      <option value="">Selecionar do Caderno...</option>
+                      <option value="">Selecionar atividade do Plano...</option>
                       {entries.map((ent) => (
                         <option key={ent.id} value={ent.id}>
                           [{getStatusMeta(ent.status).label}] {ent.discipline} — {ent.title}
@@ -1696,9 +1780,99 @@ export default function StudyIntelligentTimer({
                   className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
                 >
                   <Play size={14} />
-                  <span>Iniciar</span>
+                  <span>Iniciar Sessão</span>
                 </button>
               </div>
+            </div>
+          </div>
+
+          {/* Atalho 1-Clique do Ciclo */}
+          <div className="p-3.5 rounded-xl border border-sky-500/25 bg-[#151a24] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 flex items-center justify-center shrink-0">
+                <Rocket size={15} />
+              </div>
+              <div className="text-xs font-semibold text-white">
+                {currentCycleItem
+                  ? `Atalho do Ciclo · ${currentCycleItem.discipline}`
+                  : 'Atalho 1-Clique'}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onStartTimer({
+                    cycleItemId: currentCycleItem?.id ?? null,
+                    discipline: currentCycleItem?.discipline,
+                    subjectTitle: currentCycleItem
+                      ? `Ciclo: ${currentCycleItem.discipline}`
+                      : undefined,
+                    actionType: currentCycleItem?.defaultActionType ?? 'estudo',
+                    mode: 'pomodoro',
+                    targetMinutes: currentCycleItem?.targetMinutes ?? 25,
+                    pomodoroFocusMinutes: 25,
+                    pomodoroShortBreakMinutes: 5,
+                    pomodoroLongBreakMinutes: 15,
+                    pomodoroCyclesBeforeLongBreak: 4,
+                    soundEnabled,
+                    autoStartBreaks: true,
+                  })
+                }
+                className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
+              >
+                <Flame size={13} />
+                <span>Pomodoro 25/5</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onStartTimer({
+                    cycleItemId: currentCycleItem?.id ?? null,
+                    discipline: currentCycleItem?.discipline,
+                    subjectTitle: currentCycleItem
+                      ? `Ciclo: ${currentCycleItem.discipline}`
+                      : undefined,
+                    actionType: currentCycleItem?.defaultActionType ?? 'estudo',
+                    mode: 'countdown',
+                    targetMinutes: currentCycleItem?.targetMinutes ?? 50,
+                    pomodoroFocusMinutes: 25,
+                    pomodoroShortBreakMinutes: 5,
+                    pomodoroLongBreakMinutes: 15,
+                    pomodoroCyclesBeforeLongBreak: 4,
+                    soundEnabled,
+                    autoStartBreaks: true,
+                  })
+                }
+                className="px-3 py-2 rounded-lg border border-white/[0.1] bg-[#1e2330] hover:bg-white/[0.08] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5"
+              >
+                <Hourglass size={13} className="text-sky-300" />
+                <span>Meta {currentCycleItem?.targetMinutes ?? 50}m</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onStartTimer({
+                    discipline: currentCycleItem?.discipline,
+                    actionType: 'estudo',
+                    mode: 'stopwatch',
+                    targetMinutes: 50,
+                    pomodoroFocusMinutes: 25,
+                    pomodoroShortBreakMinutes: 5,
+                    pomodoroLongBreakMinutes: 15,
+                    pomodoroCyclesBeforeLongBreak: 4,
+                    soundEnabled,
+                    autoStartBreaks: true,
+                  })
+                }
+                className="px-3 py-2 rounded-lg border border-white/[0.1] bg-[#1e2330] hover:bg-white/[0.08] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5"
+              >
+                <Zap size={13} className="text-emerald-300" />
+                <span>Contagem Livre</span>
+              </button>
             </div>
           </div>
         </section>

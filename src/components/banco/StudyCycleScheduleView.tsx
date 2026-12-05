@@ -4,11 +4,10 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  BookOpen,
   CalendarDays,
   Check,
-  Clock,
   MoreVertical,
+  NotebookPen,
   Play,
   Plus,
   Repeat,
@@ -33,6 +32,7 @@ import type { StartIntelligentTimerOptions } from './StudyIntelligentTimer';
 import { ACTION_GAME_META, DisciplineBadgeIcon } from './studyPlannerGameUi';
 
 interface StudyCycleScheduleViewProps {
+  section?: 'cycle' | 'schedule' | 'both';
   cycleConfig: StudyCycleConfig;
   entries: StudyPlanEntry[];
   highlightedDiscipline?: string | null;
@@ -59,6 +59,7 @@ function makeId(prefix: string): string {
 }
 
 export default function StudyCycleScheduleView({
+  section = 'both',
   cycleConfig,
   entries,
   highlightedDiscipline,
@@ -267,6 +268,7 @@ export default function StudyCycleScheduleView({
       </datalist>
 
       {/* ── SEÇÃO 1: CICLO DE ESTUDOS ── */}
+      {(section === 'both' || section === 'cycle') && (
       <section className="rounded-xl bg-[#202020] border border-white/[0.07] p-5 sm:p-6 space-y-5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -419,8 +421,18 @@ export default function StudyCycleScheduleView({
 
         {/* Cards do Ciclo */}
         {cycleConfig.items.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-white/[0.08] bg-[#181a1f] p-6 text-center text-xs text-slate-400">
-            Nenhuma matéria no ciclo.
+          <div className="rounded-lg border border-dashed border-white/[0.08] bg-[#181a1f] p-8 text-center space-y-3">
+            <p className="text-xs text-slate-400">
+              Nenhuma matéria cadastrada no ciclo rotativo.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowAddCycleForm(true)}
+              className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
+            >
+              <Plus size={13} />
+              <span>Adicionar primeira matéria</span>
+            </button>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -582,7 +594,7 @@ export default function StudyCycleScheduleView({
                       className="flex-1 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-35 text-white text-[11px] font-medium inline-flex items-center justify-center gap-1"
                     >
                       <Play size={11} />
-                      <span>Cronômetro ({item.targetMinutes}m)</span>
+                      <span>Iniciar ({item.targetMinutes}m)</span>
                     </button>
 
                     <button
@@ -594,10 +606,11 @@ export default function StudyCycleScheduleView({
                           scheduledDate: todayKey,
                         })
                       }
+                      title="Programar esta matéria no Plano de Estudos"
                       className="px-2.5 py-1.5 rounded-md border border-white/[0.1] bg-[#202020] hover:bg-white/[0.07] text-[11px] text-slate-200 inline-flex items-center gap-1"
                     >
-                      <BookOpen size={11} className="text-amber-300" />
-                      <span>Caderno</span>
+                      <NotebookPen size={11} className="text-amber-300" />
+                      <span>No Plano</span>
                     </button>
                   </div>
                 </div>
@@ -606,8 +619,10 @@ export default function StudyCycleScheduleView({
           </div>
         )}
       </section>
+      )}
 
       {/* ── SEÇÃO 2: CRONOGRAMA SEMANAL ── */}
+      {(section === 'both' || section === 'schedule') && (
       <section className="rounded-xl bg-[#202020] border border-white/[0.07] p-5 sm:p-6 space-y-5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -873,10 +888,10 @@ export default function StudyCycleScheduleView({
                                     autoStartBreaks: true,
                                   })
                                 }
-                                title="Iniciar no Cronômetro"
+                                title="Iniciar esta matéria no Cronômetro"
                                 className="flex-1 h-6 rounded bg-blue-600/20 hover:bg-blue-600/35 border border-blue-500/30 text-[10.5px] text-blue-200 inline-flex items-center justify-center gap-1 disabled:opacity-35"
                               >
-                                <Clock size={10} />
+                                <Play size={10} />
                                 <span>Timer</span>
                               </button>
 
@@ -890,11 +905,11 @@ export default function StudyCycleScheduleView({
                                     scheduledDate: targetDateForDay,
                                   })
                                 }
-                                title={`Criar no Caderno para ${wd.short}`}
+                                title={`Programar no Plano de Estudos para ${wd.short}`}
                                 className="flex-1 h-6 rounded bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[10.5px] text-slate-200 inline-flex items-center justify-center gap-1"
                               >
-                                <BookOpen size={10} className="text-amber-300" />
-                                <span>Caderno</span>
+                                <NotebookPen size={10} className="text-amber-300" />
+                                <span>No Plano</span>
                               </button>
                             </div>
                           </div>
@@ -908,6 +923,7 @@ export default function StudyCycleScheduleView({
           })}
         </div>
       </section>
+      )}
     </div>
   );
 }

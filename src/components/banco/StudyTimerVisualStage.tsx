@@ -33,7 +33,7 @@ interface AccentThemeSpec {
   barCls: string;
 }
 
-const ACCENT_THEMES: Record<TimerAccentTheme, AccentThemeSpec> = {
+export const TIMER_ACCENT_THEMES: Record<TimerAccentTheme, AccentThemeSpec> = {
   sky: {
     id: 'sky',
     label: 'Azul',
@@ -72,6 +72,8 @@ const ACCENT_THEMES: Record<TimerAccentTheme, AccentThemeSpec> = {
   },
 };
 
+const ACCENT_THEMES = TIMER_ACCENT_THEMES;
+
 export interface StudyTimerVisualStageProps {
   isActive: boolean;
   isPaused: boolean;
@@ -89,6 +91,13 @@ export interface StudyTimerVisualStageProps {
   subtitle: string;
   phaseBadge: string;
   isGoalReached?: boolean;
+  hideHeader?: boolean;
+  visualStyle?: TimerVisualStyle;
+  onChangeVisualStyle?: (style: TimerVisualStyle) => void;
+  accentTheme?: TimerAccentTheme;
+  onChangeAccentTheme?: (theme: TimerAccentTheme) => void;
+  fullscreenFocus?: boolean;
+  onToggleFullscreen?: () => void;
   onPause?: () => void;
   onResume?: () => void;
   onAdvancePhase?: () => void;
@@ -110,15 +119,41 @@ export default function StudyTimerVisualStage({
   title,
   phaseBadge,
   isGoalReached = false,
+  hideHeader = false,
+  visualStyle: controlledVisualStyle,
+  onChangeVisualStyle,
+  accentTheme: controlledAccentTheme,
+  onChangeAccentTheme,
+  fullscreenFocus: controlledFullscreenFocus,
+  onToggleFullscreen,
   onPause,
   onResume,
   onAdvancePhase,
   onComplete,
 }: StudyTimerVisualStageProps) {
-  const [visualStyle, setVisualStyle] = useState<TimerVisualStyle>('orbital');
-  const [accentTheme, setAccentTheme] = useState<TimerAccentTheme>('sky');
-  const [fullscreenFocus, setFullscreenFocus] = useState(false);
+  const [internalVisualStyle, setInternalVisualStyle] = useState<TimerVisualStyle>('orbital');
+  const [internalAccentTheme, setInternalAccentTheme] = useState<TimerAccentTheme>('sky');
+  const [internalFullscreenFocus, setInternalFullscreenFocus] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState(false);
+
+  const visualStyle = controlledVisualStyle ?? internalVisualStyle;
+  const accentTheme = controlledAccentTheme ?? internalAccentTheme;
+  const fullscreenFocus = controlledFullscreenFocus ?? internalFullscreenFocus;
+
+  const setVisualStyle = (next: TimerVisualStyle) => {
+    if (onChangeVisualStyle) onChangeVisualStyle(next);
+    else setInternalVisualStyle(next);
+  };
+
+  const setAccentTheme = (next: TimerAccentTheme) => {
+    if (onChangeAccentTheme) onChangeAccentTheme(next);
+    else setInternalAccentTheme(next);
+  };
+
+  const toggleFullscreen = () => {
+    if (onToggleFullscreen) onToggleFullscreen();
+    else setInternalFullscreenFocus((v) => !v);
+  };
 
   const palette = useMemo(() => {
     if (isPaused) {
@@ -200,7 +235,8 @@ export default function StudyTimerVisualStage({
         backgroundImage: `radial-gradient(circle at 50% 24%, ${palette.glowRgba}, transparent 62%)`,
       }}
     >
-      {/* Cabeçalho minimalista com objeto Relógio + Menu ... de Preferências */}
+      {/* Cabeçalho renderizado apenas em Tela Cheia ou quando hideHeader=false */}
+      {(!hideHeader || fullscreenFocus) && (
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div
@@ -232,92 +268,97 @@ export default function StudyTimerVisualStage({
         <div className="relative flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => setFullscreenFocus((v) => !v)}
+            onClick={toggleFullscreen}
             title={fullscreenFocus ? 'Restaurar' : 'Tela cheia'}
             className="w-8 h-8 rounded-lg border border-white/[0.09] bg-[#141822] hover:bg-white/[0.08] text-slate-300 flex items-center justify-center"
           >
             {fullscreenFocus ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setPrefsOpen((v) => !v)}
-            title="Preferências visuais"
-            className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors ${
-              prefsOpen
-                ? 'border-sky-500/50 bg-sky-500/15 text-sky-200'
-                : 'border-white/[0.09] bg-[#141822] hover:bg-white/[0.08] text-slate-300'
-            }`}
-          >
-            <MoreVertical size={15} />
-          </button>
+          {!hideHeader && (
+            <>
+              <button
+                type="button"
+                onClick={() => setPrefsOpen((v) => !v)}
+                title="Preferências visuais"
+                className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors ${
+                  prefsOpen
+                    ? 'border-sky-500/50 bg-sky-500/15 text-sky-200'
+                    : 'border-white/[0.09] bg-[#141822] hover:bg-white/[0.08] text-slate-300'
+                }`}
+              >
+                <MoreVertical size={15} />
+              </button>
 
-          {prefsOpen && (
-            <div className="absolute right-0 top-10 z-30 w-64 rounded-xl border border-white/[0.12] bg-[#141822] p-3.5 shadow-2xl space-y-3">
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-medium text-slate-400">Estilo do Visor</div>
-                <div className="grid grid-cols-3 gap-1">
-                  {(
-                    [
-                      { id: 'orbital', label: 'Orbital', Icon: Compass },
-                      { id: 'cockpit', label: 'Painel', Icon: BarChart2 },
-                      { id: 'zen', label: 'Zen', Icon: Activity },
-                    ] as const
-                  ).map(({ id, label, Icon }) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => {
-                        setVisualStyle(id);
-                        setPrefsOpen(false);
-                      }}
-                      className={`px-2 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 border transition-colors ${
-                        visualStyle === id
-                          ? 'border-sky-500/50 bg-sky-500/20 text-white'
-                          : 'border-white/[0.07] bg-[#0e1118] text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      <Icon size={12} />
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {prefsOpen && (
+                <div className="absolute right-0 top-10 z-30 w-64 rounded-xl border border-white/[0.12] bg-[#141822] p-3.5 shadow-2xl space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-slate-400">Estilo do Visor</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'orbital', label: 'Orbital', Icon: Compass },
+                          { id: 'cockpit', label: 'Painel', Icon: BarChart2 },
+                          { id: 'zen', label: 'Zen', Icon: Activity },
+                        ] as const
+                      ).map(({ id, label, Icon }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setVisualStyle(id);
+                            setPrefsOpen(false);
+                          }}
+                          className={`px-2 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 border transition-colors ${
+                            visualStyle === id
+                              ? 'border-sky-500/50 bg-sky-500/20 text-white'
+                              : 'border-white/[0.07] bg-[#0e1118] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <Icon size={12} />
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-              <div className="space-y-1.5 pt-2 border-t border-white/[0.07]">
-                <div className="text-[11px] font-medium text-slate-400">Cor do Relógio</div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {(Object.keys(ACCENT_THEMES) as TimerAccentTheme[]).map((tid) => {
-                    const spec = ACCENT_THEMES[tid];
-                    const selected = accentTheme === tid;
-                    return (
-                      <button
-                        key={tid}
-                        type="button"
-                        onClick={() => {
-                          setAccentTheme(tid);
-                          setPrefsOpen(false);
-                        }}
-                        className={`px-2 py-1.5 rounded-lg border text-[10.5px] flex items-center justify-center gap-1 transition-colors ${
-                          selected
-                            ? 'border-white text-white bg-white/[0.08]'
-                            : 'border-white/[0.08] text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        <span
-                          className="w-2.5 h-2.5 rounded-sm shrink-0"
-                          style={{ backgroundColor: spec.primary }}
-                        />
-                        <span>{spec.label}</span>
-                      </button>
-                    );
-                  })}
+                  <div className="space-y-1.5 pt-2 border-t border-white/[0.07]">
+                    <div className="text-[11px] font-medium text-slate-400">Cor do Relógio</div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(Object.keys(ACCENT_THEMES) as TimerAccentTheme[]).map((tid) => {
+                        const spec = ACCENT_THEMES[tid];
+                        const selected = accentTheme === tid;
+                        return (
+                          <button
+                            key={tid}
+                            type="button"
+                            onClick={() => {
+                              setAccentTheme(tid);
+                              setPrefsOpen(false);
+                            }}
+                            className={`px-2 py-1.5 rounded-lg border text-[10.5px] flex items-center justify-center gap-1 transition-colors ${
+                              selected
+                                ? 'border-white text-white bg-white/[0.08]'
+                                : 'border-white/[0.08] text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-sm shrink-0"
+                              style={{ backgroundColor: spec.primary }}
+                            />
+                            <span>{spec.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
+              )}
+            </>
           )}
         </div>
       </div>
+      )}
 
       {/* Main Stage Body */}
       {visualStyle === 'orbital' && (
@@ -464,11 +505,15 @@ export default function StudyTimerVisualStage({
               </svg>
 
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                <span className={`text-[10.5px] font-medium ${palette.textCls} mb-1`}>
+                  {phaseBadge}
+                </span>
                 <div className="text-3xl sm:text-4xl font-bold text-white font-mono tabular-nums tracking-tight">
                   {displayTimeText}
                 </div>
                 <div className="mt-1.5 text-[11px] font-mono text-slate-400 tabular-nums">
                   {Math.round(clampedProgress * 100)}%
+                  {isActive && sessionXpEarned > 0 ? ` · +${sessionXpEarned} XP` : ''}
                 </div>
               </div>
             </div>
@@ -686,7 +731,11 @@ export default function StudyTimerVisualStage({
           <button
             type="button"
             onClick={() => {
-              setFullscreenFocus(false);
+              if (onToggleFullscreen) {
+                if (fullscreenFocus) onToggleFullscreen();
+              } else {
+                setInternalFullscreenFocus(false);
+              }
               onComplete?.();
             }}
             className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5"

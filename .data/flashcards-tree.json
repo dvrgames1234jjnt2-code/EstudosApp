@@ -1,5 +1,25 @@
 {
-  "decks": [],
-  "flashcards": [],
+  "decks": [
+    {
+      "id": "9481c976-cc30-44a3-8546-1f8074e5642c",
+      "name": "Amanda decks",
+      "parent_id": null,
+      "description": "",
+      "position": 0,
+      "created_at": "2026-12-05T03:05:19.248Z",
+      "updated_at": "2026-12-05T03:05:19.248Z"
+    }
+  ],
+  "flashcards": [
+    {
+      "id": "9068b505-497d-4c13-a629-293b01fb7225",
+      "deck_id": "9481c976-cc30-44a3-8546-1f8074e5642c",
+      "front": "teste",
+      "back": "teste",
+      "classifications": [],
+      "created_at": "2026-12-05T03:06:07.980Z",
+      "updated_at": "2026-12-05T03:06:07.980Z"
+    }
+  ],
   "reviews": []
 }
