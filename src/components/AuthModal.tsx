@@ -942,10 +942,7 @@ function AuthModalContent({
               </p>
               {step === "verify_otp" && (
                 <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-2 leading-relaxed mt-2">
-                  Recebeu um link em vez do código? Você pode clicar no link para entrar, ou ajustar o template{" "}
-                  <strong className="font-medium">Magic Link</strong> no Supabase para exibir{" "}
-                  <code className="text-amber-200">{"{{ .Token }}"}</code> no lugar de{" "}
-                  <code className="text-amber-200">{"{{ .ConfirmationURL }}"}</code>.
+                  Se o e-mail trouxe um link de acesso em vez do código, basta clicar nele para entrar automaticamente.
                 </p>
               )}
             </div>

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { promises as fs } from 'fs';
+import os from 'os';
 import path from 'path';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   addDaysToDateKey,
   advancePlanCycleState,
@@ -45,11 +47,20 @@ interface StudyPlannerStoreData {
 
 const DATA_DIR = path.join(process.cwd(), '.data');
 const STORE_FILE = path.join(DATA_DIR, 'study-planner.json');
+const TMP_STORE_FILE = path.join(os.tmpdir(), 'simuladosbb-study-planner.json');
 
 const globalForPlanner = globalThis as typeof globalThis & {
   __studyPlannerStore?: StudyPlannerStoreData;
   __studyPlannerWriteChain?: Promise<void>;
+  __studyPlannerRemoteLoadedUsers?: Set<string>;
 };
+
+function getServerSupabase(): SupabaseClient | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key || url.includes('placeholder')) return null;
+  return createClient(url, key, { auth: { persistSession: false } });
+}
 
 function getTodayDateKey(): string {
   const now = new Date();
@@ -432,103 +443,232 @@ function buildUserBundle(store: StudyPlannerStoreData, userId: string) {
   };
 }
 
-async function readStore(): Promise<StudyPlannerStoreData> {
-  if (globalForPlanner.__studyPlannerStore) {
-    return globalForPlanner.__studyPlannerStore;
+function parseStoreObject(parsed: Partial<StudyPlannerStoreData>): StudyPlannerStoreData {
+  const byUser: Record<string, StudyPlanEntry[]> = {};
+  const cycleByUser: Record<string, StudyCycleConfig> = {};
+  const disciplinesByUser: Record<string, StudyDiscipline[]> = {};
+  const plansByUser: Record<string, StudyPlan[]> = {};
+  const activePlanIdByUser: Record<string, string | null> = {};
+  const activitiesByUser: Record<string, StudyActivityRecord[]> = {};
+
+  if (parsed && parsed.byUser && typeof parsed.byUser === 'object') {
+    for (const [uid, list] of Object.entries(parsed.byUser)) {
+      const cleanUid = sanitizeUserId(uid);
+      if (Array.isArray(list)) {
+        byUser[cleanUid] = list.map((item) => sanitizeEntry(item, cleanUid));
+      }
+    }
   }
+  if (parsed && parsed.cycleByUser && typeof parsed.cycleByUser === 'object') {
+    for (const [uid, cfg] of Object.entries(parsed.cycleByUser)) {
+      const cleanUid = sanitizeUserId(uid);
+      cycleByUser[cleanUid] = sanitizeCycleConfig(cfg);
+    }
+  }
+  if (parsed && parsed.disciplinesByUser && typeof parsed.disciplinesByUser === 'object') {
+    for (const [uid, list] of Object.entries(parsed.disciplinesByUser)) {
+      const cleanUid = sanitizeUserId(uid);
+      if (Array.isArray(list)) {
+        disciplinesByUser[cleanUid] = list.map((d) => sanitizeDiscipline(d));
+      }
+    }
+  }
+  if (parsed && parsed.plansByUser && typeof parsed.plansByUser === 'object') {
+    for (const [uid, list] of Object.entries(parsed.plansByUser)) {
+      const cleanUid = sanitizeUserId(uid);
+      if (Array.isArray(list)) {
+        plansByUser[cleanUid] = list.map((p) => sanitizeStudyPlan(p));
+      }
+    }
+  }
+  if (parsed && parsed.activePlanIdByUser && typeof parsed.activePlanIdByUser === 'object') {
+    for (const [uid, pid] of Object.entries(parsed.activePlanIdByUser)) {
+      const cleanUid = sanitizeUserId(uid);
+      activePlanIdByUser[cleanUid] = typeof pid === 'string' && pid ? pid : null;
+    }
+  }
+  if (parsed && parsed.activitiesByUser && typeof parsed.activitiesByUser === 'object') {
+    for (const [uid, list] of Object.entries(parsed.activitiesByUser)) {
+      const cleanUid = sanitizeUserId(uid);
+      if (Array.isArray(list)) {
+        activitiesByUser[cleanUid] = list.map((a) => sanitizeActivityRecord(a));
+      }
+    }
+  }
+
+  return {
+    byUser,
+    cycleByUser,
+    disciplinesByUser,
+    plansByUser,
+    activePlanIdByUser,
+    activitiesByUser,
+  };
+}
+
+async function tryReadStoreFile(filePath: string): Promise<StudyPlannerStoreData | null> {
   try {
-    const raw = await fs.readFile(STORE_FILE, 'utf8');
+    const raw = await fs.readFile(filePath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<StudyPlannerStoreData>;
-    const byUser: Record<string, StudyPlanEntry[]> = {};
-    const cycleByUser: Record<string, StudyCycleConfig> = {};
-    const disciplinesByUser: Record<string, StudyDiscipline[]> = {};
-    const plansByUser: Record<string, StudyPlan[]> = {};
-    const activePlanIdByUser: Record<string, string | null> = {};
-    const activitiesByUser: Record<string, StudyActivityRecord[]> = {};
-
-    if (parsed && parsed.byUser && typeof parsed.byUser === 'object') {
-      for (const [uid, list] of Object.entries(parsed.byUser)) {
-        const cleanUid = sanitizeUserId(uid);
-        if (Array.isArray(list)) {
-          byUser[cleanUid] = list.map((item) => sanitizeEntry(item, cleanUid));
-        }
-      }
-    }
-    if (parsed && parsed.cycleByUser && typeof parsed.cycleByUser === 'object') {
-      for (const [uid, cfg] of Object.entries(parsed.cycleByUser)) {
-        const cleanUid = sanitizeUserId(uid);
-        cycleByUser[cleanUid] = sanitizeCycleConfig(cfg);
-      }
-    }
-    if (parsed && parsed.disciplinesByUser && typeof parsed.disciplinesByUser === 'object') {
-      for (const [uid, list] of Object.entries(parsed.disciplinesByUser)) {
-        const cleanUid = sanitizeUserId(uid);
-        if (Array.isArray(list)) {
-          disciplinesByUser[cleanUid] = list.map((d) => sanitizeDiscipline(d));
-        }
-      }
-    }
-    if (parsed && parsed.plansByUser && typeof parsed.plansByUser === 'object') {
-      for (const [uid, list] of Object.entries(parsed.plansByUser)) {
-        const cleanUid = sanitizeUserId(uid);
-        if (Array.isArray(list)) {
-          plansByUser[cleanUid] = list.map((p) => sanitizeStudyPlan(p));
-        }
-      }
-    }
-    if (parsed && parsed.activePlanIdByUser && typeof parsed.activePlanIdByUser === 'object') {
-      for (const [uid, pid] of Object.entries(parsed.activePlanIdByUser)) {
-        const cleanUid = sanitizeUserId(uid);
-        activePlanIdByUser[cleanUid] = typeof pid === 'string' && pid ? pid : null;
-      }
-    }
-    if (parsed && parsed.activitiesByUser && typeof parsed.activitiesByUser === 'object') {
-      for (const [uid, list] of Object.entries(parsed.activitiesByUser)) {
-        const cleanUid = sanitizeUserId(uid);
-        if (Array.isArray(list)) {
-          activitiesByUser[cleanUid] = list.map((a) => sanitizeActivityRecord(a));
-        }
-      }
-    }
-
-    const store: StudyPlannerStoreData = {
-      byUser,
-      cycleByUser,
-      disciplinesByUser,
-      plansByUser,
-      activePlanIdByUser,
-      activitiesByUser,
-    };
-    globalForPlanner.__studyPlannerStore = store;
-    return store;
+    return parseStoreObject(parsed);
   } catch {
-    const empty: StudyPlannerStoreData = {
-      byUser: {},
-      cycleByUser: {},
-      disciplinesByUser: {},
-      plansByUser: {},
-      activePlanIdByUser: {},
-      activitiesByUser: {},
-    };
-    globalForPlanner.__studyPlannerStore = empty;
-    return empty;
+    return null;
   }
 }
 
-async function writeStore(store: StudyPlannerStoreData): Promise<void> {
+async function tryWriteStoreFile(filePath: string, payload: string): Promise<boolean> {
+  try {
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    const tmpFile = `${filePath}.${process.pid}.tmp`;
+    await fs.writeFile(tmpFile, payload, 'utf8');
+    await fs.rename(tmpFile, filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function userHasAnyDataInStore(store: StudyPlannerStoreData, userId: string): boolean {
+  const entries = store.byUser[userId]?.length ?? 0;
+  const cycle = store.cycleByUser[userId];
+  const cycleCount = (cycle?.items.length ?? 0) + (cycle?.weeklySlots.length ?? 0);
+  const disciplines = store.disciplinesByUser?.[userId]?.length ?? 0;
+  const plans = store.plansByUser?.[userId]?.length ?? 0;
+  const activities = store.activitiesByUser?.[userId]?.length ?? 0;
+  return entries + cycleCount + disciplines + plans + activities > 0;
+}
+
+async function hydrateUserFromRemoteIfNeeded(
+  store: StudyPlannerStoreData,
+  userId: string
+): Promise<void> {
+  if (!globalForPlanner.__studyPlannerRemoteLoadedUsers) {
+    globalForPlanner.__studyPlannerRemoteLoadedUsers = new Set();
+  }
+  if (
+    globalForPlanner.__studyPlannerRemoteLoadedUsers.has(userId) ||
+    userHasAnyDataInStore(store, userId)
+  ) {
+    return;
+  }
+  globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
+
+  try {
+    const sb = getServerSupabase();
+    if (!sb) return;
+    const { data, error } = await sb
+      .from('notion_cache_blocos')
+      .select('data_json')
+      .eq('block_id', `study_planner_u_${userId}`)
+      .maybeSingle();
+
+    if (error || !data?.data_json) return;
+
+    const rawBundle =
+      typeof data.data_json === 'string' ? JSON.parse(data.data_json) : data.data_json;
+    if (!rawBundle || typeof rawBundle !== 'object') return;
+
+    const remote = rawBundle as {
+      entries?: Partial<StudyPlanEntry>[];
+      cycleConfig?: Partial<StudyCycleConfig>;
+      disciplines?: Partial<StudyDiscipline>[];
+      plans?: Partial<StudyPlan>[];
+      activePlanId?: string | null;
+      activities?: Partial<StudyActivityRecord>[];
+    };
+
+    if (!store.disciplinesByUser) store.disciplinesByUser = {};
+    if (!store.plansByUser) store.plansByUser = {};
+    if (!store.activePlanIdByUser) store.activePlanIdByUser = {};
+    if (!store.activitiesByUser) store.activitiesByUser = {};
+
+    if (Array.isArray(remote.entries)) {
+      store.byUser[userId] = remote.entries.map((item) => sanitizeEntry(item, userId));
+    }
+    if (remote.cycleConfig) {
+      store.cycleByUser[userId] = sanitizeCycleConfig(remote.cycleConfig);
+    }
+    if (Array.isArray(remote.disciplines)) {
+      store.disciplinesByUser[userId] = remote.disciplines.map((d) => sanitizeDiscipline(d));
+    }
+    if (Array.isArray(remote.plans)) {
+      store.plansByUser[userId] = remote.plans.map((p) => sanitizeStudyPlan(p));
+    }
+    if (remote.activePlanId !== undefined) {
+      store.activePlanIdByUser[userId] =
+        typeof remote.activePlanId === 'string' && remote.activePlanId ? remote.activePlanId : null;
+    }
+    if (Array.isArray(remote.activities)) {
+      store.activitiesByUser[userId] = sortActivities(
+        remote.activities.map((a) => sanitizeActivityRecord(a))
+      );
+    }
+  } catch {
+    // ignore remote hydration failure
+  }
+}
+
+async function readStore(userId?: string): Promise<StudyPlannerStoreData> {
+  if (!globalForPlanner.__studyPlannerStore) {
+    const fromPrimary = await tryReadStoreFile(STORE_FILE);
+    if (fromPrimary) {
+      globalForPlanner.__studyPlannerStore = fromPrimary;
+    } else {
+      const fromTmp = await tryReadStoreFile(TMP_STORE_FILE);
+      globalForPlanner.__studyPlannerStore = fromTmp ?? {
+        byUser: {},
+        cycleByUser: {},
+        disciplinesByUser: {},
+        plansByUser: {},
+        activePlanIdByUser: {},
+        activitiesByUser: {},
+      };
+    }
+  }
+
+  const store = globalForPlanner.__studyPlannerStore;
+  if (userId) {
+    await hydrateUserFromRemoteIfNeeded(store, userId);
+  }
+  return store;
+}
+
+async function writeStore(store: StudyPlannerStoreData, userId?: string): Promise<void> {
   globalForPlanner.__studyPlannerStore = store;
+  const serialized = JSON.stringify(store, null, 2);
+
   const runWrite = async () => {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    const tmpFile = `${STORE_FILE}.${process.pid}.tmp`;
-    await fs.writeFile(tmpFile, JSON.stringify(store, null, 2), 'utf8');
-    await fs.rename(tmpFile, STORE_FILE);
+    const wrotePrimary = await tryWriteStoreFile(STORE_FILE, serialized);
+    if (!wrotePrimary) {
+      await tryWriteStoreFile(TMP_STORE_FILE, serialized);
+    }
   };
+
   const chain = (globalForPlanner.__studyPlannerWriteChain ?? Promise.resolve()).then(
     runWrite,
     runWrite
   );
   globalForPlanner.__studyPlannerWriteChain = chain;
   await chain;
+
+  if (userId) {
+    try {
+      const sb = getServerSupabase();
+      if (sb) {
+        const bundle = buildUserBundle(store, userId);
+        await sb.from('notion_cache_blocos').upsert(
+          {
+            block_id: `study_planner_u_${userId}`,
+            data_json: bundle,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'block_id' }
+        );
+      }
+    } catch {
+      // ignore remote sync error; memory + local cache remain valid
+    }
+  }
 }
 
 function sortEntries(entries: StudyPlanEntry[]): StudyPlanEntry[] {
@@ -543,11 +683,10 @@ function sortEntries(entries: StudyPlanEntry[]): StudyPlanEntry[] {
 export async function GET(req: NextRequest) {
   try {
     const userId = sanitizeUserId(req.nextUrl.searchParams.get('userId'));
-    const store = await readStore();
+    const store = await readStore(userId);
     return NextResponse.json(buildUserBundle(store, userId));
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Erro ao carregar plano de estudos.';
-    return NextResponse.json({ error: msg }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Erro ao carregar plano de estudos.' }, { status: 500 });
   }
 }
 
@@ -560,7 +699,7 @@ export async function POST(req: NextRequest) {
       sanitizeDateKey(typeof body.todayKey === 'string' ? body.todayKey : undefined) ||
       getTodayDateKey();
 
-    const store = await readStore();
+    const store = await readStore(userId);
     const current = [...(store.byUser[userId] ?? [])];
     const currentCycle = store.cycleByUser[userId] ?? DEFAULT_STUDY_CYCLE_CONFIG;
     const nowIso = new Date().toISOString();
@@ -640,7 +779,7 @@ export async function POST(req: NextRequest) {
 
       const nextList = sortEntries([entry, ...current]);
       store.byUser[userId] = nextList;
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ entry, entries: nextList, cycleConfig: currentCycle });
     }
 
@@ -694,7 +833,7 @@ export async function POST(req: NextRequest) {
       current[idx] = updated;
       const nextList = sortEntries(current);
       store.byUser[userId] = nextList;
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ entry: updated, entries: nextList, cycleConfig: currentCycle });
     }
 
@@ -735,7 +874,7 @@ export async function POST(req: NextRequest) {
       current[idx] = updated;
       const nextList = sortEntries(current);
       store.byUser[userId] = nextList;
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ entry: updated, entries: nextList, cycleConfig: currentCycle });
     }
 
@@ -779,7 +918,7 @@ export async function POST(req: NextRequest) {
       current[idx] = updated;
       const nextList = sortEntries(current);
       store.byUser[userId] = nextList;
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ entry: updated, entries: nextList, cycleConfig: currentCycle });
     }
 
@@ -787,7 +926,7 @@ export async function POST(req: NextRequest) {
       const entryId = String(body.entryId ?? '');
       const nextList = sortEntries(current.filter((e) => e.id !== entryId));
       store.byUser[userId] = nextList;
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ entries: nextList, cycleConfig: currentCycle });
     }
 
@@ -795,7 +934,7 @@ export async function POST(req: NextRequest) {
       const cfg = sanitizeCycleConfig(body.cycleConfig as Partial<StudyCycleConfig>);
       cfg.updatedAt = nowIso;
       store.cycleByUser[userId] = cfg;
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ entries: current, cycleConfig: cfg });
     }
 
@@ -808,7 +947,7 @@ export async function POST(req: NextRequest) {
           updatedAt: nowIso,
         };
         store.cycleByUser[userId] = updatedCycle;
-        await writeStore(store);
+        await writeStore(store, userId);
         return NextResponse.json({ entries: current, cycleConfig: updatedCycle });
       }
       return NextResponse.json({ entries: current, cycleConfig: currentCycle });
@@ -866,7 +1005,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -955,7 +1094,7 @@ export async function POST(req: NextRequest) {
           currentDisciplines[duplicateIdx] = reactivated;
           store.disciplinesByUser[userId] = currentDisciplines;
           store.plansByUser[userId] = attachDisciplineToPlan(currentPlans, targetPlanId, reactivated.id);
-          await writeStore(store);
+          await writeStore(store, userId);
           return NextResponse.json({ discipline: reactivated, ...buildUserBundle(store, userId) });
         }
         return NextResponse.json(
@@ -974,7 +1113,7 @@ export async function POST(req: NextRequest) {
       });
       store.disciplinesByUser[userId] = [...currentDisciplines, discipline];
       store.plansByUser[userId] = attachDisciplineToPlan(currentPlans, targetPlanId, discipline.id);
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ discipline, ...buildUserBundle(store, userId) });
     }
 
@@ -1018,7 +1157,7 @@ export async function POST(req: NextRequest) {
       });
       currentDisciplines[idx] = updated;
       store.disciplinesByUser[userId] = currentDisciplines;
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ discipline: updated, ...buildUserBundle(store, userId) });
     }
 
@@ -1048,7 +1187,7 @@ export async function POST(req: NextRequest) {
           updatedAt: nowIso,
         };
       });
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -1067,7 +1206,7 @@ export async function POST(req: NextRequest) {
       });
       store.plansByUser[userId] = [plan, ...currentPlans];
       store.activePlanIdByUser[userId] = plan.id;
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ plan, ...buildUserBundle(store, userId) });
     }
 
@@ -1088,7 +1227,7 @@ export async function POST(req: NextRequest) {
       });
       currentPlans[idx] = updated;
       store.plansByUser[userId] = currentPlans;
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ plan: updated, ...buildUserBundle(store, userId) });
     }
 
@@ -1099,7 +1238,7 @@ export async function POST(req: NextRequest) {
       if (store.activePlanIdByUser[userId] === planId) {
         store.activePlanIdByUser[userId] = remaining[0]?.id ?? null;
       }
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -1110,7 +1249,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Plano não encontrado.' }, { status: 404 });
       }
       store.activePlanIdByUser[userId] = planId;
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -1129,7 +1268,7 @@ export async function POST(req: NextRequest) {
       };
       currentPlans[idx] = updated;
       store.plansByUser[userId] = currentPlans;
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ plan: updated, ...buildUserBundle(store, userId) });
     }
 
@@ -1152,7 +1291,7 @@ export async function POST(req: NextRequest) {
       };
       currentPlans[idx] = updated;
       store.plansByUser[userId] = currentPlans;
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ plan: updated, ...buildUserBundle(store, userId) });
     }
 
@@ -1168,7 +1307,7 @@ export async function POST(req: NextRequest) {
         createdAt: nowIso,
       });
       store.activitiesByUser[userId] = sortActivities([activity, ...currentActivities]);
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ activity, ...buildUserBundle(store, userId) });
     }
 
@@ -1188,7 +1327,7 @@ export async function POST(req: NextRequest) {
       });
       currentActivities[idx] = updated;
       store.activitiesByUser[userId] = sortActivities(currentActivities);
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json({ activity: updated, ...buildUserBundle(store, userId) });
     }
 
@@ -1197,13 +1336,12 @@ export async function POST(req: NextRequest) {
       store.activitiesByUser[userId] = sortActivities(
         currentActivities.filter((a) => a.id !== activityId)
       );
-      await writeStore(store);
+      await writeStore(store, userId);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
     return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Erro ao processar solicitação.';
-    return NextResponse.json({ error: msg }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: 'Não foi possível salvar os dados agora. Tente novamente.' }, { status: 400 });
   }
 }

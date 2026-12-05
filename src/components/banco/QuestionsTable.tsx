@@ -833,7 +833,7 @@ export default function QuestionsTable({
                     : `Excluir ${selectedIds.size} Questões Selecionadas?`}
                 </h3>
                 <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                  Esta ação é <strong className="text-rose-400">permanente e irreversível</strong>. As questões serão removidas definitivamente do banco de dados Supabase.
+                  Esta ação é <strong className="text-rose-400">permanente e irreversível</strong>. As questões serão removidas definitivamente do banco de questões.
                 </p>
                 {questionToDelete && (
                   <div className="mt-2.5 p-2.5 bg-white/[0.02] border border-white/[0.06] rounded-xl text-[11px] text-slate-300 line-clamp-2">

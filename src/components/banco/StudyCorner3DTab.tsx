@@ -778,7 +778,7 @@ export default function StudyCorner3DTab({ user, onRequireAuth }: StudyCorner3DT
           <p className="text-sm font-medium text-[#f5e7cf]">
             {webglLost
               ? "O contexto gráfico foi suspenso temporariamente."
-              : "Seu navegador não suportou WebGL."}
+              : "Seu navegador não suportou esta visualização interativa."}
           </p>
         </div>
       )}

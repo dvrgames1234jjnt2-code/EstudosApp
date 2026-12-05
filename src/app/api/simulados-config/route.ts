@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { promises as fs } from "fs";
+import os from "os";
 import path from "path";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   DEFAULT_SIMULADOS_CONFIG,
   normalizeSimuladosConfig,
@@ -9,22 +11,108 @@ import {
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 const CONFIG_FILE = path.join(DATA_DIR, "simulados-config.json");
+const TMP_CONFIG_FILE = path.join(os.tmpdir(), "simuladosbb-simulados-config.json");
+const SUPABASE_CACHE_KEY = "simulados_config_v1";
 
-async function readConfigFile(): Promise<SimuladosConfig> {
+const globalForSimuladosConfig = globalThis as typeof globalThis & {
+  __simuladosConfigCache?: SimuladosConfig;
+};
+
+function getServerSupabase(): SupabaseClient | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key || url.includes("placeholder")) return null;
+  return createClient(url, key, { auth: { persistSession: false } });
+}
+
+async function tryReadJson(filePath: string): Promise<Partial<SimuladosConfig> | null> {
   try {
-    const raw = await fs.readFile(CONFIG_FILE, "utf8");
-    const parsed = JSON.parse(raw) as Partial<SimuladosConfig>;
-    return normalizeSimuladosConfig(parsed);
+    const raw = await fs.readFile(filePath, "utf8");
+    return JSON.parse(raw) as Partial<SimuladosConfig>;
   } catch {
-    return normalizeSimuladosConfig(DEFAULT_SIMULADOS_CONFIG);
+    return null;
   }
 }
 
+async function tryWriteJson(filePath: string, config: SimuladosConfig): Promise<boolean> {
+  try {
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    const tmpFile = `${filePath}.${process.pid}.tmp`;
+    await fs.writeFile(tmpFile, JSON.stringify(config, null, 2), "utf8");
+    await fs.rename(tmpFile, filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readConfigFile(): Promise<SimuladosConfig> {
+  if (globalForSimuladosConfig.__simuladosConfigCache) {
+    return globalForSimuladosConfig.__simuladosConfigCache;
+  }
+
+  const fromPrimary = await tryReadJson(CONFIG_FILE);
+  if (fromPrimary) {
+    const normalized = normalizeSimuladosConfig(fromPrimary);
+    globalForSimuladosConfig.__simuladosConfigCache = normalized;
+    return normalized;
+  }
+
+  const fromTmp = await tryReadJson(TMP_CONFIG_FILE);
+  if (fromTmp) {
+    const normalized = normalizeSimuladosConfig(fromTmp);
+    globalForSimuladosConfig.__simuladosConfigCache = normalized;
+    return normalized;
+  }
+
+  try {
+    const sb = getServerSupabase();
+    if (sb) {
+      const { data } = await sb
+        .from("notion_cache_blocos")
+        .select("data_json")
+        .eq("block_id", SUPABASE_CACHE_KEY)
+        .maybeSingle();
+      if (data?.data_json) {
+        const parsed =
+          typeof data.data_json === "string" ? JSON.parse(data.data_json) : data.data_json;
+        const normalized = normalizeSimuladosConfig(parsed as Partial<SimuladosConfig>);
+        globalForSimuladosConfig.__simuladosConfigCache = normalized;
+        return normalized;
+      }
+    }
+  } catch {
+    // ignore fallback errors
+  }
+
+  const fallback = normalizeSimuladosConfig(DEFAULT_SIMULADOS_CONFIG);
+  globalForSimuladosConfig.__simuladosConfigCache = fallback;
+  return fallback;
+}
+
 async function writeConfigFile(config: SimuladosConfig): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const tmpFile = `${CONFIG_FILE}.tmp`;
-  await fs.writeFile(tmpFile, JSON.stringify(config, null, 2), "utf8");
-  await fs.rename(tmpFile, CONFIG_FILE);
+  globalForSimuladosConfig.__simuladosConfigCache = config;
+
+  const wrotePrimary = await tryWriteJson(CONFIG_FILE, config);
+  if (!wrotePrimary) {
+    await tryWriteJson(TMP_CONFIG_FILE, config);
+  }
+
+  try {
+    const sb = getServerSupabase();
+    if (sb) {
+      await sb.from("notion_cache_blocos").upsert(
+        {
+          block_id: SUPABASE_CACHE_KEY,
+          data_json: config,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "block_id" }
+      );
+    }
+  } catch {
+    // ignore remote cache failure
+  }
 }
 
 export async function GET() {
@@ -43,8 +131,7 @@ export async function PUT(req: NextRequest) {
     const normalized = normalizeSimuladosConfig(rawConfig);
     await writeConfigFile(normalized);
     return NextResponse.json({ ok: true, config: normalized });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Erro ao salvar configurações.";
-    return NextResponse.json({ error: msg }, { status: 400 });
+  } catch {
+    return NextResponse.json({ error: "Não foi possível salvar as configurações." }, { status: 400 });
   }
 }

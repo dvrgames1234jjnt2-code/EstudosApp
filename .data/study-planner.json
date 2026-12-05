@@ -2,5 +2,13 @@
   "byUser": {
     "smoke_test_user": []
   },
-  "cycleByUser": {}
+  "cycleByUser": {},
+  "disciplinesByUser": {
+    "smoke_test_user": []
+  },
+  "plansByUser": {
+    "smoke_test_user": []
+  },
+  "activePlanIdByUser": {},
+  "activitiesByUser": {}
 }
