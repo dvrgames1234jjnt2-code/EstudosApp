@@ -95,19 +95,20 @@ export default function Biblioteca3DPage() {
   }, []);
 
   const fetchUserAnswers = useCallback(async (userId: string) => {
-    try {
-      const { data, error } = await supabase
-        .from("historico_respostas")
-        .select("questao_id, resposta_usuario, correto, data, horario, status")
-        .eq("User", userId);
-
-      if (error) throw error;
-
+    const readLocal = () => {
+      try {
+        const raw = window.localStorage.getItem(`historico_respostas_local_${userId}`);
+        return raw ? (JSON.parse(raw) as any[]) : [];
+      } catch {
+        return [];
+      }
+    };
+    const buildFromRows = (rows: any[]) => {
       const map: Record<string, QuestionStats> = {};
-      (data || []).forEach((row: any) => {
+      rows.forEach((row: any) => {
         const qid = String(row.questao_id);
         const isCorreto =
-          row.correto === true || row.correto === "true" || row.status === "acertou";
+          row.correto === true || row.correto === "true" || row.correto === "Sim" || row.status === "acertou" || row.status === "Acertei";
         if (!map[qid]) {
           map[qid] = {
             lastAnswer: row.resposta_usuario || "",
@@ -126,19 +127,45 @@ export default function Biblioteca3DPage() {
         }
       });
       setUserAnswers(map);
-    } catch (err) {
-      console.error("Erro ao carregar histórico de respostas:", err);
+    };
+
+    try {
+      const { data, error } = await supabase
+        .from("historico_respostas")
+        .select("questao_id, resposta_usuario, correto, data, horario, status")
+        .eq("User", userId);
+
+      if (error) {
+        buildFromRows(readLocal());
+        return;
+      }
+
+      buildFromRows(data || []);
+    } catch {
+      buildFromRows(readLocal());
     }
   }, []);
 
   const fetchDuvidas = useCallback(async (userId: string) => {
+    const readLocal = () => {
+      try {
+        const raw = window.localStorage.getItem(`duvidas_local_${userId}`);
+        return raw ? new Set<string>(JSON.parse(raw).map(String)) : new Set<string>();
+      } catch {
+        return new Set<string>();
+      }
+    };
     try {
-      const { data } = await supabase.from("duvidas").select("questao_id").eq("user_id", userId);
+      const { data, error } = await supabase.from("duvidas").select("questao_id").eq("user_id", userId);
+      if (error) {
+        setDuvidas(readLocal());
+        return;
+      }
       if (data) {
         setDuvidas(new Set(data.map((d: any) => String(d.questao_id))));
       }
-    } catch (err) {
-      console.warn("Aviso ao buscar dúvidas:", err);
+    } catch {
+      setDuvidas(readLocal());
     }
   }, []);
 
@@ -260,22 +287,36 @@ export default function Biblioteca3DPage() {
     });
 
     if (user?.id) {
+      const now = new Date();
+      const dateStr = now.toISOString().split("T")[0];
+      const timeStr = now.toTimeString().split(" ")[0];
       try {
-        const now = new Date();
-        const dateStr = now.toISOString().split("T")[0];
-        const timeStr = now.toTimeString().split(" ")[0];
-
+        const raw = window.localStorage.getItem(`historico_respostas_local_${user.id}`);
+        const prev = raw ? (JSON.parse(raw) as any[]) : [];
+        prev.push({
+          questao_id: questionId,
+          resposta_usuario: answer,
+          correto: isCorrect ? "Sim" : "Não",
+          data: dateStr,
+          horario: timeStr,
+          status: isCorrect ? "Acertei" : "Errei",
+        });
+        window.localStorage.setItem(`historico_respostas_local_${user.id}`, JSON.stringify(prev));
+      } catch {
+        // ignore storage errors
+      }
+      try {
         await supabase.from("historico_respostas").insert({
           questao_id: Number(questionId) || questionId,
           resposta_usuario: answer,
-          correto: isCorrect,
+          correto: isCorrect ? "Sim" : "Não",
           data: dateStr,
           horario: timeStr,
           User: user.id,
-          status: isCorrect ? "acertou" : "errou",
+          status: isCorrect ? "Acertei" : "Errei",
         });
-      } catch (err) {
-        console.error("Erro ao salvar histórico:", err);
+      } catch {
+        // local cache already saved
       }
     }
   };
@@ -285,14 +326,17 @@ export default function Biblioteca3DPage() {
     const qidStr = String(questionId);
     const isDuv = duvidas.has(qidStr);
 
-    setDuvidas((prev) => {
-      const next = new Set(prev);
-      if (isDuv) next.delete(qidStr);
-      else next.add(qidStr);
-      return next;
-    });
+    const nextSet = new Set(duvidas);
+    if (isDuv) nextSet.delete(qidStr);
+    else nextSet.add(qidStr);
+    setDuvidas(nextSet);
 
     if (user?.id) {
+      try {
+        window.localStorage.setItem(`duvidas_local_${user.id}`, JSON.stringify([...nextSet]));
+      } catch {
+        // ignore
+      }
       try {
         if (isDuv) {
           await supabase
@@ -306,8 +350,8 @@ export default function Biblioteca3DPage() {
             questao_id: Number(questionId) || questionId,
           });
         }
-      } catch (err) {
-        console.error("Erro ao alternar dúvida:", err);
+      } catch {
+        // local cache already updated
       }
     }
   };
@@ -342,7 +386,7 @@ export default function Biblioteca3DPage() {
             <span className="text-amber-400 text-lg">🏛️</span>
             <div>
               <h1 className="font-serif text-sm md:text-base font-bold tracking-wide text-amber-100 flex items-center gap-2">
-                <span>Biblioteca 3D de Cadernos</span>
+                <span>Biblioteca de Cadernos</span>
                 <span className="text-[10px] font-sans font-normal uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">
                   Interativa
                 </span>
@@ -381,7 +425,7 @@ export default function Biblioteca3DPage() {
         <div className="w-full h-full flex flex-col items-center justify-center gap-3">
           <Loader2 size={32} className="animate-spin text-amber-400" />
           <p className="font-serif text-sm text-stone-400">
-            Organizando os livros na biblioteca tridimensional...
+            Organizando os livros na biblioteca...
           </p>
         </div>
       ) : (
@@ -468,7 +512,7 @@ export default function Biblioteca3DPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="font-serif italic text-stone-400">EstudosApp 3D Library</span>
+          <span className="font-serif italic text-stone-400">EstudosApp Library</span>
         </div>
       </footer>
     </div>

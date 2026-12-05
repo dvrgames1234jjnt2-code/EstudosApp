@@ -777,8 +777,8 @@ export default function StudyCorner3DTab({ user, onRequireAuth }: StudyCorner3DT
           <BookOpen size={30} className="text-[#e3be76]" />
           <p className="text-sm font-medium text-[#f5e7cf]">
             {webglLost
-              ? "O contexto gráfico 3D foi suspenso temporariamente."
-              : "Seu navegador não suportou WebGL 3D."}
+              ? "O contexto gráfico foi suspenso temporariamente."
+              : "Seu navegador não suportou WebGL."}
           </p>
         </div>
       )}
@@ -787,7 +787,7 @@ export default function StudyCorner3DTab({ user, onRequireAuth }: StudyCorner3DT
       {!binderOpen && (
         <div className="absolute top-4 left-4 z-10 pointer-events-none flex flex-col gap-1">
           <div className="px-3.5 py-2 rounded-xl bg-[#140e18]/90 border border-[#d4af6a]/25 text-[#f7ecd7] shadow-lg">
-            <div className="text-xs font-semibold tracking-tight">Cantinho de Estudos 3D</div>
+            <div className="text-xs font-semibold tracking-tight">Cantinho de Estudos</div>
             <div className="text-[11px] text-[#cbb38e] tabular-nums">
               {loadingData
                 ? "Sincronizando cadernos..."

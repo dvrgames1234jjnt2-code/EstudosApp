@@ -31,6 +31,126 @@ const CATEGORIES = [
 
 type CategoryKey = typeof CATEGORIES[number]["key"];
 
+const NOTION_OWNER_EMAILS = new Set(["jonathhaslima@gmail.com"]);
+
+function isMissingSupabaseTableError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err.code || "");
+  const msg = String(err.message || err.details || "");
+  return code === "PGRST205" || code === "42P01" || /Could not find the table/i.test(msg);
+}
+
+const KNOWN_CADERNO_CATALOG: Record<string, { nome: string; materia: string; ordem: number }> = {
+  "3e8dd6cc1a6680598dc5de1b2cd35d12": { nome: "Sistema Financeiro Nacional (SFN)", materia: "Conhecimentos Bancários", ordem: 1 },
+  "3f2dd6cc1a66809eafdcdb0a041b9558": { nome: "Mercado de Capitais e Fundos", materia: "Conhecimentos Bancários", ordem: 2 },
+  "265dd6cc1a6680ca8400f3cb866f40ba": { nome: "Juros Simples", materia: "Matemática Financeira", ordem: 3 },
+  "26cdd6cc1a66808cb358f0daa7773157": { nome: "Juros Compostos", materia: "Matemática Financeira", ordem: 4 },
+  "23cdd6cc1a6680a6a005dfb3b06026de": { nome: "Taxas Equivalentes e Nominais", materia: "Matemática Financeira", ordem: 5 },
+  "22bdd6cc1a668016a84edb1f3c08b209": { nome: "Descontos", materia: "Matemática Financeira", ordem: 6 },
+  "2fadd6cc1a6680aa9acedd0c91c09a3d": { nome: "Sistemas de Amortização (SAC/Price)", materia: "Matemática Financeira", ordem: 7 },
+  "2eddd6cc1a6680ef9922c85f968ae91e": { nome: "Equivalência de Capitais", materia: "Matemática Financeira", ordem: 8 },
+  "347dd6cc1a6680cda254f73ce5c34969": { nome: "Séries de Pagamentos / Rendas", materia: "Matemática Financeira", ordem: 9 },
+  "2c5dd6cc1a6680f2ac31cf390b983515": { nome: "Taxa Real e Aparente", materia: "Matemática Financeira", ordem: 10 },
+  "3d4dd6cc1a668001a961d26cc70d64e9": { nome: "Matemática Básica e Aritmética", materia: "Matemática", ordem: 11 },
+  "3e5dd6cc1a66806f8e75d686dcbbb9c5": { nome: "Porcentagem", materia: "Matemática", ordem: 12 },
+  "3d8dd6cc1a66808eb1ebccf48162167f": { nome: "Regra de 3 e Razão", materia: "Matemática", ordem: 13 },
+  "3f8dd6cc1a668032898ac0a85c400db7": { nome: "Lógica Proposicional", materia: "Matemática", ordem: 14 },
+  "3f6dd6cc1a6680e7b91ff57c045ea43b": { nome: "Exponencial e Logaritmos", materia: "Matemática", ordem: 15 },
+  "3eedd6cc1a6680eabb10f96626a6892b": { nome: "Funções", materia: "Matemática", ordem: 16 },
+  "3ecdd6cc1a6680b69a32c0554d7e3414": { nome: "Funções e Gráficos", materia: "Matemática", ordem: 17 },
+  "3f8dd6cc1a6680ecba79cff8f6b4a714": { nome: "Análise Combinatória", materia: "Matemática", ordem: 18 },
+  "3f8dd6cc1a66809e955cc7088af0083f": { nome: "Conjuntos", materia: "Matemática", ordem: 19 },
+  "3f8dd6cc1a6680d1bfc4f813404e1826": { nome: "Matrizes e Determinantes", materia: "Matemática", ordem: 20 },
+  "3f8dd6cc1a6680b99566e4a9363680a0": { nome: "Médias e Estatística", materia: "Matemática", ordem: 21 },
+  "3c0dd6cc1a6680ac961fed9fe2fba723": { nome: "Geometria Plana", materia: "Matemática", ordem: 22 },
+  "3ffdd6cc1a6680108ad2ea85089f3200": { nome: "Probabilidade", materia: "Matemática", ordem: 23 },
+  "3e8dd6cc1a668038ba2ad526be7bb780": { nome: "Progressões e Sequências", materia: "Matemática", ordem: 24 },
+  "3ebdd6cc1a668087ae18c8f703ce5919": { nome: "Equações e Sistemas", materia: "Matemática", ordem: 25 },
+  "3e8dd6cc1a6680f39e10c1ed5f6b1dcd": { nome: "Caderno Complementar", materia: "Matemática", ordem: 26 },
+};
+
+const LOCAL_NOTION_BLOCKS_KEY = "notion_blocks_local_fallback_v1";
+
+function readLocalBlocksFallback(): NotionBlockRow[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_NOTION_BLOCKS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalBlocksFallback(list: NotionBlockRow[]) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LOCAL_NOTION_BLOCKS_KEY, JSON.stringify(list));
+  } catch {}
+}
+
+async function recoverNotionBlocksFromCache(): Promise<NotionBlockRow[]> {
+  const localSaved = readLocalBlocksFallback();
+  const byClean = new Map<string, NotionBlockRow>();
+
+  for (const row of localSaved) {
+    const clean = String(row.block_id || row.id || "").replace(/-/g, "").toLowerCase();
+    if (clean) byClean.set(clean, row);
+  }
+
+  try {
+    const { data } = await supabase
+      .from("notion_cache_blocos")
+      .select("block_id, data_json, updated_at")
+      .like("block_id", "det_%");
+
+    let fallbackOrder = 100;
+    for (const entry of data ?? []) {
+      const rawId = String((entry as any).block_id || "");
+      const clean = rawId.replace(/^det_/, "").replace(/-/g, "").toLowerCase();
+      if (!clean || byClean.has(clean)) continue;
+      const meta = KNOWN_CADERNO_CATALOG[clean];
+      const itens = Array.isArray((entry as any).data_json?.itens) ? (entry as any).data_json.itens : [];
+      const firstCase = typeof itens[0]?.caseLabel === "string" ? itens[0].caseLabel.trim() : "";
+      const firstTopic = typeof itens[0]?.topic === "string" ? itens[0].topic.trim() : "";
+      const inferredName = meta?.nome || firstCase || firstTopic || `Caderno ${clean.slice(0, 6)}`;
+      const uuidFormatted =
+        clean.length === 32
+          ? `${clean.slice(0, 8)}-${clean.slice(8, 12)}-${clean.slice(12, 16)}-${clean.slice(16, 20)}-${clean.slice(20)}`
+          : clean;
+      byClean.set(clean, {
+        id: clean,
+        block_id: uuidFormatted,
+        nome: inferredName,
+        materia: meta?.materia || "Matemática",
+        descricao: itens.length > 0 ? `${itens.length} questões sincronizadas` : undefined,
+        ordem: meta?.ordem ?? fallbackOrder++,
+        created_at: (entry as any).updated_at || new Date().toISOString(),
+      });
+    }
+  } catch {
+    // Fallback direto ao catálogo conhecido se cache remoto falhar
+  }
+
+  if (byClean.size === 0) {
+    for (const [clean, meta] of Object.entries(KNOWN_CADERNO_CATALOG)) {
+      const uuidFormatted = `${clean.slice(0, 8)}-${clean.slice(8, 12)}-${clean.slice(12, 16)}-${clean.slice(16, 20)}-${clean.slice(20)}`;
+      byClean.set(clean, {
+        id: clean,
+        block_id: uuidFormatted,
+        nome: meta.nome,
+        materia: meta.materia,
+        ordem: meta.ordem,
+        created_at: new Date().toISOString(),
+      });
+    }
+  }
+
+  return Array.from(byClean.values()).sort(
+    (a, b) => (a.ordem ?? Number.MAX_SAFE_INTEGER) - (b.ordem ?? Number.MAX_SAFE_INTEGER)
+  );
+}
+
 function ClassificationValidationDropdown({
   value,
   onChange,
@@ -1524,7 +1644,6 @@ function ImagemLightbox({
     }
 
     if (!currentUser) {
-      alert("Por favor, faça login para registrar sua resposta.");
       setRecording(false);
       return;
     }
@@ -1532,24 +1651,33 @@ function ImagemLightbox({
     const now = new Date();
     const date = now.toISOString().slice(0, 10);
     const time = now.toTimeString().slice(0, 8);
+    const payload = {
+      questao_id: questaoId,
+      resposta_usuario: isCorrect ? "Acerto" : "Erro",
+      correto: isCorrect ? "Sim" : "Não",
+      data: date,
+      horario: time,
+      status: isCorrect ? "Acertei" : "Errei",
+      user_id: currentUser.id,
+    };
 
     try {
-      const { error } = await supabase.from("notion_respostas").insert({
-        questao_id: questaoId,
-        resposta_usuario: isCorrect ? "Acerto" : "Erro",
-        correto: isCorrect ? "Sim" : "Não",
-        data: date,
-        horario: time,
-        status: isCorrect ? "Acertei" : "Errei",
-        user_id: currentUser.id,
-      });
-      if (error) throw error;
+      const { error } = await supabase.from("notion_respostas").insert(payload);
+      if (error) {
+        if (!isMissingSupabaseTableError(error)) throw error;
+        try {
+          const key = `notion_respostas_local_${currentUser.id}`;
+          const prev = JSON.parse(localStorage.getItem(key) || "[]");
+          const list = Array.isArray(prev) ? prev : [];
+          list.unshift(payload);
+          localStorage.setItem(key, JSON.stringify(list));
+        } catch {}
+      }
       setRecorded(isCorrect ? 'acerto' : 'erro');
       setTimeout(() => setRecorded(null), 3000);
       onAnswered?.();
     } catch (e: any) {
-      console.error(e);
-      alert("Erro ao salvar resposta: " + e.message);
+      console.error("Erro ao salvar resposta:", e?.message || e);
     } finally {
       setRecording(false);
     }
@@ -2272,6 +2400,19 @@ const QuestaoRow = memo(function QuestaoRow({
   const fetchHistorico = useCallback(async () => {
     if (!user?.id) return;
     setLoadingHistorico(true);
+    const readLocalHistorico = () => {
+      try {
+        const raw = localStorage.getItem(`notion_respostas_local_${user.id}`);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed)
+          ? parsed
+              .filter((r: any) => r.questao_id === questao.id)
+              .map((r: any) => ({ data: r.data, horario: r.horario, correto: r.correto }))
+          : [];
+      } catch {
+        return [];
+      }
+    };
     try {
       const { data, error } = await supabase
         .from("notion_respostas")
@@ -2280,9 +2421,19 @@ const QuestaoRow = memo(function QuestaoRow({
         .eq("user_id", user.id)
         .order("data", { ascending: false })
         .order("horario", { ascending: false });
-      if (error) throw error;
+      if (error) {
+        if (isMissingSupabaseTableError(error)) {
+          setHistorico(readLocalHistorico());
+          return;
+        }
+        throw error;
+      }
       setHistorico(data ?? []);
     } catch (e) {
+      if (isMissingSupabaseTableError(e)) {
+        setHistorico(readLocalHistorico());
+        return;
+      }
       console.error("Erro ao buscar histórico de respostas:", e);
     } finally {
       setLoadingHistorico(false);
@@ -2415,25 +2566,34 @@ const QuestaoRow = memo(function QuestaoRow({
     const now = new Date();
     const date = now.toISOString().slice(0, 10);
     const time = now.toTimeString().slice(0, 8);
+    const payload = {
+      questao_id: questao.id,
+      resposta_usuario: isCorrect ? "Acerto" : "Erro",
+      correto: isCorrect ? "Sim" : "Não",
+      data: date,
+      horario: time,
+      status: isCorrect ? "Acertei" : "Errei",
+      user_id: user.id,
+    };
 
     try {
-      const { error } = await supabase.from("notion_respostas").insert({
-        questao_id: questao.id,
-        resposta_usuario: isCorrect ? "Acerto" : "Erro",
-        correto: isCorrect ? "Sim" : "Não",
-        data: date,
-        horario: time,
-        status: isCorrect ? "Acertei" : "Errei",
-        user_id: user.id,
-      });
-      if (error) throw error;
+      const { error } = await supabase.from("notion_respostas").insert(payload);
+      if (error) {
+        if (!isMissingSupabaseTableError(error)) throw error;
+        try {
+          const key = `notion_respostas_local_${user.id}`;
+          const prev = JSON.parse(localStorage.getItem(key) || "[]");
+          const list = Array.isArray(prev) ? prev : [];
+          list.unshift(payload);
+          localStorage.setItem(key, JSON.stringify(list));
+        } catch {}
+      }
       setRecorded(isCorrect ? 'acerto' : 'erro');
       setTimeout(() => setRecorded(null), 3000);
       onAnswered();
       if (historico !== null) fetchHistorico();
     } catch (e: any) {
-      console.error(e);
-      alert("Erro ao salvar resposta: " + e.message);
+      console.error("Erro ao salvar resposta:", e?.message || e);
     } finally {
       setRecording(false);
     }
@@ -2750,7 +2910,7 @@ const QuestaoRow = memo(function QuestaoRow({
                       <span>{open ? "Recolher questão" : "Abrir questão"}</span>
                     </button>
 
-                    {rootBlockId && casoId && (
+                    {isAdmin && rootBlockId && casoId && (
                       <>
                         <button
                           type="button"
@@ -2925,7 +3085,7 @@ const QuestaoRow = memo(function QuestaoRow({
             <Flag size={11} className="fill-amber-400/80 text-amber-400 shrink-0" />
           )}
 
-          {rootBlockId && casoId && (
+          {isAdmin && rootBlockId && casoId && (
             <div className="flex items-center gap-1 opacity-90 sm:opacity-40 sm:group-hover:opacity-100 ml-auto mr-1 shrink-0 transition-opacity">
               <button
                 type="button"
@@ -2977,7 +3137,7 @@ const QuestaoRow = memo(function QuestaoRow({
           )}
 
           {isAdmin && (
-            <div className={`flex items-center gap-0.5 opacity-80 sm:opacity-35 sm:group-hover:opacity-100 transition-opacity ${!(rootBlockId && casoId) ? "ml-auto" : ""} mr-1`}>
+            <div className={`flex items-center gap-0.5 opacity-80 sm:opacity-35 sm:group-hover:opacity-100 transition-opacity ${!(isAdmin && rootBlockId && casoId) ? "ml-auto" : ""} mr-1`}>
               <button
                 onClick={(e) => { e.stopPropagation(); onMoveUp?.(questao.id); }}
                 disabled={isFirst}
@@ -4594,7 +4754,7 @@ const CasoCard = memo(function CasoCard({
                       <span>Imprimir caso</span>
                     </button>
 
-                    {rootBlockId && (
+                    {isAdmin && rootBlockId && (
                       <>
                         <button
                           type="button"
@@ -4642,7 +4802,7 @@ const CasoCard = memo(function CasoCard({
                       </div>
                     )}
 
-                    {rootBlockId && (
+                    {isAdmin && rootBlockId && (
                       <button
                         type="button"
                         onClick={() => {
@@ -4727,7 +4887,7 @@ const CasoCard = memo(function CasoCard({
           )}
 
           <div className="flex items-center gap-1.5 shrink-0 ml-auto sm:ml-1">
-            {rootBlockId && (
+            {isAdmin && rootBlockId && (
               <div className="flex items-center gap-1 opacity-85 sm:opacity-45 sm:group-hover:opacity-100 transition-opacity mr-0.5">
                 <button
                   type="button"
@@ -4806,7 +4966,7 @@ const CasoCard = memo(function CasoCard({
               <span className="text-xs text-slate-500 italic">
                 {classificacaoFiltro !== "todas" ? "Nenhuma questão com esta classificação neste caso." : "Sem questões registradas."}
               </span>
-              {rootBlockId && classificacaoFiltro === "todas" && (
+              {isAdmin && rootBlockId && classificacaoFiltro === "todas" && (
                 <>
                   <button
                     type="button"
@@ -5518,8 +5678,34 @@ function BlockViewer({
                 }
               }
               built = Array.from(seenCasos.values());
-            } else if (notionErrorMsg) {
-              if (!cancelled) setError(notionErrorMsg);
+            } else {
+              const details = await collectQuestaoDetails(blockUuid, false).catch(() => null);
+              if (details && details.itens.length > 0) {
+                const seenCasos = new Map<string, Caso>();
+                for (const item of details.itens) {
+                  const cNome = item.caseLabel || block.nome || "Geral";
+                  if (!seenCasos.has(cNome)) {
+                    seenCasos.set(cNome, {
+                      id: `${clean}_${seenCasos.size + 1}`,
+                      nome: cNome,
+                      questoes: [],
+                    });
+                  }
+                  seenCasos.get(cNome)!.questoes.push({
+                    id: item.id,
+                    numero: item.numero || "",
+                    topic: item.topic || "",
+                    categoryKey: (item.categoryKey || "media") as CategoryKey,
+                    imageUrls: [],
+                    respostaImageUrls: [],
+                    caseLabel: cNome,
+                    tagEmojis: extractQuestionTagEmojis("", undefined, item.topic),
+                  });
+                }
+                built = Array.from(seenCasos.values());
+              } else if (notionErrorMsg) {
+                if (!cancelled) setError(notionErrorMsg);
+              }
             }
           }
         } catch (e: any) {
@@ -5673,24 +5859,26 @@ function BlockViewer({
     <div className={treeMode ? "flex flex-col gap-1 my-0.5" : "flex flex-col gap-3.5"}>
       {treeMode ? (
         <div className="flex flex-wrap items-center justify-between gap-2 py-1 px-1 mb-0.5">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => builder.openCreateCaso(block.block_id, block.nome, casos.map(c => ({ id: c.id, nome: c.nome })))}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 text-[11px] font-normal transition-colors whitespace-nowrap shrink-0"
-            >
-              <FolderPlus size={11} />
-              <span>+ Caso</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => builder.openCreateQuestao(block.block_id, casos[0]?.id)}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-[11px] font-normal transition-colors whitespace-nowrap shrink-0"
-            >
-              <FilePlus2 size={11} />
-              <span>+ Questão</span>
-            </button>
-          </div>
+          {isAdmin && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => builder.openCreateCaso(block.block_id, block.nome, casos.map(c => ({ id: c.id, nome: c.nome })))}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 text-[11px] font-normal transition-colors whitespace-nowrap shrink-0"
+              >
+                <FolderPlus size={11} />
+                <span>+ Caso</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => builder.openCreateQuestao(block.block_id, casos[0]?.id)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-[11px] font-normal transition-colors whitespace-nowrap shrink-0"
+              >
+                <FilePlus2 size={11} />
+                <span>+ Questão</span>
+              </button>
+            </div>
+          )}
 
           <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap flex-1 sm:justify-end min-w-0">
             {casos.length > 0 && (
@@ -5738,24 +5926,26 @@ function BlockViewer({
         </div>
       ) : (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3.5 mb-0.5 border-b border-white/[0.06]">
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => builder.openCreateCaso(block.block_id, block.nome, casos.map(c => ({ id: c.id, nome: c.nome })))}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 text-indigo-200 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0"
-            >
-              <FolderPlus size={13} />
-              <span>+ Novo Caso</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => builder.openCreateQuestao(block.block_id, casos[0]?.id)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-200 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0"
-            >
-              <FilePlus2 size={13} />
-              <span>+ Nova Questão</span>
-            </button>
-          </div>
+          {isAdmin && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => builder.openCreateCaso(block.block_id, block.nome, casos.map(c => ({ id: c.id, nome: c.nome })))}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 text-indigo-200 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0"
+              >
+                <FolderPlus size={13} />
+                <span>+ Novo Caso</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => builder.openCreateQuestao(block.block_id, casos[0]?.id)}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-200 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0"
+              >
+                <FilePlus2 size={13} />
+                <span>+ Nova Questão</span>
+              </button>
+            </div>
+          )}
 
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap flex-1 sm:justify-end min-w-0">
             {casos.length > 0 && (
@@ -5806,13 +5996,15 @@ function BlockViewer({
       {casos.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-8 gap-2.5 text-center">
           <p className="text-[12px] font-normal text-slate-500">Nenhum caso criado neste caderno ainda.</p>
-          <button
-            type="button"
-            onClick={() => builder.openCreateCaso(block.block_id, block.nome, [])}
-            className="text-[11.5px] font-normal text-indigo-300 hover:text-indigo-200 px-3 py-1.5 rounded-lg bg-indigo-500/12 border border-indigo-400/25 transition-colors"
-          >
-            + Criar primeiro Caso
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => builder.openCreateCaso(block.block_id, block.nome, [])}
+              className="text-[11.5px] font-normal text-indigo-300 hover:text-indigo-200 px-3 py-1.5 rounded-lg bg-indigo-500/12 border border-indigo-400/25 transition-colors"
+            >
+              + Criar primeiro Caso
+            </button>
+          )}
         </div>
       ) : displayCasos.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-8 gap-2 text-center">
@@ -6492,7 +6684,9 @@ const NotionBlockRowItem = memo(function NotionBlockRowItem({
           }
         }
       }}
-      className={`flex flex-col gap-2 px-3.5 py-2.5 sm:py-3 rounded-xl border transition-colors ${
+      className={`relative flex flex-col gap-2 px-3.5 py-2.5 sm:py-3 rounded-xl border transition-colors ${
+        showMenu ? "z-50" : "z-0"
+      } ${
         isDraggingOver ? "ring-1 ring-indigo-400/50 bg-indigo-500/10" : ""
       } ${
         showRedHighlight
@@ -6773,7 +6967,7 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
   const showRedHighlight = isFilteringErros && blockStats !== null && blockStats.erros > 0;
 
   return (
-    <div className="flex flex-col select-none">
+    <div className={`relative flex flex-col select-none ${showMenu ? "z-50" : "z-0"}`}>
       <div
         draggable={isAdmin}
         onDragStart={(e) => {
@@ -6891,17 +7085,19 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
                     <span>Imprimir caderno</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowMenu(false);
-                      builder.openCreateCaso(block.block_id, block.nome);
-                    }}
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
-                  >
-                    <Plus size={12.5} className="text-indigo-300 shrink-0" />
-                    <span>Adicionar caso</span>
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMenu(false);
+                        builder.openCreateCaso(block.block_id, block.nome);
+                      }}
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                    >
+                      <Plus size={12.5} className="text-indigo-300 shrink-0" />
+                      <span>Adicionar caso</span>
+                    </button>
+                  )}
 
                   {onSelect && (
                     <button
@@ -7058,7 +7254,7 @@ const NotionTreeMateriaNode = memo(function NotionTreeMateriaNode({
   const isOpen = expandSignal && expandSignal.seq > openState.seq ? expandSignal.mode === "expand" : openState.open;
 
   return (
-    <div className="flex flex-col select-none">
+    <div className={`relative flex flex-col select-none focus-within:z-40 hover:z-20 ${isOpen ? "z-20" : "z-0"}`}>
       <div
         onClick={() => setOpenState({ open: !isOpen, seq: expandSignal?.seq ?? openState.seq })}
         className="flex items-center justify-between gap-2 px-2 py-2 sm:py-1.5 rounded-lg cursor-pointer transition-colors group hover:bg-white/[0.04] text-slate-300 hover:text-white"
@@ -7367,45 +7563,74 @@ export default function NotionQuestionTab({ user }: { user: any }) {
   const fetchBlocks = useCallback(async () => {
     setLoadingBlocks(true);
     try {
-      // Buscar blocos ordenados primariamente pela coluna 'ordem' do banco no Supabase
       const { data, error } = await supabase
         .from("notion_blocks")
         .select("*")
         .order("ordem", { ascending: true, nullsFirst: false })
         .order("created_at", { ascending: false });
-      
-      if (error) throw error;
-      setBlocks(data ?? []);
-    } catch (e: any) { console.error(e.message); }
-    finally { setLoadingBlocks(false); }
+
+      if (error) {
+        if (isMissingSupabaseTableError(error)) {
+          const recovered = await recoverNotionBlocksFromCache();
+          writeLocalBlocksFallback(recovered);
+          setBlocks(recovered);
+          return;
+        }
+        throw error;
+      }
+
+      if (data && data.length > 0) {
+        setBlocks(data);
+      } else {
+        const recovered = await recoverNotionBlocksFromCache();
+        setBlocks(recovered.length > 0 ? recovered : []);
+      }
+    } catch (e: any) {
+      const recovered = await recoverNotionBlocksFromCache().catch(() => []);
+      if (recovered.length > 0) {
+        setBlocks(recovered);
+      } else {
+        console.error(e?.message || e);
+      }
+    } finally {
+      setLoadingBlocks(false);
+    }
   }, []);
 
   const handleReorder = useCallback(async (newBlocks: NotionBlockRow[]) => {
     const updatedBlocks = newBlocks.map((b, index) => ({ ...b, ordem: index + 1 }));
     const reorderedIds = new Set(updatedBlocks.map(block => block.id));
-    setBlocks(prev => [...prev.filter(block => !reorderedIds.has(block.id)), ...updatedBlocks]);
+    setBlocks(prev => {
+      const merged = [...prev.filter(block => !reorderedIds.has(block.id)), ...updatedBlocks];
+      writeLocalBlocksFallback(merged);
+      return merged;
+    });
     try {
-      const updates = updatedBlocks.map((b) => 
+      const updates = updatedBlocks.map((b) =>
         supabase.from("notion_blocks").update({ ordem: b.ordem }).eq("id", b.id)
       );
-      await Promise.allSettled(updates);
-      await fetchBlocks();
-    } catch (e) {
-      console.error("Erro ao salvar coluna ordem no Supabase:", e);
+      const results = await Promise.allSettled(updates);
+      const anySuccess = results.some(r => r.status === "fulfilled" && !r.value.error);
+      if (anySuccess) await fetchBlocks();
+    } catch {
+      // fallback local já aplicado
     }
   }, [fetchBlocks]);
 
   const handleSingleOrdemChange = useCallback(async (blockId: string, newOrdem: number | null) => {
-    setBlocks(prev => prev.map(b => b.id === blockId ? { ...b, ordem: newOrdem ?? undefined } : b));
+    setBlocks(prev => {
+      const next = prev.map(b => b.id === blockId ? { ...b, ordem: newOrdem ?? undefined } : b);
+      writeLocalBlocksFallback(next);
+      return next;
+    });
     try {
       const { error } = await supabase
         .from("notion_blocks")
         .update({ ordem: newOrdem })
         .eq("id", blockId);
-      if (error) throw error;
-      await fetchBlocks();
-    } catch (e) {
-      console.error("Erro ao atualizar ordem do bloco no Supabase:", e);
+      if (!error) await fetchBlocks();
+    } catch {
+      // fallback local já aplicado
     }
   }, [fetchBlocks]);
 
@@ -7457,8 +7682,18 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         .from("notion_duvidas")
         .select("questao_id")
         .eq("user_id", user.id);
-      
-      if (error) throw error;
+
+      if (error) {
+        if (isMissingSupabaseTableError(error)) {
+          try {
+            const raw = localStorage.getItem(`notion_duvidas_local_${user.id}`);
+            const arr = raw ? JSON.parse(raw) : [];
+            setDuvidasIds(new Set(Array.isArray(arr) ? arr : []));
+          } catch {}
+          return;
+        }
+        throw error;
+      }
       setDuvidasIds(new Set((data ?? []).map((item: any) => item.questao_id)));
     } catch (e) {
       console.error("Erro ao buscar duvidas do Notion:", e);
@@ -7475,7 +7710,10 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         .from("notion_classificacoes")
         .select("questao_id, classificacao")
         .eq("user_id", user.id);
-      if (error) throw error;
+      if (error) {
+        if (isMissingSupabaseTableError(error)) return;
+        throw error;
+      }
       const next = new Map<string, CategoryKey>();
       for (const row of data ?? []) {
         if (CATEGORIES.some(category => category.key === row.classificacao)) {
@@ -7496,13 +7734,28 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       return;
     }
     try {
+      let rowsData: any[] | null = null;
       const { data, error } = await supabase
         .from("notion_respostas")
         .select("questao_id, correto, data, horario")
         .eq("user_id", user.id)
         .order("data", { ascending: false })
         .order("horario", { ascending: false });
-      if (error) throw error;
+      if (error) {
+        if (isMissingSupabaseTableError(error)) {
+          try {
+            const raw = localStorage.getItem(`notion_respostas_local_${user.id}`);
+            const parsed = raw ? JSON.parse(raw) : [];
+            rowsData = Array.isArray(parsed) ? parsed : [];
+          } catch {
+            rowsData = [];
+          }
+        } else {
+          throw error;
+        }
+      } else {
+        rowsData = data ?? [];
+      }
 
       const now = new Date();
       const hojeStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -7511,7 +7764,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       const hojeSet = new Set<string>();
       const hojeMap = new Map<string, { data: string; horario: string; correto: string }>();
 
-      for (const row of data ?? []) {
+      for (const row of rowsData ?? []) {
         if (row.data === hojeStr) {
           hojeSet.add(row.questao_id);
           if (!hojeMap.has(row.questao_id)) {
@@ -7546,17 +7799,23 @@ export default function NotionQuestionTab({ user }: { user: any }) {
 
   const fetchIsAdmin = useCallback(async () => {
     if (!user?.email) { setIsAdmin(false); return; }
+    const emailLower = user.email.toLowerCase();
     try {
       const { data, error } = await supabase
         .from("notion_blocks_admins")
         .select("email")
         .ilike("email", user.email)
         .maybeSingle();
-      if (error) throw error;
-      setIsAdmin(!!data);
-    } catch (e) {
-      console.error("Erro ao verificar permissão de admin:", e);
-      setIsAdmin(false);
+      if (error) {
+        if (isMissingSupabaseTableError(error)) {
+          setIsAdmin(NOTION_OWNER_EMAILS.has(emailLower));
+          return;
+        }
+        throw error;
+      }
+      setIsAdmin(Boolean(data) || NOTION_OWNER_EMAILS.has(emailLower));
+    } catch {
+      setIsAdmin(NOTION_OWNER_EMAILS.has(emailLower));
     }
   }, [user?.email]);
 
@@ -7613,49 +7872,46 @@ export default function NotionQuestionTab({ user }: { user: any }) {
           user_id: user.id,
           classificacao: classification,
         }, { onConflict: "user_id,questao_id" });
-        if (error) throw error;
+        if (error && !isMissingSupabaseTableError(error)) throw error;
       } else {
         const { error } = await supabase.from("notion_classificacoes")
           .delete().eq("questao_id", questionId).eq("user_id", user.id);
-        if (error) throw error;
+        if (error && !isMissingSupabaseTableError(error)) throw error;
       }
     } catch (error) {
       console.error("Erro ao salvar classificação da questão:", error);
       setClassificationOverrides(previous);
-      alert("Não foi possível salvar a classificação. Confira a configuração da tabela no Supabase.");
     }
   }, [user?.id, classificationOverrides]);
 
   const handleToggleDuvida = async (questaoId: string, marcar: boolean) => {
     if (!user) return;
+    setDuvidasIds(prev => {
+      const next = new Set(prev);
+      if (marcar) next.add(questaoId);
+      else next.delete(questaoId);
+      try {
+        localStorage.setItem(`notion_duvidas_local_${user.id}`, JSON.stringify([...next]));
+      } catch {}
+      return next;
+    });
     try {
       if (marcar) {
         const { error } = await supabase.from("notion_duvidas").insert({
           questao_id: questaoId,
           user_id: user.id
         });
-        if (error) throw error;
-        setDuvidasIds(prev => {
-          const next = new Set(prev);
-          next.add(questaoId);
-          return next;
-        });
+        if (error && !isMissingSupabaseTableError(error)) throw error;
       } else {
         const { error } = await supabase
           .from("notion_duvidas")
           .delete()
           .eq("questao_id", questaoId)
           .eq("user_id", user.id);
-        if (error) throw error;
-        setDuvidasIds(prev => {
-          const next = new Set(prev);
-          next.delete(questaoId);
-          return next;
-        });
+        if (error && !isMissingSupabaseTableError(error)) throw error;
       }
     } catch (e) {
       console.error("Erro ao alterar estado de dúvida:", e);
-      alert("Erro ao salvar dúvida no banco.");
     }
   };
 
@@ -7665,13 +7921,36 @@ export default function NotionQuestionTab({ user }: { user: any }) {
     setSaving(true); setSaveErr("");
     try {
       const notionId = extractNotionBlockId(formId);
+      const cleanNew = notionId.replace(/-/g, "").toLowerCase();
+      const newRow: NotionBlockRow = {
+        id: cleanNew || `local_${Date.now()}`,
+        block_id: notionId,
+        nome: formNome.trim(),
+        descricao: formDesc.trim() || undefined,
+        materia: formMateria.trim() || undefined,
+        ordem: blocks.length + 1,
+        created_at: new Date().toISOString(),
+      };
       const { error } = await supabase.from("notion_blocks").insert({
         block_id: notionId,
         nome: formNome.trim(),
         descricao: formDesc.trim() || null,
         materia: formMateria.trim() || null,
       });
-      if (error) throw error;
+      if (error) {
+        if (isMissingSupabaseTableError(error)) {
+          const next = [...blocks, newRow];
+          writeLocalBlocksFallback(next);
+          setBlocks(next);
+          if (isLocalNewBlock) {
+            await writeSupabaseCacheBlocks(notionId, []).catch(() => {});
+          }
+          clearNotionClientCache();
+          setFormId(""); setFormNome(""); setFormDesc(""); setFormMateria(""); setIsLocalNewBlock(false); setShowForm(false);
+          return;
+        }
+        throw error;
+      }
       if (isLocalNewBlock) {
         await writeSupabaseCacheBlocks(notionId, []).catch(() => {});
       }
@@ -7691,6 +7970,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
   const builderContextValue = useMemo<BuilderActionsContextValue>(() => ({
     builderRefreshSeq,
     openCreateCaso: (rootBlockId, rootNome, existingCasos) => {
+      if (!isAdmin) return;
       setCreateCasoModal({
         isOpen: true,
         rootBlockId,
@@ -7701,6 +7981,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       });
     },
     openCreateSubcaso: (rootBlockId, parentCasoId, parentCasoNome) => {
+      if (!isAdmin) return;
       setCreateCasoModal({
         isOpen: true,
         rootBlockId,
@@ -7710,6 +7991,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       });
     },
     openCreateQuestao: (rootBlockId, defaultCasoId) => {
+      if (!isAdmin) return;
       setQuestaoModal({
         isOpen: true,
         defaultRootBlockId: rootBlockId || selectedBlock?.block_id || blocks[0]?.block_id,
@@ -7718,6 +8000,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       });
     },
     openEditQuestao: (rootBlockId, casoId, casoNome, questao) => {
+      if (!isAdmin) return;
       void (async () => {
         let enriched = questao;
         if (questao.imageUrls.length === 0 && !questao.enunciadoTexto && !questao.resposta) {
@@ -7753,6 +8036,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       })();
     },
     openMoveQuestao: (rootBlockId, casoId, questao) => {
+      if (!isAdmin) return;
       setMoveModal({
         isOpen: true,
         rootBlockId,
@@ -7761,6 +8045,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       });
     },
     deleteQuestao: async (rootBlockId, casoId, questao) => {
+      if (!isAdmin) return;
       if (!confirm(`Excluir a questão ${questao.numero || ""} "${questao.topic || ""}"?`)) return;
       try {
         await deleteQuestaoFromCaso({
@@ -7770,10 +8055,11 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         });
         triggerBuilderRefresh();
       } catch (e: any) {
-        alert(e?.message || "Erro ao excluir questão.");
+        setSaveErr(e?.message || "Erro ao excluir questão.");
       }
     },
     deleteCaso: async (rootBlockId, parentBlockId, casoId, casoNome) => {
+      if (!isAdmin) return;
       if (!confirm(`Remover "${casoNome}"? As questões cadastradas dentro dele também serão removidas.`)) return;
       try {
         await deleteCasoOrSubcaso({
@@ -7784,15 +8070,21 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         });
         triggerBuilderRefresh();
       } catch (e: any) {
-        alert(e?.message || "Erro ao remover caso.");
+        setSaveErr(e?.message || "Erro ao remover caso.");
       }
     },
-  }), [builderRefreshSeq, blocks, selectedBlock?.block_id, triggerBuilderRefresh]);
+  }), [builderRefreshSeq, blocks, isAdmin, selectedBlock?.block_id, triggerBuilderRefresh]);
 
   const handleDelete = async (id: string) => {
+    if (!isAdmin) return;
     if (!confirm("Remover?")) return;
-    await supabase.from("notion_blocks").delete().eq("id", id);
-    await fetchBlocks();
+    setBlocks(prev => {
+      const next = prev.filter(b => b.id !== id);
+      writeLocalBlocksFallback(next);
+      return next;
+    });
+    const { error } = await supabase.from("notion_blocks").delete().eq("id", id);
+    if (!error) await fetchBlocks();
   };
 
   const materiasDisponiveis = useMemo(() => {
@@ -8120,7 +8412,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
     <div className="flex flex-col gap-3.5 relative overflow-x-clip">
 
       {/* Header Principal do Workspace */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-white/[0.06] relative z-10">
+      <header className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-white/[0.06] relative ${showHeaderActionsMenu ? "z-50" : "z-30"}`}>
         <div className="flex items-baseline gap-3 flex-wrap min-w-0">
           <h2 className="text-[15px] sm:text-base font-medium text-slate-100 tracking-tight leading-none whitespace-nowrap">
             Notion Question
@@ -8176,7 +8468,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                 onClick={() => setShowHeaderActionsMenu(false)}
               />
               <div className="absolute right-0 top-full mt-1.5 w-56 z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
-                {blocks.length > 0 && (
+                {isAdmin && blocks.length > 0 && (
                   <button
                     type="button"
                     onClick={() => {
@@ -8218,17 +8510,19 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                   <span>Sincronizar Notion</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowHeaderActionsMenu(false);
-                    setShowSyncModal(true);
-                  }}
-                  className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
-                >
-                  <Database size={13.5} className="text-slate-300 shrink-0" />
-                  <span>Espelhar no Banco</span>
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHeaderActionsMenu(false);
+                      setShowSyncModal(true);
+                    }}
+                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                  >
+                    <Database size={13.5} className="text-slate-300 shrink-0" />
+                    <span>Espelhar no Banco</span>
+                  </button>
+                )}
 
                 {isAdmin && (
                   <button
@@ -8249,7 +8543,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         </div>
       </header>
 
-      {showSyncModal && (
+      {isAdmin && showSyncModal && (
         <SyncBancoModal
           blocos={blocks}
           onClose={() => {
@@ -8260,7 +8554,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       )}
 
       {/* Aviso de alteração ou remoção de ID de bloco no Notion */}
-      {visibleIdAlerts.length > 0 && (
+      {isAdmin && visibleIdAlerts.length > 0 && (
         <div className="relative z-10 flex flex-col gap-3 rounded-xl border border-amber-400/25 bg-amber-950/20 p-4">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 text-amber-200 text-[12.5px] font-normal">
@@ -8623,7 +8917,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       {selectedBlock ? (
         <div className="flex flex-col gap-3 relative z-10">
           {/* Header limpo da visão dedicada do caderno */}
-          <div className="flex items-center justify-between gap-2.5 pb-2.5 border-b border-white/[0.06] flex-wrap">
+          <div className={`flex items-center justify-between gap-2.5 pb-2.5 border-b border-white/[0.06] flex-wrap relative ${showSelectedActionsMenu ? "z-40" : "z-20"}`}>
             <div className="flex items-center gap-2 min-w-0">
               <button
                 onClick={() => {
@@ -8724,28 +9018,32 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                         <Printer size={13} className="text-indigo-300 shrink-0" />
                         <span>Imprimir caderno</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowSelectedActionsMenu(false);
-                          builderContextValue.openCreateCaso(selectedBlock.block_id, selectedBlock.nome);
-                        }}
-                        className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
-                      >
-                        <Plus size={13} className="text-indigo-300 shrink-0" />
-                        <span>Adicionar caso</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowSelectedActionsMenu(false);
-                          builderContextValue.openCreateQuestao(selectedBlock.block_id);
-                        }}
-                        className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12px] text-emerald-300 hover:bg-emerald-500/10 text-left transition-colors"
-                      >
-                        <FilePlus2 size={13} className="shrink-0" />
-                        <span>Nova questão</span>
-                      </button>
+                      {isAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowSelectedActionsMenu(false);
+                              builderContextValue.openCreateCaso(selectedBlock.block_id, selectedBlock.nome);
+                            }}
+                            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                          >
+                            <Plus size={13} className="text-indigo-300 shrink-0" />
+                            <span>Adicionar caso</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowSelectedActionsMenu(false);
+                              builderContextValue.openCreateQuestao(selectedBlock.block_id);
+                            }}
+                            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12px] text-emerald-300 hover:bg-emerald-500/10 text-left transition-colors"
+                          >
+                            <FilePlus2 size={13} className="shrink-0" />
+                            <span>Nova questão</span>
+                          </button>
+                        </>
+                      )}
                     </div>
                   </>
                 )}
@@ -8881,7 +9179,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                 {[...blocksPorMateria.entries()].map(([materiaName, mBlocks]) => {
                   const isOpen = materiasListaAbertas.has(materiaName);
                   return (
-                    <section key={materiaName} className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#202020]">
+                    <section key={materiaName} className="rounded-2xl border border-white/[0.07] bg-[#202020]">
                       <button type="button" aria-expanded={isOpen} onClick={() => setMateriasListaAbertas(prev => {
                         const next = new Set(prev);
                         if (next.has(materiaName)) next.delete(materiaName); else next.add(materiaName);

@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  Archive,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -36,7 +37,7 @@ interface StudyPlansAndDisciplinesViewProps {
   disciplines: StudyDiscipline[];
   plans: StudyPlan[];
   activePlanId: string | null;
-  onCreateDiscipline: (input: { name: string; color?: string }) => Promise<void>;
+  onCreateDiscipline: (input: { name: string; color?: string; planId?: string | null }) => Promise<StudyDiscipline | void>;
   onUpdateDiscipline: (id: string, patch: Partial<StudyDiscipline>) => Promise<void>;
   onDeleteDiscipline: (id: string) => Promise<void>;
   onCreatePlan: (plan: Partial<StudyPlan>) => Promise<void>;
@@ -95,6 +96,18 @@ export default function StudyPlansAndDisciplinesView({
   // Adição de disciplina ao Ciclo do plano selecionado
   const [cycleAddDiscId, setCycleAddDiscId] = useState('');
 
+  const [showArchivedDiscs, setShowArchivedDiscs] = useState(false);
+
+  const activeDisciplines = useMemo(
+    () => disciplines.filter((d) => !d.archived),
+    [disciplines]
+  );
+
+  const archivedDisciplines = useMemo(
+    () => disciplines.filter((d) => Boolean(d.archived)),
+    [disciplines]
+  );
+
   const disciplineById = useMemo(() => {
     const map = new Map<string, StudyDiscipline>();
     for (const d of disciplines) map.set(d.id, d);
@@ -127,11 +140,17 @@ export default function StudyPlansAndDisciplinesView({
 
   const handleSaveRenameDiscipline = async (id: string) => {
     const trimmed = editingDiscName.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      setDiscError('Informe um nome válido para a disciplina.');
+      return;
+    }
     setDiscBusy(true);
+    setDiscError(null);
     try {
       await onUpdateDiscipline(id, { name: trimmed });
       setEditingDiscId(null);
+    } catch (err) {
+      setDiscError(err instanceof Error ? err.message : 'Erro ao renomear disciplina.');
     } finally {
       setDiscBusy(false);
     }
@@ -211,46 +230,61 @@ export default function StudyPlansAndDisciplinesView({
 
   const handleAddCycleDiscipline = async (plan: StudyPlan) => {
     if (!cycleAddDiscId) return;
-    const nextItems: StudyPlanCycleItem[] = [
-      ...plan.cycle.items,
-      {
-        id: `pcyc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-        disciplineId: cycleAddDiscId,
-        order: plan.cycle.items.length,
-      },
-    ];
-    const nextDiscIds = Array.from(new Set([...plan.disciplineIds, cycleAddDiscId]));
-    await onUpdatePlan(plan.id, {
-      disciplineIds: nextDiscIds,
-      cycle: { ...plan.cycle, items: nextItems, isRoundCompleted: false },
-    });
-    setCycleAddDiscId('');
+    setPlanError(null);
+    try {
+      const nextItems: StudyPlanCycleItem[] = [
+        ...plan.cycle.items,
+        {
+          id: `pcyc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          disciplineId: cycleAddDiscId,
+          order: plan.cycle.items.length,
+        },
+      ];
+      const nextDiscIds = Array.from(new Set([...plan.disciplineIds, cycleAddDiscId]));
+      await onUpdatePlan(plan.id, {
+        disciplineIds: nextDiscIds,
+        cycle: { ...plan.cycle, items: nextItems, isRoundCompleted: false },
+      });
+      setCycleAddDiscId('');
+    } catch (err) {
+      setPlanError(err instanceof Error ? err.message : 'Erro ao incluir disciplina no ciclo.');
+    }
   };
 
   const handleAddScheduleItem = async (e: React.FormEvent, plan: StudyPlan) => {
     e.preventDefault();
-    const discId = schedDiscId || disciplines[0]?.id || '';
+    const discId = schedDiscId || activeDisciplines[0]?.id || '';
     if (!discId || !schedDate) return;
-    const newItem: StudyPlanScheduleItem = {
-      id: `psch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-      disciplineId: discId,
-      plannedDate: schedDate,
-      timeSlot: schedTimeSlot.trim() || undefined,
-      subjectHint: schedSubjectHint.trim() || undefined,
-    };
-    const nextDiscIds = Array.from(new Set([...plan.disciplineIds, discId]));
-    await onUpdatePlan(plan.id, {
-      disciplineIds: nextDiscIds,
-      schedule: [...plan.schedule, newItem],
-    });
-    setSchedSubjectHint('');
-    setSchedTimeSlot('');
+    setPlanError(null);
+    try {
+      const newItem: StudyPlanScheduleItem = {
+        id: `psch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        disciplineId: discId,
+        plannedDate: schedDate,
+        timeSlot: schedTimeSlot.trim() || undefined,
+        subjectHint: schedSubjectHint.trim() || undefined,
+      };
+      const nextDiscIds = Array.from(new Set([...plan.disciplineIds, discId]));
+      await onUpdatePlan(plan.id, {
+        disciplineIds: nextDiscIds,
+        schedule: [...plan.schedule, newItem],
+      });
+      setSchedSubjectHint('');
+      setSchedTimeSlot('');
+    } catch (err) {
+      setPlanError(err instanceof Error ? err.message : 'Erro ao agendar disciplina.');
+    }
   };
 
   const handleRemoveScheduleItem = async (plan: StudyPlan, itemId: string) => {
-    await onUpdatePlan(plan.id, {
-      schedule: plan.schedule.filter((s) => s.id !== itemId),
-    });
+    setPlanError(null);
+    try {
+      await onUpdatePlan(plan.id, {
+        schedule: plan.schedule.filter((s) => s.id !== itemId),
+      });
+    } catch (err) {
+      setPlanError(err instanceof Error ? err.message : 'Erro ao remover agendamento.');
+    }
   };
 
   return (
@@ -282,7 +316,7 @@ export default function StudyPlansAndDisciplinesView({
               </p>
             </div>
             <span className="text-xs px-2 py-0.5 rounded-full bg-white/[0.06] text-slate-300">
-              {disciplines.length}
+              {activeDisciplines.length}
             </span>
           </div>
 
@@ -321,13 +355,13 @@ export default function StudyPlansAndDisciplinesView({
             {discError && <p className="text-xs text-rose-400">{discError}</p>}
           </form>
 
-          {disciplines.length === 0 ? (
+          {activeDisciplines.length === 0 ? (
             <div className="rounded-lg border border-dashed border-white/[0.1] p-4 text-center text-xs text-slate-400">
-              Nenhuma disciplina cadastrada ainda. Crie Português, Matemática, Informática, etc.
+              Nenhuma disciplina ativa cadastrada. Crie Português, Matemática, Informática, etc.
             </div>
           ) : (
             <ul className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-              {disciplines.map((disc) => {
+              {activeDisciplines.map((disc) => {
                 const colorMeta = getDisciplineColorMeta(disc.color);
                 const isEditing = editingDiscId === disc.id;
                 return (
@@ -341,13 +375,20 @@ export default function StudyPlansAndDisciplinesView({
                           type="text"
                           value={editingDiscName}
                           onChange={(e) => setEditingDiscName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleSaveRenameDiscipline(disc.id);
+                            }
+                          }}
                           className="flex-1 min-w-0 rounded bg-[#202020] border border-blue-500/60 px-2 py-1 text-xs text-white focus:outline-none"
                           autoFocus
                         />
                         <button
                           type="button"
+                          disabled={discBusy}
                           onClick={() => handleSaveRenameDiscipline(disc.id)}
-                          className="p-1 text-emerald-400 hover:text-emerald-300"
+                          className="p-1 text-emerald-400 hover:text-emerald-300 disabled:opacity-50"
                           title="Salvar"
                         >
                           <Check size={14} />
@@ -388,6 +429,7 @@ export default function StudyPlansAndDisciplinesView({
                             onClick={() => {
                               setEditingDiscId(disc.id);
                               setEditingDiscName(disc.name);
+                              setDiscError(null);
                             }}
                             className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/[0.06]"
                             title="Renomear"
@@ -396,7 +438,29 @@ export default function StudyPlansAndDisciplinesView({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteDiscipline(disc.id)}
+                            onClick={async () => {
+                              setDiscError(null);
+                              try {
+                                await onUpdateDiscipline(disc.id, { archived: true });
+                              } catch (err) {
+                                setDiscError(err instanceof Error ? err.message : 'Erro ao arquivar.');
+                              }
+                            }}
+                            className="p-1.5 rounded text-slate-400 hover:text-amber-300 hover:bg-amber-500/10"
+                            title="Arquivar disciplina"
+                          >
+                            <Archive size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setDiscError(null);
+                              try {
+                                await onDeleteDiscipline(disc.id);
+                              } catch (err) {
+                                setDiscError(err instanceof Error ? err.message : 'Erro ao excluir.');
+                              }
+                            }}
                             className="p-1.5 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"
                             title="Excluir disciplina"
                           >
@@ -409,6 +473,46 @@ export default function StudyPlansAndDisciplinesView({
                 );
               })}
             </ul>
+          )}
+
+          {archivedDisciplines.length > 0 && (
+            <div className="pt-2 border-t border-white/[0.06] space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowArchivedDiscs((v) => !v)}
+                className="text-[11px] text-amber-300/90 hover:text-amber-200 inline-flex items-center gap-1.5"
+              >
+                <Archive size={12} />
+                {showArchivedDiscs ? 'Ocultar arquivadas' : 'Ver arquivadas'} ({archivedDisciplines.length})
+              </button>
+              {showArchivedDiscs && (
+                <ul className="space-y-1.5">
+                  {archivedDisciplines.map((d) => (
+                    <li
+                      key={d.id}
+                      className="rounded-lg bg-[#12151b] border border-amber-500/20 px-3 py-1.5 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="text-slate-300 truncate">{d.name}</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setDiscError(null);
+                          try {
+                            await onUpdateDiscipline(d.id, { archived: false });
+                          } catch (err) {
+                            setDiscError(err instanceof Error ? err.message : 'Erro ao desarquivar.');
+                          }
+                        }}
+                        className="px-2 py-0.5 rounded bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-[11px] text-emerald-200 inline-flex items-center gap-1 shrink-0"
+                      >
+                        <RotateCcw size={10} />
+                        Desarquivar
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </section>
 
@@ -683,7 +787,7 @@ export default function StudyPlansAndDisciplinesView({
                         className="rounded-lg bg-[#16181d] border border-white/[0.09] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
                       >
                         <option value="">+ Adicionar disciplina ao ciclo...</option>
-                        {disciplines.map((d) => (
+                        {activeDisciplines.map((d) => (
                           <option key={d.id} value={d.id}>
                             {d.name}
                           </option>
@@ -859,14 +963,14 @@ export default function StudyPlansAndDisciplinesView({
                     <div className="sm:col-span-4">
                       <label className="block text-[10px] text-slate-400 mb-1">Disciplina</label>
                       <select
-                        value={schedDiscId || disciplines[0]?.id || ''}
+                        value={schedDiscId || activeDisciplines[0]?.id || ''}
                         onChange={(e) => setSchedDiscId(e.target.value)}
                         className="w-full rounded-md bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
                       >
-                        {disciplines.length === 0 ? (
+                        {activeDisciplines.length === 0 ? (
                           <option value="">Cadastre uma disciplina</option>
                         ) : (
-                          disciplines.map((d) => (
+                          activeDisciplines.map((d) => (
                             <option key={d.id} value={d.id}>
                               {d.name}
                             </option>
@@ -898,7 +1002,7 @@ export default function StudyPlansAndDisciplinesView({
                     <div className="sm:col-span-2 flex items-end">
                       <button
                         type="submit"
-                        disabled={disciplines.length === 0}
+                        disabled={activeDisciplines.length === 0}
                         className="w-full px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-medium text-white"
                       >
                         Agendar

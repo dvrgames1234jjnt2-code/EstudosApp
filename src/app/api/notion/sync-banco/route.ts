@@ -656,11 +656,26 @@ export async function POST(request: NextRequest) {
   const requestedIds: string[] | undefined = Array.isArray(body.blocoIds) ? body.blocoIds : undefined;
 
   const logs: string[] = [];
-  const { data: allBlocos, error: blocoError } = await supabaseClient
+  let { data: allBlocos, error: blocoError } = await supabaseClient
     .from('notion_blocks')
     .select('id, block_id, nome');
 
   if (blocoError || !allBlocos || allBlocos.length === 0) {
+    const { data: cacheRows } = await supabaseClient
+      .from('notion_cache_blocos')
+      .select('block_id, data_json')
+      .like('block_id', 'det_%');
+    allBlocos = (cacheRows ?? [])
+      .map((row: any) => {
+        const clean = String(row.block_id || '').replace(/^det_/, '').replace(/-/g, '');
+        const itens = Array.isArray(row.data_json?.itens) ? row.data_json.itens : [];
+        const nome = itens[0]?.caseLabel || itens[0]?.topic || `Caderno ${clean.slice(0, 6)}`;
+        return { id: clean, block_id: clean, nome };
+      })
+      .filter((b: any) => Boolean(b.block_id));
+  }
+
+  if (!allBlocos || allBlocos.length === 0) {
     return NextResponse.json({ error: 'Nenhum caderno encontrado no banco.', detail: blocoError }, { status: 400 });
   }
 

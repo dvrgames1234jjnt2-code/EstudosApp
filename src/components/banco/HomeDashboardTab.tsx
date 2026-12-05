@@ -85,35 +85,44 @@ export default function HomeDashboardTab({
   onGoToPlanner,
   onGoToFlashcards,
 }: HomeDashboardTabProps) {
-  const [now, setNow] = useState<Date>(() => new Date());
+  const [now, setNow] = useState<Date | null>(null);
   const [dailyWindowDays, setDailyWindowDays] = useState<14 | 30>(14);
   const [weekdayRange, setWeekdayRange] = useState<'7d' | '30d' | 'all'>('30d');
   const [hoveredDailyIdx, setHoveredDailyIdx] = useState<number | null>(null);
   const [hoveredWeekdayIdx, setHoveredWeekdayIdx] = useState<number | null>(null);
   const [verseOffset, setVerseOffset] = useState(0);
 
-  const [calendarMonth, setCalendarMonth] = useState<{ year: number; month: number }>(() => {
-    const d = new Date();
-    return { year: d.getFullYear(), month: d.getMonth() };
+  const [calendarMonth, setCalendarMonth] = useState<{ year: number; month: number }>({
+    year: 2026,
+    month: 0,
   });
-  const [selectedDayKey, setSelectedDayKey] = useState<string>(() =>
-    formatLocalDateKey(new Date())
-  );
+  const [selectedDayKey, setSelectedDayKey] = useState<string>('');
 
-  // Atualiza saudação, dia da semana e versículo se virar a hora ou o dia
+  // Sincroniza data/hora local apenas após a hidratação no navegador para evitar hydration mismatch por fuso horário
   useEffect(() => {
-    const timer = setInterval(() => {
+    const syncLocalClock = () => {
+      const current = new Date();
+      setNow(current);
+      setCalendarMonth({ year: current.getFullYear(), month: current.getMonth() });
+      setSelectedDayKey((prev) => prev || formatLocalDateKey(current));
+    };
+
+    const initTimer = window.setTimeout(syncLocalClock, 0);
+    const intervalTimer = window.setInterval(() => {
       setNow(new Date());
     }, 60000);
-    return () => clearInterval(timer);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(intervalTimer);
+    };
   }, []);
 
-  const todayKey = useMemo(() => formatLocalDateKey(now), [now]);
-  const greeting = useMemo(() => getGreetingByHour(now.getHours()), [now]);
-  const weekdayName = useMemo(() => getWeekdayNamePt(now), [now]);
-  const fullDateStr = useMemo(() => getFormattedDatePt(now), [now]);
+  const todayKey = useMemo(() => (now ? formatLocalDateKey(now) : ''), [now]);
+  const greeting = useMemo(() => (now ? getGreetingByHour(now.getHours()) : 'Olá'), [now]);
+  const weekdayName = useMemo(() => (now ? getWeekdayNamePt(now) : 'Hoje'), [now]);
+  const fullDateStr = useMemo(() => (now ? getFormattedDatePt(now) : 'Painel de estudos'), [now]);
 
-  const baseVerseIdx = useMemo(() => getDailyVerseIndex(now), [now]);
+  const baseVerseIdx = useMemo(() => (now ? getDailyVerseIndex(now) : 0), [now]);
   const activeVerseIdx =
     (baseVerseIdx + verseOffset) % DAILY_BIBLE_VERSES.length;
   const activeVerse = DAILY_BIBLE_VERSES[activeVerseIdx];
@@ -174,7 +183,7 @@ export default function HomeDashboardTab({
       computeStudyMetrics(rawAnswerRows, {
         dailyWindowDays,
         weekdayRange,
-        now,
+        now: now ?? new Date(Date.UTC(2026, 0, 1, 12, 0, 0)),
         extraStudyDateKeys: plannerStudyDateKeys,
       }),
     [rawAnswerRows, dailyWindowDays, weekdayRange, now, plannerStudyDateKeys]
@@ -374,7 +383,7 @@ export default function HomeDashboardTab({
                   className="px-4 py-2 rounded-lg border border-white/[0.09] bg-[#181a1f] hover:bg-white/[0.06] text-slate-200 text-xs font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
                 >
                   <RotateCw size={13} className="text-blue-400" />
-                  <span>Flashcards 3D</span>
+                  <span>Flashcards</span>
                 </button>
               )}
             </div>
@@ -582,7 +591,7 @@ export default function HomeDashboardTab({
           <div className="pt-2.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <div className="text-slate-300 tabular-nums">
               <strong className="font-mono text-white">
-                {formatDateBrShort(selectedDayKey)}:
+                {selectedDayKey ? `${formatDateBrShort(selectedDayKey)}:` : 'Hoje:'}
               </strong>{' '}
               {selectedDayDetail &&
               (selectedDayDetail.questionsTotal > 0 ||

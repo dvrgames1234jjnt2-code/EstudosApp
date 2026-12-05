@@ -21,19 +21,20 @@ export default function FlashcardsPage() {
         }
         return;
       }
+      const isOwner = email.trim().toLowerCase() === 'jonathhaslima@gmail.com';
       try {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('notion_blocks_admins')
           .select('email')
           .ilike('email', email)
           .maybeSingle();
         if (active) {
-          setIsAdmin(!!data);
+          setIsAdmin(error ? isOwner : !!data || isOwner);
           setChecking(false);
         }
       } catch {
         if (active) {
-          setIsAdmin(false);
+          setIsAdmin(isOwner);
           setChecking(false);
         }
       }
@@ -71,7 +72,7 @@ export default function FlashcardsPage() {
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <h1 className="text-sm sm:text-base font-medium text-white truncate">
-            Flashcards 3D
+            Flashcards
           </h1>
         </div>
       </header>
@@ -89,7 +90,7 @@ export default function FlashcardsPage() {
             <div className="space-y-1">
               <h2 className="text-sm font-medium text-white">Acesso restrito ao administrador</h2>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Os Flashcards 3D estão disponíveis apenas para contas administradoras no momento.
+                Os Flashcards estão disponíveis apenas para contas administradoras no momento.
               </p>
             </div>
             <Link

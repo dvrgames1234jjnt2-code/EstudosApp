@@ -985,7 +985,7 @@ export default function DeckStudySession({
         >
           {(
             [
-              { id: 'classic', label: '3D Clássico', icon: Layers },
+              { id: 'classic', label: 'Clássico', icon: Layers },
               { id: 'quiz', label: 'Quiz', icon: HelpCircle },
               { id: 'match', label: 'Pares', icon: Grid2X2 },
             ] as const

@@ -87,6 +87,7 @@ import {
   readPlansCache,
   type CreateStudyEntryInput,
 } from '@/services/studyPlannerClient';
+import { supabasePublic } from '@/lib/supabase';
 import StudyIntelligentTimer, {
   PendingCompletionDialog,
   type StartIntelligentTimerOptions,
@@ -240,6 +241,42 @@ export default function StudyPlannerTab({
     if (Array.isArray(bundle.plans)) setPlans(bundle.plans);
     if (bundle.activePlanId !== undefined) setActivePlanId(bundle.activePlanId ?? null);
     if (Array.isArray(bundle.activities)) setActivities(bundle.activities);
+  };
+
+  const handleImportBankDisciplines = async (): Promise<number> => {
+    const { data, error } = await supabasePublic.from('questoes').select('Materia');
+    if (error) throw new Error(error.message || 'Erro ao buscar matérias do banco.');
+
+    const uniqueNames: string[] = [];
+    const seen = new Set<string>();
+    for (const row of data || []) {
+      const raw = typeof (row as any)?.Materia === 'string' ? (row as any).Materia.trim() : '';
+      if (!raw || raw.length < 2) continue;
+      const norm = raw.toLowerCase();
+      if (!seen.has(norm)) {
+        seen.add(norm);
+        uniqueNames.push(raw);
+      }
+    }
+    uniqueNames.sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+    const palette = ['sky', 'emerald', 'amber', 'violet', 'rose', 'indigo', 'teal', 'orange'];
+    let count = 0;
+    for (let i = 0; i < uniqueNames.length; i++) {
+      const name = uniqueNames[i];
+      const existing = disciplines.find(
+        (d) => !d.archived && d.name.trim().toLowerCase() === name.toLowerCase()
+      );
+      if (existing) continue;
+      const bundle = await apiCreateDiscipline(userId, {
+        name,
+        color: palette[i % palette.length],
+        planId: activePlanId,
+      });
+      applyBundle(bundle);
+      count += 1;
+    }
+    return count;
   };
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -673,7 +710,9 @@ export default function StudyPlannerTab({
           activePlanId={activePlanId}
           activities={activities}
           onCreateDiscipline={async (input) => {
-            applyBundle(await apiCreateDiscipline(userId, input));
+            const bundle = await apiCreateDiscipline(userId, input);
+            applyBundle(bundle);
+            return bundle.discipline;
           }}
           onUpdateDiscipline={async (id, patch) => {
             applyBundle(await apiUpdateDiscipline(userId, id, patch));
@@ -705,6 +744,7 @@ export default function StudyPlannerTab({
           onDeleteActivity={async (activityId) => {
             applyBundle(await apiDeleteActivityRecord(userId, activityId));
           }}
+          onImportBankDisciplines={handleImportBankDisciplines}
           onOpenFullPlanner={() => setSubTab('plans')}
         />
       )}
@@ -716,7 +756,9 @@ export default function StudyPlannerTab({
           plans={plans}
           activePlanId={activePlanId}
           onCreateDiscipline={async (input) => {
-            applyBundle(await apiCreateDiscipline(userId, input));
+            const bundle = await apiCreateDiscipline(userId, input);
+            applyBundle(bundle);
+            return bundle.discipline;
           }}
           onUpdateDiscipline={async (id, patch) => {
             applyBundle(await apiUpdateDiscipline(userId, id, patch));

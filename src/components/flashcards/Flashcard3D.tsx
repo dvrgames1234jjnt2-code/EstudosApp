@@ -286,7 +286,7 @@ const Flashcard3D = memo(function Flashcard3D({
             <div className="shrink-0 min-h-[16px] flex items-center justify-between gap-2 text-[10.5px] text-slate-500">
               <span className="truncate">{hint}</span>
               <span className="font-mono text-slate-600 group-hover:text-blue-400 transition-colors shrink-0">
-                ↻ 3D
+                ↻ Virar
               </span>
             </div>
           </div>

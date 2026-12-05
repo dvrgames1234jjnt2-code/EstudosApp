@@ -839,8 +839,35 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      if (!store.disciplinesByUser) store.disciplinesByUser = {};
+      if (!store.plansByUser) store.plansByUser = {};
+      if (!store.activePlanIdByUser) store.activePlanIdByUser = {};
+      if (!store.activitiesByUser) store.activitiesByUser = {};
+
+      if ((store.disciplinesByUser[userId] ?? []).length === 0 && Array.isArray(body.disciplines) && body.disciplines.length > 0) {
+        store.disciplinesByUser[userId] = body.disciplines.map((d) =>
+          sanitizeDiscipline(d as Partial<StudyDiscipline>)
+        );
+      }
+      if ((store.plansByUser[userId] ?? []).length === 0 && Array.isArray(body.plans) && body.plans.length > 0) {
+        store.plansByUser[userId] = body.plans.map((p) =>
+          sanitizeStudyPlan(p as Partial<StudyPlan>)
+        );
+        if (!store.activePlanIdByUser[userId]) {
+          store.activePlanIdByUser[userId] =
+            typeof body.activePlanId === 'string' && body.activePlanId
+              ? body.activePlanId
+              : store.plansByUser[userId][0]?.id ?? null;
+        }
+      }
+      if ((store.activitiesByUser[userId] ?? []).length === 0 && Array.isArray(body.activities) && body.activities.length > 0) {
+        store.activitiesByUser[userId] = sortActivities(
+          body.activities.map((a) => sanitizeActivityRecord(a as Partial<StudyActivityRecord>))
+        );
+      }
+
       await writeStore(store);
-      return NextResponse.json({ entries: nextList, cycleConfig: nextCycle });
+      return NextResponse.json(buildUserBundle(store, userId));
     }
 
     // =========================================================================
@@ -854,27 +881,99 @@ export async function POST(req: NextRequest) {
     const currentDisciplines = [...(store.disciplinesByUser[userId] ?? [])];
     const currentPlans = [...(store.plansByUser[userId] ?? [])];
     const currentActivities = [...(store.activitiesByUser[userId] ?? [])];
+    const normalizeName = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
+    const attachDisciplineToPlan = (plansList: StudyPlan[], targetPlanId: string | null, discId: string): StudyPlan[] => {
+      if (!targetPlanId) return plansList;
+      return plansList.map((plan) => {
+        if (plan.id !== targetPlanId) return plan;
+        const nextIds = plan.disciplineIds.includes(discId)
+          ? plan.disciplineIds
+          : [...plan.disciplineIds, discId];
+        const hasInCycle = plan.cycle.items.some((item) => item.disciplineId === discId);
+        const nextCycleItems =
+          plan.organizationMode === 'cycle' && !hasInCycle
+            ? [
+                ...plan.cycle.items,
+                {
+                  id: makeId('pcyc'),
+                  disciplineId: discId,
+                  order: plan.cycle.items.length,
+                },
+              ]
+            : plan.cycle.items;
+        return {
+          ...plan,
+          disciplineIds: nextIds,
+          cycle: {
+            ...plan.cycle,
+            items: nextCycleItems,
+            isRoundCompleted: false,
+          },
+          updatedAt: nowIso,
+        };
+      });
+    };
 
     if (action === 'createDiscipline') {
-      const payload = (body.discipline ?? {}) as Partial<StudyDiscipline>;
-      const name = String(payload.name ?? '').trim();
-      if (!name) {
+      const payload = (body.discipline ?? {}) as Partial<StudyDiscipline> & { planId?: string | null };
+      const cleanName = String(payload.name ?? '').trim().replace(/\s+/g, ' ');
+      if (!cleanName) {
         return NextResponse.json({ error: 'Informe o nome da disciplina.' }, { status: 400 });
       }
-      const duplicate = currentDisciplines.find(
-        (d) => d.name.trim().toLowerCase() === name.toLowerCase()
+      const targetPlanId =
+        typeof body.planId === 'string' && body.planId.trim()
+          ? body.planId.trim()
+          : typeof payload.planId === 'string' && payload.planId.trim()
+          ? payload.planId.trim()
+          : null;
+
+      const duplicateIdx = currentDisciplines.findIndex(
+        (d) => normalizeName(d.name) === normalizeName(cleanName)
       );
-      if (duplicate) {
-        return NextResponse.json({ error: 'Já existe uma disciplina com este nome.' }, { status: 400 });
+      if (duplicateIdx >= 0) {
+        const existing = currentDisciplines[duplicateIdx];
+        if (existing.archived) {
+          const mergedSubjects = Array.from(
+            new Set([
+              ...(existing.subjects ?? []),
+              ...(Array.isArray(payload.subjects) ? payload.subjects : []),
+            ])
+          );
+          const reactivated = sanitizeDiscipline({
+            ...existing,
+            name: cleanName,
+            code: payload.code !== undefined ? payload.code : existing.code,
+            color: payload.color ?? existing.color,
+            coverStyle: payload.coverStyle ?? existing.coverStyle,
+            coverImageUrl: payload.coverImageUrl !== undefined ? payload.coverImageUrl : existing.coverImageUrl,
+            hideCoverTitle: payload.hideCoverTitle !== undefined ? payload.hideCoverTitle : existing.hideCoverTitle,
+            subjects: mergedSubjects,
+            archived: false,
+            updatedAt: nowIso,
+          });
+          currentDisciplines[duplicateIdx] = reactivated;
+          store.disciplinesByUser[userId] = currentDisciplines;
+          store.plansByUser[userId] = attachDisciplineToPlan(currentPlans, targetPlanId, reactivated.id);
+          await writeStore(store);
+          return NextResponse.json({ discipline: reactivated, ...buildUserBundle(store, userId) });
+        }
+        return NextResponse.json(
+          { error: `Já existe uma disciplina ativa chamada "${existing.name}".` },
+          { status: 400 }
+        );
       }
+
       const discipline = sanitizeDiscipline({
         ...payload,
         id: makeId('disc'),
-        name,
+        name: cleanName,
+        archived: false,
         createdAt: nowIso,
         updatedAt: nowIso,
       });
       store.disciplinesByUser[userId] = [...currentDisciplines, discipline];
+      store.plansByUser[userId] = attachDisciplineToPlan(currentPlans, targetPlanId, discipline.id);
       await writeStore(store);
       return NextResponse.json({ discipline, ...buildUserBundle(store, userId) });
     }
@@ -887,10 +986,33 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Disciplina não encontrada.' }, { status: 404 });
       }
       const prev = currentDisciplines[idx];
+      let nextName = prev.name;
+      if (patch.name !== undefined) {
+        const cleanPatchName = String(patch.name ?? '').trim().replace(/\s+/g, ' ');
+        if (!cleanPatchName) {
+          return NextResponse.json({ error: 'O nome da disciplina não pode ficar vazio.' }, { status: 400 });
+        }
+        const conflict = currentDisciplines.find(
+          (d) => d.id !== disciplineId && normalizeName(d.name) === normalizeName(cleanPatchName)
+        );
+        if (conflict) {
+          return NextResponse.json(
+            {
+              error: conflict.archived
+                ? `Já existe uma disciplina arquivada chamada "${conflict.name}". Desarquive ou exclua antes.`
+                : `Já existe outra disciplina chamada "${conflict.name}".`,
+            },
+            { status: 400 }
+          );
+        }
+        nextName = cleanPatchName;
+      }
+
       const updated = sanitizeDiscipline({
         ...prev,
         ...patch,
         id: prev.id,
+        name: nextName,
         createdAt: prev.createdAt,
         updatedAt: nowIso,
       });
@@ -932,7 +1054,7 @@ export async function POST(req: NextRequest) {
 
     if (action === 'createStudyPlan') {
       const payload = (body.plan ?? {}) as Partial<StudyPlan>;
-      const name = String(payload.name ?? '').trim();
+      const name = String(payload.name ?? '').trim().replace(/\s+/g, ' ');
       if (!name) {
         return NextResponse.json({ error: 'Informe o nome do plano de estudos.' }, { status: 400 });
       }
@@ -944,9 +1066,7 @@ export async function POST(req: NextRequest) {
         updatedAt: nowIso,
       });
       store.plansByUser[userId] = [plan, ...currentPlans];
-      if (!store.activePlanIdByUser[userId]) {
-        store.activePlanIdByUser[userId] = plan.id;
-      }
+      store.activePlanIdByUser[userId] = plan.id;
       await writeStore(store);
       return NextResponse.json({ plan, ...buildUserBundle(store, userId) });
     }

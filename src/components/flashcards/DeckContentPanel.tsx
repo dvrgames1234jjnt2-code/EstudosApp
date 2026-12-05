@@ -1318,7 +1318,7 @@ export default function DeckContentPanel({
               <button
                 type="button"
                 onClick={() => setCardViewMode('decks')}
-                title="Baralhos 3D em caixinhas animadas"
+                title="Baralhos em caixinhas animadas"
                 className={`px-2.5 py-1.5 rounded-md text-[11px] inline-flex items-center gap-1.5 transition-colors ${
                   cardViewMode === 'decks'
                     ? 'bg-blue-600 text-white font-medium'
@@ -1326,12 +1326,12 @@ export default function DeckContentPanel({
                 }`}
               >
                 <Box size={12} />
-                <span>Baralhos 3D</span>
+                <span>Baralhos</span>
               </button>
               <button
                 type="button"
                 onClick={() => setCardViewMode('cards')}
-                title="Grade de cartões 3D retangulares"
+                title="Grade de cartões retangulares"
                 className={`px-2.5 py-1.5 rounded-md text-[11px] inline-flex items-center gap-1.5 transition-colors ${
                   cardViewMode === 'cards'
                     ? 'bg-white/[0.12] text-white font-normal'
@@ -1339,7 +1339,7 @@ export default function DeckContentPanel({
                 }`}
               >
                 <LayoutGrid size={12} />
-                <span>Cartões 3D</span>
+                <span>Cartões</span>
               </button>
               <button
                 type="button"
@@ -1526,7 +1526,7 @@ export default function DeckContentPanel({
                 className="px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1"
               >
                 <Play size={11} />
-                <span>Jogar 3D</span>
+                <span>Jogar</span>
               </button>
               {selectedCardIds.size >= 2 && (
                 <button
@@ -1660,7 +1660,7 @@ export default function DeckContentPanel({
                 {cardViewMode === 'decks'
                   ? 'Passe o mouse para folhear ou clique na caixinha para abrir'
                   : cardViewMode === 'cards'
-                  ? 'Clique no cartão para girar em 3D ou classifique abaixo'
+                  ? 'Clique no cartão para girar ou classifique abaixo'
                   : 'Arraste pelo ícone lateral para mover para outro deck'}
               </span>
             </div>
@@ -1893,7 +1893,7 @@ export default function DeckContentPanel({
                         statusLabel={metrics?.unseenLabel ?? 'Nunca visto'}
                         statusTone={getCardToneFromMetrics(metrics)}
                         cardCounter={`#${String(idx + 1).padStart(2, '0')}`}
-                        hint="Clique para virar em 3D"
+                        hint="Clique para virar"
                         compact
                         className="aspect-[16/10] min-h-[195px]"
                       />
@@ -2115,7 +2115,7 @@ export default function DeckContentPanel({
                         <button
                           type="button"
                           onClick={() => onPreviewCard(card, originPath)}
-                          title="Visualizar flashcard 3D"
+                          title="Visualizar flashcard"
                           className="w-7 h-7 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors"
                         >
                           <Eye size={13} />

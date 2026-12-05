@@ -126,11 +126,17 @@ export default function StudyExecutionAndHistoryView({
   const [questionsCorrectInput, setQuestionsCorrectInput] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Filtros do histórico
   const [historySearch, setHistorySearch] = useState('');
   const [historyDiscFilter, setHistoryDiscFilter] = useState<string>('all');
   const [historyBlockFilter, setHistoryBlockFilter] = useState<StudyBlockType | 'all'>('all');
+
+  const activeDisciplines = useMemo(
+    () => disciplines.filter((d) => !d.archived),
+    [disciplines]
+  );
 
   useEffect(() => {
     if (!runningTimer) return;
@@ -172,10 +178,10 @@ export default function StudyExecutionAndHistoryView({
   }, [preselectedExecution, onClearPreselection]);
 
   useEffect(() => {
-    if (!selectedDiscId && disciplines.length > 0) {
-      setSelectedDiscId(disciplines[0].id);
+    if ((!selectedDiscId || !activeDisciplines.some((d) => d.id === selectedDiscId)) && activeDisciplines.length > 0) {
+      setSelectedDiscId(activeDisciplines[0].id);
     }
-  }, [disciplines, selectedDiscId]);
+  }, [activeDisciplines, selectedDiscId]);
 
   const disciplineById = useMemo(() => {
     const map = new Map<string, StudyDiscipline>();
@@ -266,6 +272,17 @@ export default function StudyExecutionAndHistoryView({
     e.preventDefault();
     if (!finishedDraft) return;
     const disc = disciplineById.get(finishedDraft.disciplineId);
+    const doneNum = questionsDoneInput.trim()
+      ? Math.max(0, Math.round(Number(questionsDoneInput) || 0))
+      : undefined;
+    const rawCorrect = questionsCorrectInput.trim()
+      ? Math.max(0, Math.round(Number(questionsCorrectInput) || 0))
+      : undefined;
+    if (rawCorrect !== undefined && doneNum !== undefined && rawCorrect > doneNum) {
+      setSaveError('A quantidade de acertos não pode ser maior que as questões feitas.');
+      return;
+    }
+    setSaveError(null);
     setSaving(true);
     try {
       await onSaveActivity({
@@ -284,12 +301,8 @@ export default function StudyExecutionAndHistoryView({
         endedAt: finishedDraft.endedAt,
         notes: notes.trim() || undefined,
         cycleRound: finishedDraft.cycleRound,
-        questionsDone: questionsDoneInput.trim()
-          ? Math.max(0, Math.round(Number(questionsDoneInput) || 0))
-          : undefined,
-        questionsCorrect: questionsCorrectInput.trim()
-          ? Math.max(0, Math.round(Number(questionsCorrectInput) || 0))
-          : undefined,
+        questionsDone: doneNum,
+        questionsCorrect: rawCorrect,
       });
       setFinishedDraft(null);
       setSubject('');
@@ -297,6 +310,8 @@ export default function StudyExecutionAndHistoryView({
       setQuestionsDoneInput('');
       setQuestionsCorrectInput('');
       setNotes('');
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Erro ao salvar atividade.');
     } finally {
       setSaving(false);
     }
@@ -370,7 +385,7 @@ export default function StudyExecutionAndHistoryView({
         {/* Estado 1: Preparar e iniciar cronômetro */}
         {!runningTimer && !finishedDraft && (
           <>
-            {disciplines.length === 0 ? (
+            {activeDisciplines.length === 0 ? (
               <div className="rounded-xl border border-dashed border-white/[0.12] p-6 text-center space-y-3">
                 <p className="text-sm text-slate-300 font-medium">
                   Cadastre sua primeira disciplina antes de iniciar uma execução.
@@ -395,7 +410,7 @@ export default function StudyExecutionAndHistoryView({
                       onChange={(e) => setSelectedDiscId(e.target.value)}
                       className="w-full rounded-lg bg-[#16181d] border border-white/[0.09] px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
                     >
-                      {disciplines.map((d) => (
+                      {activeDisciplines.map((d) => (
                         <option key={d.id} value={d.id}>
                           {d.name}
                         </option>
@@ -642,6 +657,8 @@ export default function StudyExecutionAndHistoryView({
                 className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-3 py-2 text-xs text-white focus:outline-none"
               />
             </div>
+
+            {saveError && <p className="text-xs text-rose-400">{saveError}</p>}
 
             <div className="flex justify-end gap-2">
               <button

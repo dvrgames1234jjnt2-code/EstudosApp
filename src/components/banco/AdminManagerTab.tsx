@@ -2571,7 +2571,7 @@ export default function AdminManagerTab({
                         </div>
                         <div>
                           <label className="text-[11px] text-slate-400 block mb-1">
-                            Cor da Capa 3D
+                            Cor da Capa
                           </label>
                           <select
                             value={ovPaletteIdx}

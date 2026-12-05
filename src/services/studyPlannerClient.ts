@@ -154,6 +154,8 @@ export interface StudyPlannerBundle {
   plans?: StudyPlan[];
   activePlanId?: string | null;
   activities?: StudyActivityRecord[];
+  discipline?: StudyDiscipline;
+  plan?: StudyPlan;
 }
 
 export function readDisciplinesCache(userId?: string | null): StudyDiscipline[] {
@@ -307,21 +309,25 @@ export async function fetchStudyPlannerBundle(
     const serverEmpty =
       serverEntries.length === 0 &&
       serverCycle.items.length === 0 &&
-      serverCycle.weeklySlots.length === 0;
+      serverCycle.weeklySlots.length === 0 &&
+      serverDisciplines.length === 0 &&
+      serverPlans.length === 0 &&
+      serverActivities.length === 0;
     const localHasData =
       localEntries.length > 0 ||
       localCycle.items.length > 0 ||
-      localCycle.weeklySlots.length > 0;
+      localCycle.weeklySlots.length > 0 ||
+      localDisciplines.length > 0 ||
+      localPlans.length > 0 ||
+      localActivities.length > 0;
 
     if (serverEmpty && localHasData) {
-      const synced = await apiSyncStudyPlannerBundle(uid, localEntries, localCycle);
-      return {
-        ...synced,
-        disciplines: serverDisciplines,
-        plans: serverPlans,
-        activePlanId: serverActivePlanId,
-        activities: serverActivities,
-      };
+      return await apiSyncStudyPlannerBundle(uid, localEntries, localCycle, {
+        disciplines: localDisciplines,
+        plans: localPlans,
+        activePlanId: localActivePlanId,
+        activities: localActivities,
+      });
     }
 
     const bundle: StudyPlannerBundle = {
@@ -372,6 +378,8 @@ async function postPlannerAction(
   }
   const data = (await res.json()) as Partial<StudyPlannerBundle> & {
     entry?: StudyPlanEntry;
+    discipline?: StudyDiscipline;
+    plan?: StudyPlan;
   };
   const entries = Array.isArray(data.entries) ? data.entries : readStudyPlannerCache(uid);
   const cycleConfig = data.cycleConfig ?? readStudyCycleCache(uid);
@@ -392,6 +400,8 @@ async function postPlannerAction(
     plans,
     activePlanId,
     activities,
+    discipline: data.discipline,
+    plan: data.plan,
   };
   persistBundleCaches(uid, bundle);
   return bundle;
@@ -478,16 +488,30 @@ export async function apiAdvanceCycleIndex(
 export async function apiSyncStudyPlannerBundle(
   userId: string | null | undefined,
   entries: StudyPlanEntry[],
-  cycleConfig: StudyCycleConfig
+  cycleConfig: StudyCycleConfig,
+  extra?: {
+    disciplines?: StudyDiscipline[];
+    plans?: StudyPlan[];
+    activePlanId?: string | null;
+    activities?: StudyActivityRecord[];
+  }
 ): Promise<StudyPlannerBundle> {
   try {
     return await postPlannerAction(userId, {
       action: 'syncEntries',
       entries,
       cycleConfig,
+      ...(extra ?? {}),
     });
   } catch {
-    return { entries, cycleConfig };
+    return {
+      entries,
+      cycleConfig,
+      disciplines: extra?.disciplines,
+      plans: extra?.plans,
+      activePlanId: extra?.activePlanId,
+      activities: extra?.activities,
+    };
   }
 }
 
@@ -505,9 +529,11 @@ export async function apiCreateDiscipline(
     coverImageUrl?: string;
     hideCoverTitle?: boolean;
     subjects?: string[];
+    planId?: string | null;
   }
 ): Promise<StudyPlannerBundle> {
-  return postPlannerAction(userId, { action: 'createDiscipline', discipline });
+  const { planId, ...discPayload } = discipline;
+  return postPlannerAction(userId, { action: 'createDiscipline', discipline: discPayload, planId });
 }
 
 export async function apiUpdateDiscipline(

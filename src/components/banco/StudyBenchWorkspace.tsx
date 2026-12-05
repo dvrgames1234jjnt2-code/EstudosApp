@@ -52,7 +52,8 @@ interface StudyBenchWorkspaceProps {
     coverImageUrl?: string;
     hideCoverTitle?: boolean;
     subjects?: string[];
-  }) => Promise<void>;
+    planId?: string | null;
+  }) => Promise<StudyDiscipline | void>;
   onUpdateDiscipline: (id: string, patch: Partial<StudyDiscipline>) => Promise<void>;
   onDeleteDiscipline: (id: string) => Promise<void>;
   onCreatePlan: (plan: Partial<StudyPlan>) => Promise<void>;
@@ -63,6 +64,7 @@ interface StudyBenchWorkspaceProps {
   onSaveActivity: (activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>) => Promise<void>;
   onUpdateActivity?: (activityId: string, patch: Partial<StudyActivityRecord>) => Promise<void>;
   onDeleteActivity: (activityId: string) => Promise<void>;
+  onImportBankDisciplines?: () => Promise<number>;
   onOpenFullPlanner: () => void;
 }
 
@@ -80,11 +82,14 @@ export default function StudyBenchWorkspace({
   onSaveActivity,
   onUpdateActivity,
   onDeleteActivity,
+  onImportBankDisciplines,
   onOpenFullPlanner,
 }: StudyBenchWorkspaceProps) {
   const [selectedDisciplineId, setSelectedDisciplineId] = useState<string | null>(null);
   const [editingDisciplineOpen, setEditingDisciplineOpen] = useState(false);
   const [showArchivedList, setShowArchivedList] = useState(false);
+  const [showAllInCarousel, setShowAllInCarousel] = useState(false);
+  const [importingBank, setImportingBank] = useState(false);
 
   // Comparativo de desempenho por matéria (Gráfico Rosca Animado)
   const [chartMetric, setChartMetric] = useState<'time' | 'questions'>('time');
@@ -99,13 +104,28 @@ export default function StudyBenchWorkspace({
   const [newDiscCover, setNewDiscCover] = useState<StudyBookCoverStyle>('classic');
   const [newDiscCoverImageUrl, setNewDiscCoverImageUrl] = useState('');
   const [newDiscHideTitle, setNewDiscHideTitle] = useState(false);
+  const [newDiscIncludeInPlan, setNewDiscIncludeInPlan] = useState(true);
+  const [discBusy, setDiscBusy] = useState(false);
+  const [discError, setDiscError] = useState<string | null>(null);
   const [newSubjectInput, setNewSubjectInput] = useState('');
+
+  // Rascunhos do painel Editar Matéria
+  const [editName, setEditName] = useState('');
+  const [editCode, setEditCode] = useState('');
+  const [editCoverStyle, setEditCoverStyle] = useState<StudyBookCoverStyle>('classic');
+  const [editColor, setEditColor] = useState('sky');
+  const [editCoverImageUrl, setEditCoverImageUrl] = useState('');
+  const [editHideCoverTitle, setEditHideCoverTitle] = useState(false);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const [showNewPlan, setShowNewPlan] = useState(false);
   const [newPlanName, setNewPlanName] = useState('');
   const [newPlanMode, setNewPlanMode] = useState<StudyPlanOrganizationMode>('cycle');
   const [newPlanRepeat, setNewPlanRepeat] = useState<StudyCycleRepeatMode>('auto_loop');
   const [newPlanCoverImageUrl, setNewPlanCoverImageUrl] = useState('');
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
 
   // Registro rápido de atividade na matéria selecionada (realizada ou programada)
   const [showRegisterForm, setShowRegisterForm] = useState(false);
@@ -117,10 +137,11 @@ export default function StudyBenchWorkspace({
   const [regQuestionsCorrect, setRegQuestionsCorrect] = useState('');
   const [regMood, setRegMood] = useState<StudyMoodType>('disciplinado');
   const [regObjective, setRegObjective] = useState('');
-  const [regPlannedDate, setRegPlannedDate] = useState(() => formatLocalDateKey(new Date()));
+  const [regPlannedDate, setRegPlannedDate] = useState('');
   const [regActualDate, setRegActualDate] = useState(() => formatLocalDateKey(new Date()));
   const [regNotes, setRegNotes] = useState('');
   const [savingReg, setSavingReg] = useState(false);
+  const [regError, setRegError] = useState<string | null>(null);
 
   // Filtros do histórico (por padrão filtra pela matéria selecionada no carrossel)
   const [onlySelectedDiscipline, setOnlySelectedDiscipline] = useState(true);
@@ -167,7 +188,7 @@ export default function StudyBenchWorkspace({
     [plans, activePlanId]
   );
 
-  const carouselDisciplines = useMemo(() => {
+  const planFilteredDisciplines = useMemo(() => {
     if (activePlan && activePlan.disciplineIds.length > 0) {
       const idSet = new Set(activePlan.disciplineIds);
       const filtered = activeDisciplines.filter((d) => idSet.has(d.id));
@@ -175,6 +196,11 @@ export default function StudyBenchWorkspace({
     }
     return activeDisciplines;
   }, [activePlan, activeDisciplines]);
+
+  const carouselDisciplines = useMemo(() => {
+    if (showAllInCarousel) return activeDisciplines;
+    return planFilteredDisciplines;
+  }, [showAllInCarousel, activeDisciplines, planFilteredDisciplines]);
 
   useEffect(() => {
     if (carouselDisciplines.length === 0) {
@@ -191,6 +217,17 @@ export default function StudyBenchWorkspace({
     [carouselDisciplines, selectedDisciplineId]
   );
 
+  useEffect(() => {
+    if (!selectedDiscipline) return;
+    setEditName(selectedDiscipline.name);
+    setEditCode(selectedDiscipline.code ?? '');
+    setEditCoverStyle(selectedDiscipline.coverStyle ?? 'classic');
+    setEditColor(selectedDiscipline.color ?? 'sky');
+    setEditCoverImageUrl(selectedDiscipline.coverImageUrl ?? '');
+    setEditHideCoverTitle(Boolean(selectedDiscipline.hideCoverTitle));
+    setEditError(null);
+  }, [selectedDiscipline?.id, editingDisciplineOpen]);
+
   const cycleCurrentDisciplineId = useMemo(() => {
     if (!activePlan || activePlan.organizationMode !== 'cycle' || activePlan.cycle.isRoundCompleted) {
       return null;
@@ -200,59 +237,149 @@ export default function StudyBenchWorkspace({
 
   const handleCreateQuickDiscipline = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newDiscName.trim()) return;
-    await onCreateDiscipline({
-      name: newDiscName.trim(),
-      code: newDiscCode.trim() || undefined,
-      color: newDiscColor,
-      coverStyle: newDiscCover,
-      coverImageUrl: newDiscCoverImageUrl.trim() || undefined,
-      hideCoverTitle: newDiscHideTitle,
-    });
-    setNewDiscName('');
-    setNewDiscCode('');
-    setNewDiscCoverImageUrl('');
-    setNewDiscHideTitle(false);
-    setShowNewDisc(false);
+    const trimmed = newDiscName.trim();
+    if (!trimmed) {
+      setDiscError('Informe o nome da disciplina.');
+      return;
+    }
+    setDiscBusy(true);
+    setDiscError(null);
+    try {
+      const linkPlanId = newDiscIncludeInPlan && activePlan ? activePlan.id : null;
+      const created = await onCreateDiscipline({
+        name: trimmed,
+        code: newDiscCode.trim() || undefined,
+        color: newDiscColor,
+        coverStyle: newDiscCover,
+        coverImageUrl: newDiscCoverImageUrl.trim() || undefined,
+        hideCoverTitle: newDiscHideTitle,
+        planId: linkPlanId,
+      });
+      if (created?.id) {
+        if (!linkPlanId && activePlan && activePlan.disciplineIds.length > 0) {
+          setShowAllInCarousel(true);
+        }
+        setSelectedDisciplineId(created.id);
+      }
+      setNewDiscName('');
+      setNewDiscCode('');
+      setNewDiscCoverImageUrl('');
+      setNewDiscHideTitle(false);
+      setShowNewDisc(false);
+    } catch (err) {
+      setDiscError(err instanceof Error ? err.message : 'Erro ao criar disciplina.');
+    } finally {
+      setDiscBusy(false);
+    }
+  };
+
+  const handleSaveDisciplineEdits = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!selectedDiscipline) return;
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      setEditError('O nome da matéria não pode ficar vazio.');
+      return;
+    }
+    setEditBusy(true);
+    setEditError(null);
+    try {
+      await onUpdateDiscipline(selectedDiscipline.id, {
+        name: trimmedName,
+        code: editCode.trim(),
+        coverStyle: editCoverStyle,
+        color: editColor,
+        coverImageUrl: editCoverImageUrl.trim(),
+        hideCoverTitle: editHideCoverTitle,
+      });
+      setEditingDisciplineOpen(false);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Erro ao atualizar matéria.');
+    } finally {
+      setEditBusy(false);
+    }
   };
 
   const handleAddSubjectToSelected = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDiscipline || !newSubjectInput.trim()) return;
-    const next = Array.from(
-      new Set([...(selectedDiscipline.subjects ?? []), newSubjectInput.trim()])
-    );
-    await onUpdateDiscipline(selectedDiscipline.id, { subjects: next });
-    setNewSubjectInput('');
+    setEditError(null);
+    setEditBusy(true);
+    try {
+      const next = Array.from(
+        new Set([...(selectedDiscipline.subjects ?? []), newSubjectInput.trim()])
+      );
+      await onUpdateDiscipline(selectedDiscipline.id, { subjects: next });
+      setNewSubjectInput('');
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Erro ao incluir assunto.');
+    } finally {
+      setEditBusy(false);
+    }
   };
 
   const handleCreateQuickPlan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPlanName.trim()) return;
-    const discIds = activeDisciplines.map((d) => d.id);
-    await onCreatePlan({
-      name: newPlanName.trim(),
-      coverImageUrl: newPlanCoverImageUrl.trim() || undefined,
-      organizationMode: newPlanMode,
-      disciplineIds: discIds,
-      cycle: {
-        items: discIds.map((id, idx) => ({ id: `pcyc_${idx}_${Date.now()}`, disciplineId: id, order: idx })),
-        currentIndex: 0,
-        currentRound: 1,
-        repeatMode: newPlanRepeat,
-        isRoundCompleted: false,
-      },
-      schedule: [],
-    });
-    setNewPlanName('');
-    setNewPlanCoverImageUrl('');
-    setShowNewPlan(false);
+    const trimmed = newPlanName.trim();
+    if (!trimmed) {
+      setPlanError('Informe o nome do plano de estudos.');
+      return;
+    }
+    setPlanBusy(true);
+    setPlanError(null);
+    try {
+      const discIds = activeDisciplines.map((d) => d.id);
+      await onCreatePlan({
+        name: trimmed,
+        coverImageUrl: newPlanCoverImageUrl.trim() || undefined,
+        organizationMode: newPlanMode,
+        disciplineIds: discIds,
+        cycle: {
+          items: discIds.map((id, idx) => ({ id: `pcyc_${idx}_${Date.now()}`, disciplineId: id, order: idx })),
+          currentIndex: 0,
+          currentRound: 1,
+          repeatMode: newPlanRepeat,
+          isRoundCompleted: false,
+        },
+        schedule: [],
+      });
+      setNewPlanName('');
+      setNewPlanCoverImageUrl('');
+      setShowNewPlan(false);
+    } catch (err) {
+      setPlanError(err instanceof Error ? err.message : 'Erro ao criar plano.');
+    } finally {
+      setPlanBusy(false);
+    }
+  };
+
+  const handleImportFromBank = async () => {
+    if (!onImportBankDisciplines || importingBank) return;
+    setImportingBank(true);
+    setDiscError(null);
+    try {
+      await onImportBankDisciplines();
+    } catch (err) {
+      setDiscError(err instanceof Error ? err.message : 'Erro ao importar matérias do banco.');
+    } finally {
+      setImportingBank(false);
+    }
   };
 
   const handleSaveManualActivity = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDiscipline) return;
     const mins = Math.max(1, Math.round(Number(regMinutes) || 0));
+    const qDone = regQuestionsDone.trim()
+      ? Math.max(0, Math.round(Number(regQuestionsDone) || 0))
+      : undefined;
+    const qCorrect = regQuestionsCorrect.trim()
+      ? Math.max(0, Math.round(Number(regQuestionsCorrect) || 0))
+      : undefined;
+    if (qDone !== undefined && qCorrect !== undefined && qCorrect > qDone) {
+      setRegError('Acertos não podem ser maiores que o total de questões.');
+      return;
+    }
     const nowIso = new Date().toISOString();
     const startIso = new Date(Date.now() - mins * 60000).toISOString();
     const plannedDate = regPlannedDate.trim() || null;
@@ -260,6 +387,7 @@ export default function StudyBenchWorkspace({
       regMode === 'planned'
         ? regActualDate.trim() || null
         : regActualDate.trim() || formatLocalDateKey(new Date());
+    setRegError(null);
     setSavingReg(true);
     try {
       await onSaveActivity({
@@ -278,19 +406,18 @@ export default function StudyBenchWorkspace({
         endedAt: nowIso,
         notes: regNotes.trim() || undefined,
         cycleRound: activePlan?.organizationMode === 'cycle' ? activePlan.cycle.currentRound : null,
-        questionsDone: regQuestionsDone.trim()
-          ? Math.max(0, Math.round(Number(regQuestionsDone) || 0))
-          : undefined,
-        questionsCorrect: regQuestionsCorrect.trim()
-          ? Math.max(0, Math.round(Number(regQuestionsCorrect) || 0))
-          : undefined,
+        questionsDone: qDone,
+        questionsCorrect: qCorrect,
       });
       setRegSubject('');
       setRegObjective('');
       setRegQuestionsDone('');
       setRegQuestionsCorrect('');
       setRegNotes('');
+      setRegPlannedDate('');
       setShowRegisterForm(false);
+    } catch (err) {
+      setRegError(err instanceof Error ? err.message : 'Erro ao registrar atividade.');
     } finally {
       setSavingReg(false);
     }
@@ -786,7 +913,10 @@ export default function StudyBenchWorkspace({
           )}
           <button
             type="button"
-            onClick={() => setShowNewPlan((v) => !v)}
+            onClick={() => {
+              setPlanError(null);
+              setShowNewPlan((v) => !v);
+            }}
             className="btn-carton px-2.5 py-1.5 bg-white/[0.03] hover:bg-white/[0.07] text-xs font-light text-slate-200 inline-flex items-center gap-1"
           >
             <Plus size={12} />
@@ -794,12 +924,32 @@ export default function StudyBenchWorkspace({
           </button>
           <button
             type="button"
-            onClick={() => setShowNewDisc((v) => !v)}
+            onClick={() => {
+              setDiscError(null);
+              setShowNewDisc((v) => !v);
+            }}
             className="btn-carton px-2.5 py-1.5 bg-white/[0.03] hover:bg-white/[0.07] text-xs font-light text-slate-200 inline-flex items-center gap-1"
           >
             <Plus size={12} />
             Disciplina
           </button>
+          {activePlan && activeDisciplines.length > planFilteredDisciplines.length && (
+            <button
+              type="button"
+              onClick={() => setShowAllInCarousel((v) => !v)}
+              className={`btn-carton px-2.5 py-1.5 text-xs font-light inline-flex items-center gap-1 ${
+                showAllInCarousel
+                  ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                  : 'bg-white/[0.03] hover:bg-white/[0.07] text-slate-300'
+              }`}
+              title="Alternar entre matérias do plano ativo e todas as matérias cadastradas"
+            >
+              <Layers size={12} />
+              {showAllInCarousel
+                ? `Todas (${activeDisciplines.length})`
+                : `No plano (${planFilteredDisciplines.length}/${activeDisciplines.length})`}
+            </button>
+          )}
           {selectedDiscipline && (
             <button
               type="button"
@@ -932,18 +1082,27 @@ export default function StudyBenchWorkspace({
           <div className="sm:col-span-2 flex gap-2">
             <button
               type="submit"
-              className="flex-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white"
+              disabled={discBusy}
+              className="flex-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white"
             >
-              Criar
+              {discBusy ? 'Salvando...' : 'Criar'}
             </button>
             <button
               type="button"
-              onClick={() => setShowNewDisc(false)}
+              onClick={() => {
+                setDiscError(null);
+                setShowNewDisc(false);
+              }}
               className="px-2 py-1.5 text-xs text-slate-400 hover:text-white"
             >
               Fechar
             </button>
           </div>
+          {discError && (
+            <div className="sm:col-span-12 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300">
+              {discError}
+            </div>
+          )}
           <div className="sm:col-span-12 flex flex-wrap items-center gap-3 pt-1 border-t border-white/[0.06]">
             <label className="px-2.5 py-1 rounded-lg border border-white/[0.1] bg-[#0c1322] hover:bg-white/[0.05] text-[11px] text-slate-200 inline-flex items-center gap-1.5 cursor-pointer">
               <ImagePlus size={12} />
@@ -966,6 +1125,17 @@ export default function StudyBenchWorkspace({
               placeholder="Ou cole a URL da imagem de capa..."
               className="flex-1 min-w-[200px] rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1 text-[11px] text-white focus:outline-none"
             />
+            {activePlan && (
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newDiscIncludeInPlan}
+                  onChange={(e) => setNewDiscIncludeInPlan(e.target.checked)}
+                  className="rounded border-white/20 bg-[#0c1322] text-emerald-500 focus:ring-0"
+                />
+                <span>Incluir em &ldquo;{activePlan.name}&rdquo;</span>
+              </label>
+            )}
             <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
@@ -1021,18 +1191,27 @@ export default function StudyBenchWorkspace({
           <div className="sm:col-span-2 flex gap-2">
             <button
               type="submit"
-              className="flex-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white"
+              disabled={planBusy}
+              className="flex-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-medium text-white"
             >
-              Criar
+              {planBusy ? 'Salvando...' : 'Criar'}
             </button>
             <button
               type="button"
-              onClick={() => setShowNewPlan(false)}
+              onClick={() => {
+                setPlanError(null);
+                setShowNewPlan(false);
+              }}
               className="px-2 py-1.5 text-xs text-slate-400 hover:text-white"
             >
               Fechar
             </button>
           </div>
+          {planError && (
+            <div className="sm:col-span-12 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300">
+              {planError}
+            </div>
+          )}
           <div className="sm:col-span-12 flex flex-wrap items-center gap-2 pt-1 border-t border-white/[0.06]">
             <label className="px-2.5 py-1 rounded-lg border border-white/[0.1] bg-[#0c1322] hover:bg-white/[0.05] text-[11px] text-slate-200 inline-flex items-center gap-1.5 cursor-pointer">
               <ImagePlus size={12} />
@@ -1080,17 +1259,35 @@ export default function StudyBenchWorkspace({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-3">
+            <form onSubmit={handleSaveDisciplineEdits} className="space-y-3">
+              <div className="grid grid-cols-12 gap-2">
+                <div className="col-span-8">
+                  <label className="block text-[10px] text-slate-400 mb-1">Nome da matéria</label>
+                  <input
+                    type="text"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div className="col-span-4">
+                  <label className="block text-[10px] text-slate-400 mb-1">Código</label>
+                  <input
+                    type="text"
+                    value={editCode}
+                    onChange={(e) => setEditCode(e.target.value)}
+                    placeholder="Ex: CB"
+                    className="w-full rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white uppercase focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[10px] text-slate-400 mb-1">Capa</label>
                   <select
-                    value={selectedDiscipline.coverStyle ?? 'classic'}
-                    onChange={(e) =>
-                      onUpdateDiscipline(selectedDiscipline.id, {
-                        coverStyle: e.target.value as StudyBookCoverStyle,
-                      })
-                    }
+                    value={editCoverStyle}
+                    onChange={(e) => setEditCoverStyle(e.target.value as StudyBookCoverStyle)}
                     className="w-full rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none"
                   >
                     {BOOK_COVER_STYLE_OPTIONS.map((c) => (
@@ -1107,13 +1304,9 @@ export default function StudyBenchWorkspace({
                       <button
                         key={c.id}
                         type="button"
-                        onClick={() =>
-                          onUpdateDiscipline(selectedDiscipline.id, { color: c.id })
-                        }
+                        onClick={() => setEditColor(c.id)}
                         className={`w-4 h-4 rounded-full ${c.dotCls} ${
-                          selectedDiscipline.color === c.id
-                            ? 'ring-2 ring-white scale-110'
-                            : 'opacity-60'
+                          editColor === c.id ? 'ring-2 ring-white scale-110' : 'opacity-60'
                         }`}
                         title={c.label}
                       />
@@ -1135,16 +1328,14 @@ export default function StudyBenchWorkspace({
                         const file = e.target.files?.[0];
                         if (!file) return;
                         const dataUrl = await resizeImageFileToDataUrl(file);
-                        await onUpdateDiscipline(selectedDiscipline.id, { coverImageUrl: dataUrl });
+                        setEditCoverImageUrl(dataUrl);
                       }}
                     />
                   </label>
-                  {selectedDiscipline.coverImageUrl && (
+                  {editCoverImageUrl && (
                     <button
                       type="button"
-                      onClick={() =>
-                        onUpdateDiscipline(selectedDiscipline.id, { coverImageUrl: '' })
-                      }
+                      onClick={() => setEditCoverImageUrl('')}
                       className="text-[11px] text-rose-300 hover:text-rose-200"
                     >
                       Remover imagem
@@ -1153,34 +1344,33 @@ export default function StudyBenchWorkspace({
                 </div>
                 <input
                   type="url"
-                  value={
-                    selectedDiscipline.coverImageUrl?.startsWith('data:')
-                      ? ''
-                      : selectedDiscipline.coverImageUrl ?? ''
-                  }
-                  onChange={(e) =>
-                    onUpdateDiscipline(selectedDiscipline.id, {
-                      coverImageUrl: e.target.value,
-                    })
-                  }
+                  value={editCoverImageUrl.startsWith('data:') ? '' : editCoverImageUrl}
+                  onChange={(e) => setEditCoverImageUrl(e.target.value)}
                   placeholder="Ou cole a URL da imagem para atualizar a capa..."
                   className="w-full rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1.5 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
                 />
-                <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(selectedDiscipline.hideCoverTitle)}
-                    onChange={(e) =>
-                      onUpdateDiscipline(selectedDiscipline.id, {
-                        hideCoverTitle: e.target.checked,
-                      })
-                    }
-                    className="rounded border-white/20 bg-[#0c1322] text-blue-600 focus:ring-0"
-                  />
-                  <span>Ocultar nome da matéria na capa</span>
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={editHideCoverTitle}
+                      onChange={(e) => setEditHideCoverTitle(e.target.checked)}
+                      className="rounded border-white/20 bg-[#0c1322] text-blue-600 focus:ring-0"
+                    />
+                    <span>Ocultar nome da matéria na capa</span>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={editBusy}
+                    className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white inline-flex items-center gap-1.5"
+                  >
+                    <Save size={12} />
+                    {editBusy ? 'Salvando...' : 'Salvar alterações'}
+                  </button>
+                </div>
+                {editError && <p className="text-xs text-rose-400">{editError}</p>}
               </div>
-            </div>
+            </form>
 
             <div className="space-y-3">
               <form onSubmit={handleAddSubjectToSelected} className="flex gap-2">
@@ -1193,7 +1383,8 @@ export default function StudyBenchWorkspace({
                 />
                 <button
                   type="submit"
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white"
+                  disabled={editBusy}
+                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white"
                 >
                   Incluir
                 </button>
@@ -1225,8 +1416,12 @@ export default function StudyBenchWorkspace({
                 <button
                   type="button"
                   onClick={async () => {
-                    await onUpdateDiscipline(selectedDiscipline.id, { archived: true });
-                    setEditingDisciplineOpen(false);
+                    try {
+                      await onUpdateDiscipline(selectedDiscipline.id, { archived: true });
+                      setEditingDisciplineOpen(false);
+                    } catch (err) {
+                      setEditError(err instanceof Error ? err.message : 'Erro ao arquivar.');
+                    }
                   }}
                   className="text-xs text-slate-400 hover:text-amber-300 inline-flex items-center gap-1"
                 >
@@ -1236,8 +1431,12 @@ export default function StudyBenchWorkspace({
                 <button
                   type="button"
                   onClick={async () => {
-                    await onDeleteDiscipline(selectedDiscipline.id);
-                    setEditingDisciplineOpen(false);
+                    try {
+                      await onDeleteDiscipline(selectedDiscipline.id);
+                      setEditingDisciplineOpen(false);
+                    } catch (err) {
+                      setEditError(err instanceof Error ? err.message : 'Erro ao excluir.');
+                    }
                   }}
                   className="text-xs text-slate-400 hover:text-rose-400 inline-flex items-center gap-1"
                 >
@@ -1257,6 +1456,32 @@ export default function StudyBenchWorkspace({
         onSelectDiscipline={(id) => setSelectedDisciplineId(id)}
         cycleCurrentDisciplineId={cycleCurrentDisciplineId}
         rightPanel={comparativeDonutPanel}
+        emptyStateActions={
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDiscError(null);
+                setShowNewDisc(true);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-medium text-white inline-flex items-center gap-1.5"
+            >
+              <Plus size={13} />
+              Cadastrar disciplina
+            </button>
+            {onImportBankDisciplines && (
+              <button
+                type="button"
+                disabled={importingBank}
+                onClick={handleImportFromBank}
+                className="px-3.5 py-2 rounded-xl border border-white/[0.16] bg-[#131b2e] hover:bg-[#1a253d] disabled:opacity-50 text-xs font-medium text-slate-200 inline-flex items-center gap-1.5"
+              >
+                <Layers size={13} />
+                {importingBank ? 'Importando...' : 'Importar matérias do banco'}
+              </button>
+            )}
+          </div>
+        }
       />
 
       {/* ── LINHA INFERIOR: HISTÓRICO RECENTE LIMPO (7 COLS) + RESUMO GERAL (5 COLS) ── */}
@@ -1451,6 +1676,10 @@ export default function StudyBenchWorkspace({
               </div>
             </div>
 
+            {regError && (
+              <p className="text-xs text-rose-400">{regError}</p>
+            )}
+
             <div className="flex items-center justify-between gap-2">
               <input
                 type="text"
@@ -1461,7 +1690,10 @@ export default function StudyBenchWorkspace({
               />
               <button
                 type="button"
-                onClick={() => setShowRegisterForm(false)}
+                onClick={() => {
+                  setRegError(null);
+                  setShowRegisterForm(false);
+                }}
                 className="px-3 py-1.5 text-xs font-light text-slate-400 hover:text-white"
               >
                 Cancelar

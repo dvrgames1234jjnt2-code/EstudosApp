@@ -2,7 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { ChevronLeft, ChevronRight, Repeat, Search, X } from 'lucide-react';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { BookOpen, ChevronLeft, ChevronRight, Repeat, Search, X } from 'lucide-react';
 import {
   getDisciplineColorMeta,
   type StudyBookCoverStyle,
@@ -15,6 +16,7 @@ interface StudyDesk3DCarouselProps {
   onSelectDiscipline: (disciplineId: string) => void;
   cycleCurrentDisciplineId?: string | null;
   rightPanel?: React.ReactNode;
+  emptyStateActions?: React.ReactNode;
 }
 
 function createWoodTexture(): THREE.CanvasTexture {
@@ -245,6 +247,7 @@ export default function StudyDesk3DCarousel({
   onSelectDiscipline,
   cycleCurrentDisciplineId,
   rightPanel,
+  emptyStateActions,
 }: StudyDesk3DCarouselProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -322,75 +325,101 @@ export default function StudyDesk3DCarousel({
     scene.background = new THREE.Color('#0c1322');
     scene.fog = new THREE.FogExp2('#0c1322', 0.04);
 
-    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 50);
-    camera.position.set(0, 1.38, 3.85);
-    camera.lookAt(0, 0.72, -0.55);
+    const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 50);
+    camera.position.set(0, 1.52, 4.15);
+    camera.lookAt(0, 0.70, -0.75);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // Probe de software WebGL para evitar travamento em dispositivos sem GPU
+    let isSoftwareGl = false;
+    try {
+      const probeCanvas = document.createElement('canvas');
+      const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
+      const dbg = gl?.getExtension('WEBGL_debug_renderer_info');
+      const gpuStr = dbg && gl ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+      isSoftwareGl = /SwiftShader|llvmpipe|Software Rasterizer/i.test(gpuStr);
+    } catch {
+      isSoftwareGl = false;
+    }
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = true;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.28;
+    renderer.toneMappingExposure = 1.24;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.35;
+    pmremGenerator.dispose();
+
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+
     // Iluminação quente de mesa de estudos com contraste elegante
-    const ambient = new THREE.AmbientLight('#dbeafe', 0.38);
+    const ambient = new THREE.AmbientLight('#dbeafe', 0.36);
     scene.add(ambient);
 
-    const hemi = new THREE.HemisphereLight('#f8fafc', '#3b2416', 1.15);
+    const hemi = new THREE.HemisphereLight('#f8fafc', '#3b2416', 1.1);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#fff2dc', 2.4);
+    const keyLight = new THREE.DirectionalLight('#fff2dc', 2.3);
     keyLight.position.set(2.2, 4.6, 4.8);
-    keyLight.castShadow = true;
+    keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(2048, 2048);
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 16;
-    keyLight.shadow.camera.left = -5;
-    keyLight.shadow.camera.right = 5;
-    keyLight.shadow.camera.top = 4;
-    keyLight.shadow.camera.bottom = -4;
+    keyLight.shadow.camera.far = 18;
+    keyLight.shadow.camera.left = -5.5;
+    keyLight.shadow.camera.right = 5.5;
+    keyLight.shadow.camera.top = 4.5;
+    keyLight.shadow.camera.bottom = -4.5;
     keyLight.shadow.bias = -0.0005;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight('#bae6fd', 1.05);
+    const fillLight = new THREE.DirectionalLight('#bae6fd', 1.0);
     fillLight.position.set(-3.2, 2.6, 4.0);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight('#fde68a', 0.75);
+    const rimLight = new THREE.DirectionalLight('#fde68a', 0.72);
     rimLight.position.set(0.5, 3.2, -3.8);
     scene.add(rimLight);
 
-    // Mesa de madeira com leve brilho quente
+    // Mesa de madeira ampla sem vãos laterais nem no fundo
     const woodTex = createWoodTexture();
-    const deskGeo = new THREE.BoxGeometry(16, 0.24, 8);
+    woodTex.anisotropy = maxAniso;
+    const deskGeo = new THREE.BoxGeometry(24, 0.24, 13);
     const deskMat = new THREE.MeshStandardMaterial({
       map: woodTex,
-      roughness: 0.38,
-      metalness: 0.08,
+      roughness: 0.4,
+      metalness: 0.06,
     });
     const desk = new THREE.Mesh(deskGeo, deskMat);
-    desk.position.set(0, -0.12, -0.4);
+    desk.position.set(0, -0.12, -1.8);
     desk.receiveShadow = true;
     scene.add(desk);
 
-    // Parede atrás escura e suave
+    // Parede atrás suficientemente recuada para nunca atravessar o prato giratório (fundo em Z=-4.62)
     const wallMat = new THREE.MeshStandardMaterial({
       color: '#0e172a',
       roughness: 0.92,
       metalness: 0.02,
     });
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(16, 6.5, 0.2), wallMat);
-    backWall.position.set(0, 2.4, -3.55);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(24, 8, 0.2), wallMat);
+    backWall.position.set(0, 3.2, -5.4);
     backWall.receiveShadow = true;
     scene.add(backWall);
 
     // ── LUMINÁRIA ARTICULADA DE MESA (ESQUERDA, FORA DO PRATO) ──
     const lampGroup = new THREE.Group();
-    lampGroup.position.set(-2.95, 0, -0.25);
+    lampGroup.position.set(-3.22, 0, -0.35);
     scene.add(lampGroup);
 
     const lampDarkMetal = new THREE.MeshStandardMaterial({
@@ -455,7 +484,7 @@ export default function StudyDesk3DCarousel({
 
     // ── CANECA DE CAFÉ DISCRETA À DIREITA (FORA DO PRATO) ──
     const mugGroup = new THREE.Group();
-    mugGroup.position.set(2.72, 0, 0.32);
+    mugGroup.position.set(2.98, 0, 0.28);
     scene.add(mugGroup);
 
     const coasterMat = new THREE.MeshStandardMaterial({ color: '#2e1d12', roughness: 0.8 });
@@ -492,13 +521,13 @@ export default function StudyDesk3DCarousel({
     coffeeSurface.position.y = 0.266;
     mugGroup.add(coffeeSurface);
 
-    // ── VASOS DE PLANTAS AO FUNDO (ESQUERDA E DIREITA) ──
+    // ── VASOS DE PLANTAS AO FUNDO (COM FOLGA REAL DA BORDA DO PRATO) ──
     const potMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.55 });
     const soilMat = new THREE.MeshStandardMaterial({ color: '#2e1d12', roughness: 0.95 });
     const leafMat = new THREE.MeshStandardMaterial({ color: '#2d6a4f', roughness: 0.55 });
     const plantConfigs: { pos: [number, number, number]; scale: number }[] = [
-      { pos: [-2.85, 0, -1.85], scale: 0.9 },
-      { pos: [2.65, 0, -1.85], scale: 1.35 },
+      { pos: [-3.38, 0, -2.35], scale: 0.95 },
+      { pos: [3.38, 0, -2.35], scale: 1.15 },
     ];
     for (const cfg of plantConfigs) {
       const plant = new THREE.Group();
@@ -619,6 +648,7 @@ export default function StudyDesk3DCarousel({
           disc.coverImageUrl,
           disc.hideCoverTitle
         );
+        coverTex.anisotropy = maxAniso;
         textureCache.set(texKey, coverTex);
       }
 
@@ -747,9 +777,27 @@ export default function StudyDesk3DCarousel({
     };
     window.addEventListener('resize', handleResize);
 
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+
     let rafId = 0;
+    let contextLost = false;
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+      cancelAnimationFrame(rafId);
+    };
+    const handleContextRestored = () => {
+      contextLost = false;
+      animate();
+    };
+    dom.addEventListener('webglcontextlost', handleContextLost);
+    dom.addEventListener('webglcontextrestored', handleContextRestored);
 
     const animate = () => {
+      if (contextLost) return;
       rafId = requestAnimationFrame(animate);
       const list = disciplinesRef.current;
       const target = unwrappedTargetRef.current;
@@ -800,11 +848,25 @@ export default function StudyDesk3DCarousel({
     return () => {
       cancelAnimationFrame(rafId);
       dom.removeEventListener('pointerdown', handlePointerDown);
+      dom.removeEventListener('webglcontextlost', handleContextLost);
+      dom.removeEventListener('webglcontextrestored', handleContextRestored);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('resize', handleResize);
+      scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          if (!m) continue;
+          const stdMat = m as THREE.MeshStandardMaterial;
+          if (stdMat.map) stdMat.map.dispose();
+          m.dispose();
+        }
+      });
       textureCache.forEach((t) => t.dispose());
       woodTex.dispose();
+      envRT.dispose();
       renderer.dispose();
     };
   }, []);
@@ -849,23 +911,23 @@ export default function StudyDesk3DCarousel({
           className="w-full h-[430px] sm:h-[500px] cursor-grab active:cursor-grabbing select-none"
         />
 
-        {/* Filtro de matéria no canto superior esquerdo */}
+        {/* Filtro de matéria no canto superior esquerdo (sem backdrop-blur nem pílulas sobre WebGL) */}
         <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5 z-20">
           <div className="pointer-events-auto flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setSearchOpen((v) => !v)}
-              className={`btn-carton px-3 py-1 backdrop-blur text-xs font-light inline-flex items-center gap-1.5 whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-xl border text-xs font-light inline-flex items-center gap-1.5 whitespace-nowrap shadow-md transition-colors ${
                 searchOpen
-                  ? 'bg-blue-600/90 border-blue-400/60 text-white'
-                  : 'bg-[#0a101d]/85 hover:bg-[#162033] border-white/[0.15] text-slate-200'
+                  ? 'bg-blue-600 border-blue-400/60 text-white'
+                  : 'bg-[#0a101d] hover:bg-[#162033] border-white/[0.18] text-slate-200'
               }`}
             >
               <Search size={12} />
               <span>Filtrar matéria</span>
             </button>
             {isCycleActiveBook && (
-              <span className="card-carton px-2.5 py-1 bg-emerald-950/85 backdrop-blur border-emerald-400/40 text-[11px] font-light text-emerald-200 inline-flex items-center gap-1">
+              <span className="px-2.5 py-1.5 rounded-xl border bg-[#07261f] border-emerald-400/40 text-[11px] font-light text-emerald-200 inline-flex items-center gap-1 shadow-md">
                 <Repeat size={11} />
                 Atual do ciclo
               </span>
@@ -873,75 +935,95 @@ export default function StudyDesk3DCarousel({
           </div>
 
           {searchOpen && (
-              <div className="w-64 rounded-xl bg-[#0c1322]/95 backdrop-blur border border-white/[0.14] p-2 shadow-xl space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <Search size={12} className="text-slate-400 shrink-0 ml-1" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Buscar matéria..."
-                    autoFocus
-                    className="flex-1 min-w-0 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none py-1"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchOpen(false);
-                      setSearchQuery('');
-                    }}
-                    className="p-1 text-slate-400 hover:text-white"
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-                <div className="max-h-44 overflow-y-auto space-y-0.5 pr-0.5">
-                  {filteredNavList.length === 0 ? (
-                    <p className="text-[11px] text-slate-500 px-2 py-2">Nenhuma matéria.</p>
-                  ) : (
-                    filteredNavList.map((d) => {
-                      const cMeta = getDisciplineColorMeta(d.color);
-                      const isSel = d.id === selectedDiscipline?.id;
-                      return (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick={() => {
-                            onSelectDiscipline(d.id);
-                            setSearchOpen(false);
-                          }}
-                          className={`w-full text-left px-2 py-1.5 rounded text-xs flex items-center justify-between gap-2 ${
-                            isSel
-                              ? 'bg-blue-600/30 text-white'
-                              : 'text-slate-200 hover:bg-white/[0.06]'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2 min-w-0">
-                            <span className={`w-2 h-2 rounded-full shrink-0 ${cMeta.dotCls}`} />
-                            <span className="truncate">{d.name}</span>
-                          </span>
-                          {d.code && (
-                            <span className="text-[10px] font-mono text-amber-300/80 shrink-0">
-                              {d.code}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
+            <div className="w-64 rounded-xl bg-[#0c1322] border border-white/[0.16] p-2 shadow-2xl space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <Search size={12} className="text-slate-400 shrink-0 ml-1" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar matéria..."
+                  autoFocus
+                  className="flex-1 min-w-0 bg-transparent text-xs text-white placeholder:text-slate-500 focus:outline-none py-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchOpen(false);
+                    setSearchQuery('');
+                  }}
+                  className="p-1 text-slate-400 hover:text-white"
+                >
+                  <X size={12} />
+                </button>
               </div>
+              <div className="max-h-44 overflow-y-auto space-y-0.5 pr-0.5">
+                {filteredNavList.length === 0 ? (
+                  <p className="text-[11px] text-slate-500 px-2 py-2">Nenhuma matéria.</p>
+                ) : (
+                  filteredNavList.map((d) => {
+                    const cMeta = getDisciplineColorMeta(d.color);
+                    const isSel = d.id === selectedDiscipline?.id;
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectDiscipline(d.id);
+                          setSearchOpen(false);
+                        }}
+                        className={`w-full text-left px-2 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 ${
+                          isSel
+                            ? 'bg-blue-600/30 text-white'
+                            : 'text-slate-200 hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${cMeta.dotCls}`} />
+                          <span className="truncate">{d.name}</span>
+                        </span>
+                        {d.code && (
+                          <span className="text-[10px] font-mono text-amber-300/80 shrink-0">
+                            {d.code}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
           )}
         </div>
 
-        {/* Setas laterais centralizadas na bancada (rotação contínua) */}
+        {/* Estado vazio centralizado sobre o prato giratório */}
+        {disciplines.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-4">
+            <div className="pointer-events-auto max-w-md w-full rounded-2xl bg-[#090f1d]/95 border border-white/[0.15] px-5 py-4 text-center space-y-3 shadow-2xl">
+              <div className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 mx-auto">
+                <BookOpen size={17} />
+              </div>
+              <div className="space-y-1">
+                <h4 className="text-sm font-medium text-white">
+                  Nenhuma matéria na bancada
+                </h4>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Cadastre uma disciplina acima ou importe as matérias do banco de questões para montar os livros.
+                </p>
+              </div>
+              {emptyStateActions}
+            </div>
+          </div>
+        )}
+
+        {/* Setas laterais centralizadas na bancada */}
         {disciplines.length > 1 && (
           <>
             <button
               type="button"
               onClick={goPrev}
               aria-label="Disciplina anterior"
-              className="btn-carton absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0a101d]/85 hover:bg-[#1a2438] border-white/[0.16] text-white flex items-center justify-center"
+              className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-[#0a101d] hover:bg-[#1a2438] border border-white/[0.18] text-white flex items-center justify-center shadow-lg transition-colors"
             >
               <ChevronLeft size={17} />
             </button>
@@ -949,16 +1031,16 @@ export default function StudyDesk3DCarousel({
               type="button"
               onClick={goNext}
               aria-label="Próxima disciplina"
-              className="btn-carton absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0a101d]/85 hover:bg-[#1a2438] border-white/[0.16] text-white flex items-center justify-center"
+              className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-[#0a101d] hover:bg-[#1a2438] border border-white/[0.18] text-white flex items-center justify-center shadow-lg transition-colors"
             >
               <ChevronRight size={17} />
             </button>
           </>
         )}
 
-        {/* Pílula central inferior: ◀ 02 de 08 ▶ */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex items-center justify-center">
-          <div className="pointer-events-auto card-carton inline-flex items-center gap-3 px-4 py-1.5 rounded-full bg-[#090f1d]/90 backdrop-blur border-white/[0.16]">
+        {/* Indicador inferior limpo (zero-pill, sem backdrop-blur) */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex items-center justify-center z-20">
+          <div className="pointer-events-auto inline-flex items-center gap-3 px-3.5 py-1.5 rounded-xl bg-[#090f1d] border border-white/[0.18] shadow-lg">
             <button
               type="button"
               onClick={goPrev}
@@ -968,7 +1050,7 @@ export default function StudyDesk3DCarousel({
             >
               <ChevronLeft size={13} />
             </button>
-            <span className="text-xs font-mono font-light text-white tracking-[0.16em]">
+            <span className="text-xs font-mono font-light text-white tracking-[0.14em] tabular-nums">
               {currentStr} de {totalStr}
             </span>
             <button

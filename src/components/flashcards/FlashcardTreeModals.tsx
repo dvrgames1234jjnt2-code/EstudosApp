@@ -803,7 +803,7 @@ export function CardQuickPreviewModal({
           onFlip={setFlipped}
           frontLabel="Pergunta"
           backLabel="Resposta"
-          hint="Toque no cartão para girar em 3D"
+          hint="Toque no cartão para girar"
           className="aspect-[16/10] min-h-[260px] max-h-[60dvh]"
         />
       </div>

@@ -26,8 +26,13 @@ export default function QuestoesPage() {
 
   const generateQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!content.trim()) {
+    const trimmedContent = content.trim();
+    if (!trimmedContent) {
       setError("O conteúdo base para a questão é obrigatório.");
+      return;
+    }
+    if (trimmedContent.length < 50) {
+      setError("Cole pelo menos 50 caracteres no conteúdo base para gerar uma questão.");
       return;
     }
 
@@ -38,27 +43,52 @@ export default function QuestoesPage() {
     setIsAnswered(false);
 
     try {
-      const response = await fetch("https://ais-pre-otowvmltpyzmq2wnwhf5gf-381636402323.us-east1.run.app/api/external/generate-question", {
+      const response = await fetch("/api/gerador/gerar-questao", {
         method: "POST",
-        credentials: "include", // Importante para enviar os cookies da sessão do Google
         headers: {
           "Content-Type": "application/json",
-          "x-api-key": "concurseiro_secret_key_2024"
         },
         body: JSON.stringify({
-          content,
-          materia,
-          topico
+          conteudo: trimmedContent,
+          materia: materia.trim() || undefined,
+          topico: topico.trim() || undefined,
         }),
       });
 
+      const payload = await response.json().catch(() => ({ error: "Resposta inválida do servidor." }));
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ error: "Erro desconhecido" }));
-        throw new Error(errorData.error || `Erro na API externa (Status ${response.status})`);
+        throw new Error(payload.error || `Erro ao gerar questão (Status ${response.status})`);
       }
 
-      const data = await response.json();
-      setQuestion(data);
+      const raw = payload.questao ?? payload;
+      const optionsList: string[] = Array.isArray(raw.options)
+        ? raw.options
+        : [
+            raw.Alternativa_A ? `A) ${raw.Alternativa_A}` : "",
+            raw.Alternativa_B ? `B) ${raw.Alternativa_B}` : "",
+            raw.Alternativa_C ? `C) ${raw.Alternativa_C}` : "",
+            raw.Alternativa_D ? `D) ${raw.Alternativa_D}` : "",
+            raw.Alternativa_E ? `E) ${raw.Alternativa_E}` : "",
+          ].filter(Boolean);
+
+      const gabaritoLetter = String(raw.Gabarito || raw.correctAnswer || "A").trim().toUpperCase();
+      const matchedCorrect =
+        optionsList.find((opt) => opt.toUpperCase().startsWith(`${gabaritoLetter})`)) ||
+        optionsList[0] ||
+        "";
+
+      const enunciadoFull = [raw.Enunciado || raw.enunciado, raw.Pergunta_problema]
+        .filter(Boolean)
+        .join("\n\n");
+
+      setQuestion({
+        enunciado: enunciadoFull,
+        options: optionsList,
+        correctAnswer: raw.correctAnswer && optionsList.includes(raw.correctAnswer) ? raw.correctAnswer : matchedCorrect,
+        correct_analysis: raw.Comentario || raw.correct_analysis || "",
+        exam_tip: raw.exam_tip || "",
+        topico: raw.Topico || raw.topico || topico.trim() || materia.trim() || "Geral",
+      });
     } catch (err: any) {
       setError(err.message || "Erro desconhecido ao gerar questão.");
     } finally {
@@ -83,9 +113,9 @@ export default function QuestoesPage() {
     <div className="flex flex-col min-h-screen bg-[#191919] text-slate-200">
       {/* Header */}
       <header className="sticky top-0 z-50 w-full border-b border-white/5 bg-[#191919]/95">
-        <div className="max-w-[1400px] mx-auto px-6 h-16 flex items-center justify-between">
+        <div className="max-w-[1400px] mx-auto px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <Link href="/" className="text-slate-400 hover:text-white transition-colors">
+            <Link href="/banco" className="text-slate-400 hover:text-white transition-colors" aria-label="Voltar ao Banco de Questões">
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <div className="h-6 w-px bg-white/10"></div>
@@ -94,6 +124,12 @@ export default function QuestoesPage() {
               Gerador de Questões com IA
             </h1>
           </div>
+          <Link
+            href="/banco"
+            className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors whitespace-nowrap"
+          >
+            Ir para o Banco de Questões
+          </Link>
         </div>
       </header>
 

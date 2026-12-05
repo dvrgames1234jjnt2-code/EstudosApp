@@ -161,6 +161,27 @@ function buildStatsMap(rows: any[]): UserAnswers {
   return result;
 }
 
+const OWNER_ADMIN_EMAILS = new Set(["jonathhaslima@gmail.com"]);
+
+function isMissingTableError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const record = err as { message?: unknown; code?: unknown };
+  const msg = String(record.message ?? "").toLowerCase();
+  const code = String(record.code ?? "").toUpperCase();
+  return (
+    code === "PGRST205" ||
+    code === "42P01" ||
+    msg.includes("schema cache") ||
+    msg.includes("does not exist") ||
+    msg.includes("could not find the table")
+  );
+}
+
+function isOwnerAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return OWNER_ADMIN_EMAILS.has(email.trim().toLowerCase());
+}
+
 // ──────────────────────────────────────────────
 // Page
 // ──────────────────────────────────────────────
@@ -182,6 +203,7 @@ export default function BancoPage() {
   // Data
   const [questions, setQuestions]   = useState<BancoQuestion[]>([]);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
+  const [questionsError, setQuestionsError] = useState<string | null>(null);
   const [userAnswers, setUserAnswers] = useState<UserAnswers>({});
   const [rawAnswerRows, setRawAnswerRows] = useState<RawAnswerHistoryRow[]>([]);
   const [duvidas, setDuvidas] = useState<Set<string>>(new Set());
@@ -203,34 +225,28 @@ export default function BancoPage() {
   const [plannerSubTab, setPlannerSubTab] = useState<
     "bench" | "plans" | "disciplines" | "execute" | "table" | "timer" | "cycle"
   >("bench");
-  const [studyEntries, setStudyEntries] = useState<StudyPlanEntry[]>(() =>
-    readStudyPlannerCache("guest")
-  );
-  const [cycleConfig, setCycleConfig] = useState<StudyCycleConfig>(() =>
-    readStudyCycleCache("guest") ?? DEFAULT_STUDY_CYCLE_CONFIG
-  );
+  const [studyEntries, setStudyEntries] = useState<StudyPlanEntry[]>([]);
+  const [cycleConfig, setCycleConfig] = useState<StudyCycleConfig>(DEFAULT_STUDY_CYCLE_CONFIG);
   const [loadingStudyEntries, setLoadingStudyEntries] = useState(false);
-  const [activeTimer, setActiveTimer] = useState<ActiveTimerState | null>(() =>
-    readActiveTimerState("guest")
-  );
-  const [pendingCompletion, setPendingCompletion] = useState<CompletedPendingSession | null>(() =>
-    readPendingCompletedSession("guest")
-  );
+  const [activeTimer, setActiveTimer] = useState<ActiveTimerState | null>(null);
+  const [pendingCompletion, setPendingCompletion] = useState<CompletedPendingSession | null>(null);
   const countdownChimePlayedRef = useRef<string | null>(null);
-  const [simuladosConfig, setSimuladosConfig] = useState<SimuladosConfig>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const raw = window.localStorage.getItem(SIMULADOS_CONFIG_STORAGE_KEY);
-        if (raw) return normalizeSimuladosConfig(JSON.parse(raw));
-      } catch {
-        // ignore storage errors
-      }
-    }
-    return DEFAULT_SIMULADOS_CONFIG;
-  });
+  const [simuladosConfig, setSimuladosConfig] = useState<SimuladosConfig>(DEFAULT_SIMULADOS_CONFIG);
 
   useEffect(() => {
     let cancelled = false;
+    try {
+      const raw = window.localStorage.getItem(SIMULADOS_CONFIG_STORAGE_KEY);
+      if (raw) {
+        const localCfg = normalizeSimuladosConfig(JSON.parse(raw));
+        window.setTimeout(() => {
+          if (!cancelled) setSimuladosConfig(localCfg);
+        }, 0);
+      }
+    } catch {
+      // ignore storage errors
+    }
+
     fetch("/api/simulados-config")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -290,13 +306,17 @@ export default function BancoPage() {
     if (!user?.email) { setIsAdmin(false); return; }
     (async () => {
       try {
-        const { data } = await supabase.from("notion_blocks_admins")
+        const { data, error } = await supabase.from("notion_blocks_admins")
           .select("email")
           .ilike("email", user.email)
           .maybeSingle();
-        setIsAdmin(!!data);
-      } catch (e) {
-        setIsAdmin(false);
+        if (error) {
+          setIsAdmin(isOwnerAdminEmail(user.email));
+          return;
+        }
+        setIsAdmin(!!data || isOwnerAdminEmail(user.email));
+      } catch {
+        setIsAdmin(isOwnerAdminEmail(user.email));
       }
     })();
   }, [user?.email]);
@@ -733,6 +753,10 @@ export default function BancoPage() {
 
   // ── Auth ──────────────────────────────────
   useEffect(() => {
+    const safetyTimer = window.setTimeout(() => {
+      setLoadingUser(false);
+    }, 2500);
+
     supabase.auth.getSession()
       .then(({ data: { session } }) => {
         setUser(session?.user ?? null);
@@ -741,15 +765,23 @@ export default function BancoPage() {
       .catch(() => {
         setUser(null);
         setLoadingUser(false);
+      })
+      .finally(() => {
+        window.clearTimeout(safetyTimer);
       });
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
+      setLoadingUser(false);
       if (event === "PASSWORD_RECOVERY") {
         setAuthInitialStep("recovery");
         setShowAuthModal(true);
       }
     });
-    return () => subscription.unsubscribe();
+    return () => {
+      window.clearTimeout(safetyTimer);
+      subscription.unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -776,7 +808,10 @@ export default function BancoPage() {
 
   // ── Fetch questions ───────────────────────
   const fetchQuestions = useCallback(async (silent = false) => {
-    if (!silent) setLoadingQuestions(true);
+    if (!silent) {
+      setLoadingQuestions(true);
+      setQuestionsError(null);
+    }
     try {
       // Usa supabasePublic (sem JWT do usuário) para não ser bloqueado pela RLS
       const { data, error } = await supabasePublic
@@ -788,12 +823,15 @@ export default function BancoPage() {
       const normalized: BancoQuestion[] = (data || []).map(normalizarQuestao);
       const byId = new Map(normalized.map((q) => [String(q.id), q]));
       setQuestions(normalized);
+      setQuestionsError(null);
       setResolverQueue((prev) =>
         prev.length === 0 ? normalized : prev.map((item) => byId.get(String(item.id)) ?? item)
       );
       setSelectedQuestion((prev) => (prev ? (byId.get(String(prev.id)) ?? prev) : null));
     } catch (err: any) {
-      console.error("Erro ao carregar questões:", err.message);
+      const msg = err?.message || "Erro ao carregar questões do servidor.";
+      console.error("Erro ao carregar questões:", msg);
+      if (!silent) setQuestionsError(msg);
     } finally {
       if (!silent) setLoadingQuestions(false);
     }
@@ -801,36 +839,84 @@ export default function BancoPage() {
 
   // ── Fetch histórico do usuário ────────────
   const fetchUserAnswers = useCallback(async (userId: string) => {
+    const localKey = `historico_respostas_local_${userId}`;
+    const readLocalRows = (): RawAnswerHistoryRow[] => {
+      try {
+        const raw = window.localStorage.getItem(localKey);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? (parsed as RawAnswerHistoryRow[]) : [];
+      } catch {
+        return [];
+      }
+    };
+
     try {
       const { data, error } = await supabase
         .from("historico_respostas")
         .select("questao_id, resposta_usuario, correto, data, horario, status")
         .eq("User", userId);          // coluna "User" conforme screenshot
 
-      if (error) throw error;
+      if (error) {
+        if (isMissingTableError(error)) {
+          const localRows = readLocalRows();
+          setRawAnswerRows(localRows);
+          setUserAnswers(buildStatsMap(localRows));
+          return;
+        }
+        throw error;
+      }
       const rows = (data || []) as RawAnswerHistoryRow[];
       setRawAnswerRows(rows);
       setUserAnswers(buildStatsMap(rows));
     } catch (err: any) {
-      console.error("Erro ao carregar histórico:", err.message);
+      if (isMissingTableError(err)) {
+        const localRows = readLocalRows();
+        setRawAnswerRows(localRows);
+        setUserAnswers(buildStatsMap(localRows));
+        return;
+      }
+      console.error("Erro ao carregar histórico:", err?.message || err);
     }
   }, []);
 
   // ── Fetch dúvidas do usuário ───────────────
   const fetchDuvidas = useCallback(async (userId: string) => {
+    const localKey = `duvidas_local_${userId}`;
+    const readLocalDuvidas = (): Set<string> => {
+      try {
+        const raw = window.localStorage.getItem(localKey);
+        if (!raw) return new Set();
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+      } catch {
+        return new Set();
+      }
+    };
+
     try {
       const { data, error } = await supabase
         .from("duvidas")
         .select("questao_id")
         .eq("user_id", userId);
-      if (error) throw error;
+      if (error) {
+        if (isMissingTableError(error)) {
+          setDuvidas(readLocalDuvidas());
+          return;
+        }
+        throw error;
+      }
       setDuvidas(new Set((data || []).map((r: any) => String(r.questao_id))));
     } catch (err: any) {
-      console.error("Erro ao carregar dúvidas:", err.message);
+      if (isMissingTableError(err)) {
+        setDuvidas(readLocalDuvidas());
+        return;
+      }
+      console.error("Erro ao carregar dúvidas:", err?.message || err);
     }
   }, []);
 
-  // ── Toggle dúvida (estritamente por usuário na tabela pública `duvidas`) ────
+  // ── Toggle dúvida (estritamente por usuário na tabela pública `duvidas` com fallback local) ────
   const handleToggleDuvida = useCallback(async (questaoId: any) => {
     if (!user) {
       setShowAuthModal(true);
@@ -839,33 +925,42 @@ export default function BancoPage() {
     const key = String(questaoId);
     const numId = Number(questaoId);
     const isMarked = duvidas.has(key);
+    const localKey = `duvidas_local_${user.id}`;
 
-    // Atualização otimista na interface do usuário
-    setDuvidas(prev => {
-      const next = new Set(prev);
-      if (isMarked) next.delete(key); else next.add(key);
-      return next;
-    });
+    // Atualização otimista na interface do usuário + cache local
+    const nextSet = new Set(duvidas);
+    if (isMarked) nextSet.delete(key);
+    else nextSet.add(key);
+    setDuvidas(nextSet);
+    try {
+      window.localStorage.setItem(localKey, JSON.stringify([...nextSet]));
+    } catch {
+      // ignore storage errors
+    }
 
     try {
       if (isMarked) {
-        // Remove da tabela `duvidas` do usuário logado
-        let res = await supabase.from("duvidas").delete().eq("user_id", user.id).eq("questao_id", key);
+        const res = await supabase.from("duvidas").delete().eq("user_id", user.id).eq("questao_id", key);
+        if (res.error && isMissingTableError(res.error)) return;
         if (res.error && !isNaN(numId)) {
-          await supabase.from("duvidas").delete().eq("user_id", user.id).eq("questao_id", numId);
+          const retry = await supabase.from("duvidas").delete().eq("user_id", user.id).eq("questao_id", numId);
+          if (retry.error && !isMissingTableError(retry.error)) throw retry.error;
+        } else if (res.error) {
+          throw res.error;
         }
       } else {
-        // Insere na tabela `duvidas` do usuário logado
         const payloadId = !isNaN(numId) ? numId : key;
         const res = await supabase.from("duvidas").insert({ user_id: user.id, questao_id: payloadId });
+        if (res.error && isMissingTableError(res.error)) return;
         if (res.error) {
-          // Fallback se a coluna for do tipo text
-          await supabase.from("duvidas").insert({ user_id: user.id, questao_id: key });
+          const retry = await supabase.from("duvidas").insert({ user_id: user.id, questao_id: key });
+          if (retry.error && !isMissingTableError(retry.error)) throw retry.error;
         }
       }
     } catch (err: any) {
-      console.error("Erro ao salvar dúvida do usuário:", err.message);
-      // Reverte em caso de erro
+      if (isMissingTableError(err)) return;
+      console.error("Erro ao salvar dúvida do usuário:", err?.message || err);
+      // Reverte em caso de erro real
       setDuvidas(prev => {
         const next = new Set(prev);
         if (isMarked) next.add(key); else next.delete(key);
@@ -1006,7 +1101,7 @@ export default function BancoPage() {
     setActiveTab("resolver");
   };
 
-  // ── Salvar resposta no historico_respostas ─
+  // ── Salvar resposta no historico_respostas (com fallback local se a tabela não existir) ─
   const handleAnswer = async (questionId: any, answer: string, isCorrect: boolean) => {
     if (!user) return;
     const targetQ =
@@ -1016,32 +1111,29 @@ export default function BancoPage() {
     const now   = new Date();
     const date  = formatLocalDateKey(now);
     const time  = now.toTimeString().slice(0, 8);          // "14:13:00"
+    const newRow: RawAnswerHistoryRow = {
+      questao_id: questionId,
+      resposta_usuario: answer,
+      correto: isCorrect ? "Sim" : "Não",
+      data: date,
+      horario: time,
+      status: isCorrect ? "Acertei" : "Errei",
+    };
 
-    try {
-      const { error } = await supabase.from("historico_respostas").insert({
-        questao_id:       questionId,
-        resposta_usuario: answer,
-        correto:          isCorrect ? "Sim" : "Não",
-        data:             date,
-        horario:          time,
-        status:           isCorrect ? "Acertei" : "Errei",
-        User:             user.id,
+    const applyLocalSave = () => {
+      setRawAnswerRows((prev) => {
+        const next = [...prev, newRow];
+        try {
+          window.localStorage.setItem(
+            `historico_respostas_local_${user.id}`,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore storage errors
+        }
+        return next;
       });
-      if (error) throw error;
-
-      // Atualiza estado local imediatamente (sem re-fetch)
-      setRawAnswerRows((prev) => [
-        ...prev,
-        {
-          questao_id: questionId,
-          resposta_usuario: answer,
-          correto: isCorrect ? "Sim" : "Não",
-          data: date,
-          horario: time,
-          status: isCorrect ? "Acertei" : "Errei",
-        },
-      ]);
-      setUserAnswers(prev => {
+      setUserAnswers((prev) => {
         const existing = prev[String(questionId)];
         const errorCount   = (existing?.errorCount   ?? 0) + (isCorrect ? 0 : 1);
         const correctCount = (existing?.correctCount  ?? 0) + (isCorrect ? 1 : 0);
@@ -1057,8 +1149,26 @@ export default function BancoPage() {
           },
         };
       });
+    };
+
+    try {
+      const { error } = await supabase.from("historico_respostas").insert({
+        questao_id:       questionId,
+        resposta_usuario: answer,
+        correto:          isCorrect ? "Sim" : "Não",
+        data:             date,
+        horario:          time,
+        status:           isCorrect ? "Acertei" : "Errei",
+        User:             user.id,
+      });
+      if (error && !isMissingTableError(error)) throw error;
+      applyLocalSave();
     } catch (err: any) {
-      console.error("Erro ao salvar resposta:", err.message);
+      if (isMissingTableError(err)) {
+        applyLocalSave();
+        return;
+      }
+      console.error("Erro ao salvar resposta:", err?.message || err);
     } finally {
       setIsSaving(false);
     }
@@ -1165,7 +1275,7 @@ export default function BancoPage() {
   ) => {
     const redirectTo = typeof window !== "undefined" ? window.location.origin : undefined;
     if (isSignUp) return supabase.auth.signUp({ email, password: password || "", options: { emailRedirectTo: redirectTo } });
-    if (mode === "otp") return supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo } });
+    if (mode === "otp") return supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
     return supabase.auth.signInWithPassword({ email, password: password || "" });
   };
 
@@ -1251,7 +1361,7 @@ export default function BancoPage() {
       { id: "cadernos" as ActiveTab, icon: FolderTree, label: "Cadernos" },
       ...(isAdmin
         ? [
-            { id: "flashcards" as ActiveTab, icon: RotateCw, label: "Flashcards 3D" },
+            { id: "flashcards" as ActiveTab, icon: RotateCw, label: "Flashcards" },
             { id: "verificador" as ActiveTab, icon: CheckCheck, label: "Confrontar IDs" },
             { id: "admin" as ActiveTab, icon: SlidersHorizontal, label: "Admin" },
           ]
@@ -1633,17 +1743,32 @@ export default function BancoPage() {
           {/* ── BANCO ── */}
           {effectiveTab === "banco" && (
             <div>
-              {loadingQuestions || loadingUser ? (
+              {loadingQuestions && questions.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-32 gap-6">
                   <Loader2 className="w-10 h-10 text-blue-600 animate-spin" />
-                  <p className="text-[10px] font-black uppercase tracking-[0.4em] text-slate-700">
+                  <p className="text-[10px] font-black uppercase tracking-[0.4em] text-slate-500">
                     Carregando Banco de Questões...
                   </p>
+                </div>
+              ) : questionsError && questions.length === 0 ? (
+                <div className="max-w-lg mx-auto my-20 rounded-2xl border border-rose-500/25 bg-rose-500/10 p-6 text-center space-y-4">
+                  <p className="text-sm font-medium text-rose-200">
+                    Não foi possível carregar o Banco de Questões.
+                  </p>
+                  <p className="text-xs text-rose-300/80">{questionsError}</p>
+                  <button
+                    type="button"
+                    onClick={() => void fetchQuestions()}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors"
+                  >
+                    <RefreshCw size={13} />
+                    Tentar novamente
+                  </button>
                 </div>
               ) : (
                 <>
                   {/* Banner suave para usuário não logado */}
-                  {!user && (
+                  {!user && !loadingUser && (
                     <div className="mb-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-blue-600/10 border border-blue-500/20">
                       <div className="flex items-center gap-2.5">
                         <Lock size={14} className="text-blue-400 shrink-0" />

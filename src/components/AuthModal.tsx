@@ -192,6 +192,27 @@ function AuthModalContent({
     }, 950);
   };
 
+  useEffect(() => {
+    if (step !== "verify_otp" && step !== "verify_signup") return;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_IN" && session?.user) {
+        const name =
+          session.user.user_metadata?.display_name ||
+          session.user.user_metadata?.full_name ||
+          session.user.email?.split("@")[0] ||
+          "Estudante";
+        setDoneTitle(`Olá, ${name}!`);
+        setDoneSubtitle("Autenticação concluída.");
+        setStep("done");
+        onSuccess?.(session.user);
+        setTimeout(() => {
+          onClose();
+        }, 950);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [step, onClose, onSuccess]);
+
   const switchMainTab = (target: "signin" | "signup" | "otp") => {
     if (loading) return;
     setStep(target);
@@ -298,7 +319,7 @@ function AuthModalContent({
     }
   };
 
-  // ── 3. Enviar código OTP / Link Mágico por E-mail ─────────────────────────
+  // ── 3. Enviar código OTP por E-mail ───────────────────────────────────────
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedEmail = email.trim().toLowerCase();
@@ -312,7 +333,6 @@ function AuthModalContent({
       const { error: otpErr } = await supabase.auth.signInWithOtp({
         email: trimmedEmail,
         options: {
-          emailRedirectTo: getSafeRedirectUrl(),
           shouldCreateUser: true,
         },
       });
@@ -411,7 +431,6 @@ function AuthModalContent({
         const { error: otpErr } = await supabase.auth.signInWithOtp({
           email: trimmedEmail,
           options: {
-            emailRedirectTo: getSafeRedirectUrl(),
             shouldCreateUser: true,
           },
         });
@@ -888,7 +907,7 @@ function AuthModalContent({
                 </button>
 
                 <p className="text-[11px] text-slate-500 text-center leading-relaxed">
-                  Se você ainda não tiver conta, ela será criada automaticamente após confirmar o e-mail.
+                  Se você ainda não tiver conta, ela será criada automaticamente após confirmar o código.
                 </p>
               </form>
             )}
@@ -919,8 +938,16 @@ function AuthModalContent({
                 {step === "verify_signup" ? "Confirme seu e-mail" : "Digite o código recebido"}
               </h3>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Enviamos um e-mail para <strong className="text-slate-200 font-medium">{email}</strong>. Digite o código de 6 dígitos abaixo ou clique no link enviado.
+                Enviamos um e-mail para <strong className="text-slate-200 font-medium">{email}</strong>. Digite o código de 6 dígitos abaixo.
               </p>
+              {step === "verify_otp" && (
+                <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-2 leading-relaxed mt-2">
+                  Recebeu um link em vez do código? Você pode clicar no link para entrar, ou ajustar o template{" "}
+                  <strong className="font-medium">Magic Link</strong> no Supabase para exibir{" "}
+                  <code className="text-amber-200">{"{{ .Token }}"}</code> no lugar de{" "}
+                  <code className="text-amber-200">{"{{ .ConfirmationURL }}"}</code>.
+                </p>
+              )}
             </div>
 
             {error && (
