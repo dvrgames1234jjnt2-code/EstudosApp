@@ -236,8 +236,9 @@ export default function StudyPlannerTab({
   };
 
   const handleStartTimerForActivity = (act: StudyActivityRecord) => {
+    if (act.actualDate) return;
     const plannedMins = Math.round((act.durationSeconds || 0) / 60);
-    const useCountdown = !act.actualDate && plannedMins >= 5;
+    const useCountdown = plannedMins >= 5;
     onStartIntelligentTimer({
       activityId: act.id,
       disciplineId: act.disciplineId,

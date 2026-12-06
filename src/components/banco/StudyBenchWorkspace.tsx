@@ -1363,7 +1363,7 @@ export default function StudyBenchWorkspace({
                       <td className="py-2.5 text-right font-light text-slate-300">
                         <span className="inline-flex items-center justify-end gap-2 max-w-[240px]">
                           <span className="truncate">{act.objective || '—'}</span>
-                          {onStartTimerForActivity && (
+                          {onStartTimerForActivity && isPlannedOnly && (
                             <button
                               type="button"
                               onClick={() => onStartTimerForActivity(act)}
