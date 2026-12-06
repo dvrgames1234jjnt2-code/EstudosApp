@@ -3,15 +3,31 @@ import {
   ReviewStatus,
   TreeExportPayload,
 } from '@/types/flashcardTree';
+import { supabase } from '@/lib/supabase';
 
 const API_ENDPOINT = '/api/flashcards-tree';
 const CACHE_KEY = 'flashcards-tree-snapshot-v2';
 const LEGACY_CACHE_KEY = 'flashcards-tree-snapshot-v1';
 
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (session?.access_token) {
+      return { Authorization: `Bearer ${session.access_token}` };
+    }
+  } catch {
+    // Ignore session lookup errors
+  }
+  return {};
+}
+
 async function sendPost(payload: Record<string, unknown>): Promise<Response> {
+  const authHeaders = await getAuthHeaders();
   return fetch(API_ENDPOINT, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders },
     body: JSON.stringify(payload),
   });
 }
@@ -79,7 +95,11 @@ export async function apiSyncLocalSnapshot(snapshot: FlashcardTreeSnapshot) {
 
 export async function fetchTreeSnapshot(): Promise<FlashcardTreeSnapshot> {
   try {
-    const res = await fetch(API_ENDPOINT, { cache: 'no-store' });
+    const authHeaders = await getAuthHeaders();
+    const res = await fetch(API_ENDPOINT, {
+      cache: 'no-store',
+      headers: authHeaders,
+    });
     const data = await res.json();
     if (!res.ok) {
       throw new Error(data.error || 'Erro ao carregar decks');
@@ -113,8 +133,12 @@ export async function fetchTreeSnapshot(): Promise<FlashcardTreeSnapshot> {
 }
 
 export async function exportTreeJson(rootDeckId?: string | null): Promise<TreeExportPayload> {
+  const authHeaders = await getAuthHeaders();
   const qs = rootDeckId ? `?exportDeckId=${encodeURIComponent(rootDeckId)}` : '?export=1';
-  const res = await fetch(`${API_ENDPOINT}${qs}`, { cache: 'no-store' });
+  const res = await fetch(`${API_ENDPOINT}${qs}`, {
+    cache: 'no-store',
+    headers: authHeaders,
+  });
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data.error || 'Erro ao exportar estrutura');

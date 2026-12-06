@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronRight,
   Clock,
   Filter,
   History,
@@ -38,7 +39,75 @@ import {
   type StudyMoodType,
   type StudyPlan,
 } from '@/types/studyPlanner';
+import penguinRevisaoImg from '@/assets/images/penguin_block_revisao_1796570794210.jpg';
+import penguinEstudoImg from '@/assets/images/penguin_block_estudo_1796570794845.jpg';
+import penguinQuestoesImg from '@/assets/images/penguin_block_questoes_1796570795926.jpg';
+import penguinRetomadaImg from '@/assets/images/penguin_block_retomada_1796570796340.jpg';
 import StudyActivityFormModal from './StudyActivityFormModal';
+
+const BLOCK_CARD_VISUALS: Record<
+  StudyBlockType,
+  {
+    imageSrc: string;
+    imageAlt: string;
+    idleSurface: string;
+    activeSurface: string;
+    fadeToCls: string;
+    activeBorder: string;
+    idleBorder: string;
+    arrowActiveCls: string;
+    pillActiveCls: string;
+  }
+> = {
+  revisao: {
+    imageSrc: penguinRevisaoImg.src,
+    imageAlt: 'Pinguim segurando livro azul com ícones de revisão',
+    idleSurface: 'bg-gradient-to-r from-[#141722] via-[#171a24] to-[#1a1d28]',
+    activeSurface: 'bg-gradient-to-r from-[#131d36] via-[#172342] to-[#1b2d56]',
+    fadeToCls: 'from-[#171a24]/0 via-[#171a24]/55 to-[#1a1d28]',
+    activeBorder:
+      'border-sky-400/90 ring-1 ring-sky-400/50 shadow-[0_0_26px_rgba(56,189,248,0.28)]',
+    idleBorder: 'border-white/[0.08] hover:border-white/[0.18]',
+    arrowActiveCls: 'bg-sky-500/25 border-sky-400/60 text-white',
+    pillActiveCls: 'border-sky-400/35 bg-sky-500/15 text-sky-100',
+  },
+  estudo: {
+    imageSrc: penguinEstudoImg.src,
+    imageAlt: 'Pinguim estudando no notebook com lâmpada de ideia',
+    idleSurface: 'bg-gradient-to-r from-[#10182b] via-[#131d34] to-[#17223d]',
+    activeSurface: 'bg-gradient-to-r from-[#0e1c3f] via-[#13295d] to-[#173983]',
+    fadeToCls: 'from-[#131d34]/0 via-[#131d34]/50 to-[#17223d]',
+    activeBorder:
+      'border-blue-500 ring-1 ring-blue-400/70 shadow-[0_0_28px_rgba(37,99,235,0.42)]',
+    idleBorder: 'border-white/[0.08] hover:border-blue-400/40',
+    arrowActiveCls: 'bg-white/20 border-white/35 text-white',
+    pillActiveCls: 'border-blue-300/35 bg-blue-400/20 text-blue-50',
+  },
+  questoes: {
+    imageSrc: penguinQuestoesImg.src,
+    imageAlt: 'Pinguim escrevendo em caderno com lista de questões',
+    idleSurface: 'bg-gradient-to-r from-[#161522] via-[#181726] to-[#1b1a28]',
+    activeSurface: 'bg-gradient-to-r from-[#1c1633] via-[#221b40] to-[#29204d]',
+    fadeToCls: 'from-[#181726]/0 via-[#181726]/55 to-[#1b1a28]',
+    activeBorder:
+      'border-violet-400/90 ring-1 ring-violet-400/55 shadow-[0_0_26px_rgba(139,92,246,0.3)]',
+    idleBorder: 'border-white/[0.08] hover:border-white/[0.18]',
+    arrowActiveCls: 'bg-violet-500/25 border-violet-400/60 text-white',
+    pillActiveCls: 'border-violet-400/35 bg-violet-500/15 text-violet-100',
+  },
+  retomada: {
+    imageSrc: penguinRetomadaImg.src,
+    imageAlt: 'Pinguim lendo livro laranja com relógio de retomada',
+    idleSurface: 'bg-gradient-to-r from-[#221812] via-[#1b181b] to-[#171923]',
+    activeSurface: 'bg-gradient-to-r from-[#342012] via-[#261c19] to-[#1d1c24]',
+    fadeToCls: 'from-[#1b181b]/0 via-[#1b181b]/55 to-[#171923]',
+    activeBorder:
+      'border-amber-500/90 ring-1 ring-amber-400/55 shadow-[0_0_26px_rgba(245,158,11,0.28)]',
+    idleBorder: 'border-amber-500/20 hover:border-amber-400/40',
+    arrowActiveCls: 'bg-amber-500/25 border-amber-400/60 text-white',
+    pillActiveCls: 'border-amber-400/35 bg-amber-500/15 text-amber-100',
+  },
+};
 
 interface ExecutionTimerSession {
   linkedActivityId?: string | null;
@@ -479,10 +548,6 @@ export default function StudyExecutionAndHistoryView({
               <Clock size={15} className="text-blue-400" />
               Execução dos Estudos
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Escolha livremente disciplina, assunto e bloco. O cronômetro preenche o tempo
-              automaticamente.
-            </p>
           </div>
         </div>
 
@@ -593,32 +658,72 @@ export default function StudyExecutionAndHistoryView({
 
                 {/* Passo 3: Escolha livre do tipo de bloco */}
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-2">
+                  <label className="block text-[11px] text-slate-400 mb-2.5">
                     3. Tipo de Bloco (escolha livremente, sem ordem obrigatória)
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                     {STUDY_BLOCK_OPTIONS.map((b) => {
                       const active = blockType === b.id;
+                      const visual = BLOCK_CARD_VISUALS[b.id];
                       return (
                         <button
                           key={b.id}
                           type="button"
                           onClick={() => setBlockType(b.id)}
-                          className={`text-left rounded-xl border p-3 transition-all ${
-                            active
-                              ? 'border-blue-500 bg-blue-500/12 ring-1 ring-blue-500/40'
-                              : 'border-white/[0.07] bg-[#16181d] hover:border-white/[0.16]'
-                          }`}
+                          aria-pressed={active}
+                          className={`group relative overflow-hidden rounded-2xl border text-left transition-all duration-200 min-h-[148px] sm:min-h-[164px] flex items-stretch ${
+                            active ? visual.activeSurface : visual.idleSurface
+                          } ${active ? visual.activeBorder : visual.idleBorder}`}
                         >
-                          <div className="flex items-center justify-between gap-2 mb-1">
-                            <span className="text-xs font-semibold text-white">{b.label}</span>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300">
-                              {b.suggestedMinutesHint}
-                            </span>
+                          {/* Ilustração 3D do pinguim à esquerda */}
+                          <div className="relative w-[42%] sm:w-[44%] shrink-0 overflow-hidden bg-[#12141c]">
+                            <img
+                              src={visual.imageSrc}
+                              alt={visual.imageAlt}
+                              referrerPolicy="no-referrer"
+                              className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.04]"
+                            />
+                            <div
+                              className={`pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-r ${visual.fadeToCls}`}
+                            />
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-black/30 to-transparent" />
                           </div>
-                          <p className="text-[11px] text-slate-400 leading-relaxed">
-                            {b.description}
-                          </p>
+
+                          {/* Conteúdo textual e selo de tempo à direita */}
+                          <div className="relative z-10 flex-1 min-w-0 p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
+                            <div className="flex justify-end">
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium whitespace-nowrap backdrop-blur-sm ${
+                                  active
+                                    ? visual.pillActiveCls
+                                    : 'border-white/[0.08] bg-white/[0.05] text-slate-300'
+                                }`}
+                              >
+                                <Clock size={12} className="shrink-0 opacity-85" />
+                                <span>{b.suggestedMinutesHint}</span>
+                              </span>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <div className="text-lg sm:text-xl font-bold tracking-tight text-white leading-tight">
+                                {b.label}
+                              </div>
+                              <div className="flex items-end justify-between gap-2.5">
+                                <p className="text-[11.5px] sm:text-xs text-slate-300/85 leading-snug line-clamp-2">
+                                  {b.description}
+                                </p>
+                                <span
+                                  className={`w-8 h-8 rounded-full border flex items-center justify-center shrink-0 transition-all ${
+                                    active
+                                      ? visual.arrowActiveCls
+                                      : 'border-white/[0.08] bg-white/[0.06] text-slate-300 group-hover:bg-white/[0.12] group-hover:text-white'
+                                  }`}
+                                >
+                                  <ChevronRight size={15} />
+                                </span>
+                              </div>
+                            </div>
+                          </div>
                         </button>
                       );
                     })}

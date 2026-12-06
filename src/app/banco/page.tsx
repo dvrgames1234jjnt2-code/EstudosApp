@@ -13,6 +13,8 @@ import {
   Sparkles,
   BarChart3,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   RotateCcw,
   Flame,
   Printer,
@@ -291,6 +293,7 @@ export default function BancoPage() {
   const [editingQuestion, setEditingQuestion] = useState<BancoQuestion | null>(null);
   const [orgNodes, setOrgNodes]     = useState<any[]>([]);
   const [navMenuOpen, setNavMenuOpen] = useState(false);
+  const [sidebarSlim, setSidebarSlim] = useState(false);
   const [plannerSubTab, setPlannerSubTab] = useState<
     "bench" | "disciplines" | "execute" | "timer"
   >("bench");
@@ -1938,7 +1941,7 @@ export default function BancoPage() {
             onClick={() => setNavMenuOpen((v) => !v)}
             aria-label={navMenuOpen ? "Fechar menu de abas" : "Abrir menu de abas"}
             aria-expanded={navMenuOpen}
-            className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
+            className={`md:hidden w-9 h-9 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
               navMenuOpen
                 ? "bg-blue-500/15 border-blue-400/30 text-blue-300"
                 : "bg-white/[0.03] border-white/[0.07] text-slate-300 hover:text-white hover:bg-white/[0.07]"
@@ -2110,24 +2113,24 @@ export default function BancoPage() {
         </div>
       </nav>
 
-      {/* Drawer de Navegação por Menu 3 Barrinhas */}
+      {/* Drawer de Navegação Mobile */}
       {navMenuOpen && (
-        <div className="fixed inset-0 z-50 flex">
+        <div className="fixed inset-0 z-50 flex md:hidden">
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
             onClick={() => setNavMenuOpen(false)}
             aria-hidden="true"
           />
           <aside
-            aria-label="Navegação principal"
-            className="relative z-10 w-72 max-w-[85vw] h-full bg-[#181818] border-r border-white/[0.08] shadow-2xl flex flex-col select-none"
+            aria-label="Navegação principal mobile"
+            className="relative z-10 w-60 max-w-[82vw] h-full bg-[#16171b] border-r border-white/[0.08] shadow-2xl flex flex-col select-none"
           >
-            <div className="h-14 px-4 flex items-center justify-between border-b border-white/[0.06] shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 bg-blue-600 rounded-lg flex items-center justify-center shrink-0">
-                  <GraduationCap size={14} className="text-white" />
+            <div className="h-12 px-3 flex items-center justify-between border-b border-white/[0.06] shrink-0">
+              <div className="flex items-center gap-2">
+                <div className="w-6 h-6 bg-blue-600 rounded-lg flex items-center justify-center shrink-0">
+                  <GraduationCap size={13} className="text-white" />
                 </div>
-                <span className="text-[13px] font-medium text-white tracking-tight">
+                <span className="text-xs font-medium text-white tracking-tight">
                   Navegação
                 </span>
               </div>
@@ -2135,13 +2138,13 @@ export default function BancoPage() {
                 type="button"
                 onClick={() => setNavMenuOpen(false)}
                 aria-label="Fechar menu"
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
               >
-                <X size={16} />
+                <X size={15} />
               </button>
             </div>
 
-            <nav className="flex flex-col gap-1 p-3 flex-1 overflow-y-auto no-scrollbar">
+            <nav className="flex flex-col gap-0.5 p-2 flex-1 overflow-y-auto no-scrollbar">
               {navTabs.map((tab) => {
                 const Icon = tab.icon;
                 const isSelected = effectiveTab === tab.id;
@@ -2149,57 +2152,162 @@ export default function BancoPage() {
 
                 return (
                   <Fragment key={tab.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isDisabled) return;
+                        if (!isAdmin && ADMIN_ONLY_TABS.includes(tab.id)) return;
+                        setActiveTab(tab.id);
+                        setNavMenuOpen(false);
+                      }}
+                      disabled={isDisabled}
+                      aria-current={isSelected ? "page" : undefined}
+                      className={`group/item h-8 px-2.5 rounded-lg flex items-center gap-2 transition-colors disabled:opacity-30 disabled:cursor-not-allowed shrink-0 whitespace-nowrap ${
+                        isSelected
+                          ? "bg-blue-500/15 text-blue-200 border border-blue-400/25"
+                          : "text-slate-300 hover:text-white hover:bg-white/[0.05] border border-transparent"
+                      }`}
+                    >
+                      <Icon
+                        size={14}
+                        className={`shrink-0 transition-colors ${
+                          isSelected
+                            ? "text-blue-400"
+                            : "text-slate-400 group-hover/item:text-slate-100"
+                        }`}
+                      />
+                      <span className="flex items-center justify-between flex-1 min-w-0">
+                        <span className="text-xs font-normal truncate">{tab.label}</span>
+                        {tab.count !== undefined && (
+                          <span
+                            className={`ml-1.5 text-[10px] tabular-nums shrink-0 ${
+                              isSelected ? "text-blue-300" : "text-slate-500"
+                            }`}
+                          >
+                            {tab.count}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                    {tab.id === "planejamento" && (
+                      <div className="ml-3 pl-2.5 border-l border-white/[0.08] flex flex-col gap-0.5 my-0.5">
+                        {(
+                          [
+                            { id: "bench", label: "Bancada" },
+                            { id: "disciplines", label: "Disciplinas" },
+                            { id: "execute", label: "Atividades" },
+                            { id: "timer", label: "Cronômetro" },
+                          ] as const
+                        ).map((sub) => {
+                          const subActive =
+                            effectiveTab === "planejamento" && plannerSubTab === sub.id;
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => {
+                                setActiveTab("planejamento");
+                                setPlannerSubTab(sub.id);
+                                setNavMenuOpen(false);
+                              }}
+                              className={`h-7 px-2 rounded-md text-left text-[11px] flex items-center justify-between transition-colors ${
+                                subActive
+                                  ? "bg-blue-600/25 text-blue-200 font-medium"
+                                  : "text-slate-400 hover:text-white hover:bg-white/[0.04]"
+                              }`}
+                            >
+                              <span>{sub.label}</span>
+                              {sub.id === "timer" && activeTimer && (
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    activeTimer.isPaused ? "bg-amber-400" : "bg-emerald-400 animate-pulse"
+                                  }`}
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </nav>
+          </aside>
+        </div>
+      )}
+
+      {/* Workspace Body */}
+      <div className="flex flex-1 w-full min-w-0 relative">
+        {/* Barra Lateral Compacta Sempre Visível (Desktop) */}
+        <aside
+          aria-label="Navegação principal"
+          className={`hidden md:flex shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] bg-[#16171b] border-r border-white/[0.06] flex-col select-none transition-[width] duration-200 ${
+            sidebarSlim ? "w-[54px]" : "w-[186px]"
+          }`}
+        >
+          <nav className="flex flex-col gap-0.5 p-2 flex-1 overflow-y-auto no-scrollbar">
+            {navTabs.map((tab) => {
+              const Icon = tab.icon;
+              const isSelected = effectiveTab === tab.id;
+              const isDisabled = tab.id === "resolver" && !selectedQuestion;
+
+              return (
+                <Fragment key={tab.id}>
                   <button
                     type="button"
                     onClick={() => {
                       if (isDisabled) return;
                       if (!isAdmin && ADMIN_ONLY_TABS.includes(tab.id)) return;
                       setActiveTab(tab.id);
-                      setNavMenuOpen(false);
                     }}
                     disabled={isDisabled}
+                    title={sidebarSlim ? tab.label : undefined}
                     aria-current={isSelected ? "page" : undefined}
-                    className={`group/item h-10 px-3 rounded-xl flex items-center gap-3 transition-colors disabled:opacity-30 disabled:cursor-not-allowed shrink-0 whitespace-nowrap ${
+                    className={`group/item h-8 rounded-lg flex items-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed shrink-0 whitespace-nowrap ${
+                      sidebarSlim ? "justify-center px-0" : "px-2.5 gap-2"
+                    } ${
                       isSelected
                         ? "bg-blue-500/15 text-blue-200 border border-blue-400/25"
                         : "text-slate-300 hover:text-white hover:bg-white/[0.05] border border-transparent"
                     }`}
                   >
                     <Icon
-                      size={16}
+                      size={14}
                       className={`shrink-0 transition-colors ${
                         isSelected
                           ? "text-blue-400"
                           : "text-slate-400 group-hover/item:text-slate-100"
                       }`}
                     />
-                    <span className="flex items-center justify-between flex-1 min-w-0">
-                      <span className="text-[13px] font-normal truncate">
-                        {tab.label}
+                    {!sidebarSlim && (
+                      <span className="flex items-center justify-between flex-1 min-w-0">
+                        <span className="text-[12px] font-normal truncate">{tab.label}</span>
+                        {tab.count !== undefined && (
+                          <span
+                            className={`ml-1.5 text-[10px] tabular-nums shrink-0 ${
+                              isSelected ? "text-blue-300" : "text-slate-500"
+                            }`}
+                          >
+                            {tab.count}
+                          </span>
+                        )}
+                        {tab.badge && (
+                          <span className="ml-1.5 text-[8px] text-blue-400 shrink-0">
+                            {tab.badge}
+                          </span>
+                        )}
                       </span>
-                      {tab.count !== undefined && (
-                        <span
-                          className={`ml-2 text-[11px] tabular-nums shrink-0 ${
-                            isSelected ? "text-blue-300" : "text-slate-500"
-                          }`}
-                        >
-                          {tab.count}
-                        </span>
-                      )}
-                      {tab.badge && (
-                        <span className="ml-2 text-[9px] text-blue-400 shrink-0">
-                          {tab.badge}
-                        </span>
-                      )}
-                    </span>
+                    )}
                   </button>
-                  {tab.id === "planejamento" && (
-                    <div className="ml-4 pl-3 border-l border-white/[0.08] flex flex-col gap-0.5 my-1">
+
+                  {tab.id === "planejamento" && !sidebarSlim && (
+                    <div className="ml-3 pl-2.5 border-l border-white/[0.07] flex flex-col gap-0.5 my-0.5">
                       {(
                         [
-                          { id: "bench", label: "Início (Bancada)" },
+                          { id: "bench", label: "Bancada" },
                           { id: "disciplines", label: "Disciplinas" },
-                          { id: "execute", label: "Atividades & Histórico" },
+                          { id: "execute", label: "Atividades" },
                           { id: "timer", label: "Cronômetro" },
                         ] as const
                       ).map((sub) => {
@@ -2212,33 +2320,52 @@ export default function BancoPage() {
                             onClick={() => {
                               setActiveTab("planejamento");
                               setPlannerSubTab(sub.id);
-                              setNavMenuOpen(false);
                             }}
-                            className={`h-8 px-2.5 rounded-lg text-left text-xs transition-colors ${
+                            className={`h-7 px-2 rounded-md text-left text-[11px] flex items-center justify-between transition-colors ${
                               subActive
                                 ? "bg-blue-600/25 text-blue-200 font-medium"
                                 : "text-slate-400 hover:text-white hover:bg-white/[0.04]"
                             }`}
                           >
-                            {sub.label}
+                            <span className="truncate">{sub.label}</span>
+                            {sub.id === "timer" && activeTimer && (
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                  activeTimer.isPaused ? "bg-amber-400" : "bg-emerald-400 animate-pulse"
+                                }`}
+                              />
+                            )}
                           </button>
                         );
                       })}
                     </div>
                   )}
                 </Fragment>
-                );
-              })}
-            </nav>
-          </aside>
-        </div>
-      )}
+              );
+            })}
+          </nav>
 
-      {/* Workspace Body */}
-      <div className="flex flex-1 w-full min-w-0 relative">
+          <div className="p-1.5 border-t border-white/[0.05] shrink-0">
+            <button
+              type="button"
+              onClick={() => setSidebarSlim((v) => !v)}
+              title={sidebarSlim ? "Expandir barra lateral" : "Recolher para ícones"}
+              className="w-full h-7 rounded-md text-[11px] text-slate-400 hover:text-white hover:bg-white/[0.05] flex items-center justify-center gap-1.5 transition-colors"
+            >
+              {sidebarSlim ? (
+                <ChevronRight size={13} />
+              ) : (
+                <>
+                  <ChevronLeft size={13} />
+                  <span>Compactar</span>
+                </>
+              )}
+            </button>
+          </div>
+        </aside>
 
         {/* Main */}
-        <main className="flex-1 min-w-0 w-full max-w-[1860px] mx-auto px-2.5 sm:px-6 lg:px-8 py-3 sm:py-5 overflow-x-clip">
+        <main className="flex-1 min-w-0 w-full max-w-[1860px] mx-auto px-2.5 sm:px-5 lg:px-6 py-3 sm:py-4 overflow-x-clip">
           {/* ── INÍCIO ── */}
           {effectiveTab === "inicio" && (
             <HomeDashboardTab

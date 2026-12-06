@@ -1,11 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Clock, Pause, Play, Square } from 'lucide-react';
 import {
   blockTypeToActionType,
-  computeLiveTimerMetrics,
-  formatClockHms,
   type ActiveTimerState,
   type CompletedPendingSession,
   type StudyActivityRecord,
@@ -215,27 +212,13 @@ export default function StudyPlannerTab({
   };
 
   useEffect(() => {
-    const intervalMs = activeTimer ? 1000 : 30000;
     const timer = setInterval(() => {
       setNowMs(Date.now());
-    }, intervalMs);
+    }, 30000);
     return () => clearInterval(timer);
-  }, [activeTimer]);
+  }, []);
 
   const todayKey = useMemo(() => formatLocalDateKey(new Date(nowMs)), [nowMs]);
-
-  const liveTimerStats = useMemo(
-    () => (activeTimer ? computeLiveTimerMetrics(activeTimer, nowMs) : null),
-    [activeTimer, nowMs]
-  );
-
-  const activeLinkedActivity = useMemo(
-    () =>
-      activeTimer?.activityId
-        ? activities.find((a) => a.id === activeTimer.activityId) ?? null
-        : null,
-    [activeTimer, activities]
-  );
 
   const handleSaveActivityAndReturn = async (
     activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>
@@ -279,84 +262,6 @@ export default function StudyPlannerTab({
     <div className="w-full max-w-none mx-auto pb-6">
       <div className="rounded-2xl bg-[#070b14] border border-white/[0.07] overflow-hidden shadow-2xl">
         <main className="w-full min-w-0 p-3 sm:p-5 space-y-4 bg-gradient-to-b from-[#0a1120] via-[#070b14] to-[#060911]">
-          {/* ── BARRA COMPACTA DO TEMPORIZADOR QUANDO ATIVO EM OUTRA SUB-ABA ── */}
-          {activeTimer && liveTimerStats && subTab !== 'timer' && (
-            <section className="rounded-xl bg-[#202020] border border-blue-500/40 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-0.5 min-w-0">
-                <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-400">
-                  <span className="text-blue-300 font-medium inline-flex items-center gap-1.5">
-                    <Clock size={13} />
-                    {activeTimer.isPaused
-                      ? 'Temporizador Pausado'
-                      : activeTimer.mode === 'pomodoro'
-                      ? `Pomodoro (${
-                          activeTimer.pomodoroPhase === 'focus' ? 'Foco' : 'Descanso'
-                        })`
-                      : activeTimer.mode === 'countdown'
-                      ? 'Meta Regressiva'
-                      : 'Temporizador Ativo'}
-                  </span>
-                  <span>·</span>
-                  <span className="font-mono">
-                    {activeLinkedActivity?.subject ||
-                      activeTimer.subjectTitle ||
-                      activeTimer.discipline ||
-                      'Sessão Livre'}
-                  </span>
-                </div>
-                <div className="flex items-baseline gap-4">
-                  <span className="text-xl font-semibold text-white font-mono tabular-nums">
-                    {activeTimer.mode === 'stopwatch'
-                      ? formatClockHms(liveTimerStats.activeSeconds)
-                      : formatClockHms(liveTimerStats.remainingSeconds)}
-                  </span>
-                  <span className="text-xs text-slate-400 font-mono tabular-nums">
-                    Líquido: {formatClockHms(liveTimerStats.activeSeconds)} ·{' '}
-                    {liveTimerStats.pauseCount} pausas (
-                    {formatClockHms(liveTimerStats.pausedSeconds)})
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setSubTab('timer')}
-                  className="px-3 py-1.5 rounded-lg border border-white/[0.1] bg-[#181a1f] hover:bg-white/[0.06] text-xs text-slate-200"
-                >
-                  Abrir Temporizador
-                </button>
-                {activeTimer.isPaused ? (
-                  <button
-                    type="button"
-                    onClick={onResumeTimer}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium inline-flex items-center gap-1"
-                  >
-                    <Play size={12} />
-                    <span>Retomar</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onPauseTimer('Pausa manual')}
-                    className="px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 text-amber-200 text-xs font-medium inline-flex items-center gap-1"
-                  >
-                    <Pause size={12} />
-                    <span>Pausar</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onRequestCompleteTimer}
-                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
-                >
-                  <Square size={11} />
-                  <span>Concluir & Vincular</span>
-                </button>
-              </div>
-            </section>
-          )}
-
           {/* ── SUB-ABA: BANCADA 3D ── */}
           {subTab === 'bench' && (
             <StudyBenchWorkspace

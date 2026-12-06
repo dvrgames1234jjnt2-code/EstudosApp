@@ -126,7 +126,9 @@ export default function FlashcardsView() {
       const fresh = await fetchTreeSnapshot();
       setSnapshot(fresh);
       setExpandedIds((prev) =>
-        prev.size > 0 ? prev : computeDefaultExpanded(fresh.decks)
+        prev.size > 0 && fresh.decks.some((d) => prev.has(d.id))
+          ? prev
+          : computeDefaultExpanded(fresh.decks)
       );
       setSelectedDeckId((prev) => {
         if (prev && fresh.decks.some((d) => d.id === prev)) return prev;
@@ -149,7 +151,9 @@ export default function FlashcardsView() {
         if (!active) return;
         setSnapshot(fresh);
         setExpandedIds((prev) =>
-          prev.size > 0 ? prev : computeDefaultExpanded(fresh.decks)
+          prev.size > 0 && fresh.decks.some((d) => prev.has(d.id))
+            ? prev
+            : computeDefaultExpanded(fresh.decks)
         );
         setSelectedDeckId((prev) => {
           if (prev && fresh.decks.some((d) => d.id === prev)) return prev;

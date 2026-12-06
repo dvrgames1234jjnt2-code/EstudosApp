@@ -15,6 +15,7 @@ import {
   Shield,
   SkipForward,
   Square,
+  Trash2,
   Trophy,
 } from 'lucide-react';
 import type { PomodoroPhase, StudyPauseInterval, TimerMode } from '@/types/studyPlanner';
@@ -102,6 +103,7 @@ export interface StudyTimerVisualStageProps {
   onResume?: () => void;
   onAdvancePhase?: () => void;
   onComplete?: () => void;
+  onCancel?: () => void;
 }
 
 export default function StudyTimerVisualStage({
@@ -130,6 +132,7 @@ export default function StudyTimerVisualStage({
   onResume,
   onAdvancePhase,
   onComplete,
+  onCancel,
 }: StudyTimerVisualStageProps) {
   const [internalVisualStyle, setInternalVisualStyle] = useState<TimerVisualStyle>('orbital');
   const [internalAccentTheme, setInternalAccentTheme] = useState<TimerAccentTheme>('sky');
@@ -743,6 +746,24 @@ export default function StudyTimerVisualStage({
             <Square size={12} />
             <span>Concluir</span>
           </button>
+
+          {onCancel && (
+            <button
+              type="button"
+              onClick={() => {
+                if (onToggleFullscreen) {
+                  if (fullscreenFocus) onToggleFullscreen();
+                } else {
+                  setInternalFullscreenFocus(false);
+                }
+                onCancel();
+              }}
+              className="px-3.5 py-2 rounded-lg border border-rose-500/40 bg-rose-500/12 hover:bg-rose-500/20 text-rose-200 text-xs font-medium inline-flex items-center gap-1.5"
+            >
+              <Trash2 size={12} />
+              <span>Cancelar</span>
+            </button>
+          )}
         </div>
       )}
     </div>

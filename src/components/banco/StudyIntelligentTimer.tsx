@@ -226,22 +226,6 @@ export function PendingCompletionDialog({
       };
     }
 
-    const targetDisc = (pendingCompletion.discipline || '').trim().toLowerCase();
-    const targetDiscId = pendingCompletion.disciplineId || '';
-
-    const plannedMatch = activities.find(
-      (a) =>
-        !a.actualDate &&
-        ((targetDiscId && a.disciplineId === targetDiscId) ||
-          (targetDisc && a.disciplineName.toLowerCase() === targetDisc))
-    );
-    if (plannedMatch) {
-      return {
-        mode: 'existing_activity' as const,
-        activityId: plannedMatch.id,
-      };
-    }
-
     return {
       mode:
         activities.length > 0 && activeDisciplines.length === 0
@@ -249,13 +233,7 @@ export function PendingCompletionDialog({
           : ('create_activity' as const),
       activityId: activities[0]?.id ?? '',
     };
-  }, [
-    activities,
-    activeDisciplines.length,
-    pendingCompletion.activityId,
-    pendingCompletion.discipline,
-    pendingCompletion.disciplineId,
-  ]);
+  }, [activities, activeDisciplines.length, pendingCompletion.activityId]);
 
   const act = pendingCompletion.session.actionType;
 
@@ -299,6 +277,7 @@ export function PendingCompletionDialog({
 
   const [newTitle, setNewTitle] = useState(pendingCompletion.subjectTitle || '');
   const [newObjective, setNewObjective] = useState('');
+  const [showExtraDetails, setShowExtraDetails] = useState(false);
 
   const selectedActDiscipline = useMemo(
     () =>
@@ -462,6 +441,8 @@ export function PendingCompletionDialog({
     const q = validateQuestions();
     if (!q) return;
 
+    const fallbackSubject = `${getStudyBlockMeta(actBlockType).label} livre`;
+
     setSavingFinish(true);
     setFinishError(null);
     try {
@@ -469,7 +450,7 @@ export function PendingCompletionDialog({
         planId: null,
         disciplineId: selectedActDiscipline.id,
         disciplineName: selectedActDiscipline.name,
-        subject: newTitle.trim() || 'Estudo geral',
+        subject: newTitle.trim() || fallbackSubject,
         blockType: actBlockType,
         durationSeconds: Math.max(1, pendingCompletion.session.activeSeconds),
         pausedSeconds: Math.max(0, pendingCompletion.session.pausedSeconds),
@@ -550,104 +531,8 @@ export function PendingCompletionDialog({
           </div>
         </div>
 
-        {/* Humor, Foco, Questões & Notas da sessão */}
-        <div className="space-y-3 rounded-xl border border-white/[0.07] bg-[#181a1f] p-3.5">
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-5">
-              <label className="block text-[11px] text-slate-400 mb-1">
-                Humor ao concluir
-              </label>
-              <select
-                value={moodAfter}
-                onChange={(e) => setMoodAfter(e.target.value as StudyMoodType)}
-                className="w-full h-9 px-2.5 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs text-white"
-              >
-                {STUDY_MOOD_OPTIONS.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="sm:col-span-3">
-              <label className="block text-[11px] text-slate-400 mb-1">
-                Foco (1–5)
-              </label>
-              <div className="grid grid-cols-5 gap-1">
-                {STUDY_FOCUS_OPTIONS.map((f) => (
-                  <button
-                    key={f.level}
-                    type="button"
-                    onClick={() => setFocusAfter(f.level)}
-                    title={f.label}
-                    className={`h-9 rounded-lg border text-[11px] font-mono transition-colors ${
-                      focusAfter === f.level
-                        ? `${f.badgeCls} font-semibold`
-                        : 'border-white/[0.08] bg-[#12151c] text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {f.level}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-[11px] text-slate-400 mb-1">
-                Questões (opc.)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={questionsDone}
-                onChange={(e) => setQuestionsDone(e.target.value)}
-                placeholder="0"
-                className="w-full h-9 px-2.5 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs font-mono text-white"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-[11px] text-slate-400 mb-1">
-                Acertos (opc.)
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={questionsCorrect}
-                onChange={(e) => setQuestionsCorrect(e.target.value)}
-                placeholder="0"
-                className="w-full h-9 px-2.5 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs font-mono text-white"
-              />
-            </div>
-          </div>
-
-          <input
-            type="text"
-            value={sessionNotes}
-            onChange={(e) => setSessionNotes(e.target.value)}
-            placeholder="Anotação rápida do que rendeu ou ficou pendente nesta sessão (opcional)..."
-            className="w-full h-8 px-3 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs text-white"
-          />
-        </div>
-
-        {finishError && (
-          <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-            {finishError}
-          </div>
-        )}
-
-        {/* Destino do vínculo: Atividade Existente ou Nova Atividade */}
+        {/* Destino do vínculo: Nova Atividade (só tempo + disciplina) ou Atividade Existente */}
         <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#16181d] border border-white/[0.08]">
-          <button
-            type="button"
-            onClick={() => setLinkMode('existing_activity')}
-            className={`h-8 px-2 rounded-md text-[11px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
-              linkMode === 'existing_activity'
-                ? 'bg-sky-600 text-white'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Layers size={12} />
-            <span className="truncate">Vincular a Atividade ({activities.length})</span>
-          </button>
           <button
             type="button"
             onClick={() => setLinkMode('create_activity')}
@@ -660,7 +545,105 @@ export function PendingCompletionDialog({
             <Plus size={12} />
             <span className="truncate">Nova Atividade</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setLinkMode('existing_activity')}
+            className={`h-8 px-2 rounded-md text-[11px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+              linkMode === 'existing_activity'
+                ? 'bg-sky-600 text-white'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Layers size={12} />
+            <span className="truncate">Vincular a Atividade ({activities.length})</span>
+          </button>
         </div>
+
+        {/* Detalhes opcionais (colapsáveis no modo Nova Atividade para salvar rápido só com tempo + disciplina) */}
+        {(linkMode === 'existing_activity' || showExtraDetails) && (
+          <div className="space-y-3 rounded-xl border border-white/[0.07] bg-[#181a1f] p-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-5">
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Humor ao concluir
+                </label>
+                <select
+                  value={moodAfter}
+                  onChange={(e) => setMoodAfter(e.target.value as StudyMoodType)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs text-white"
+                >
+                  {STUDY_MOOD_OPTIONS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Foco (1–5)
+                </label>
+                <div className="grid grid-cols-5 gap-1">
+                  {STUDY_FOCUS_OPTIONS.map((f) => (
+                    <button
+                      key={f.level}
+                      type="button"
+                      onClick={() => setFocusAfter(f.level)}
+                      title={f.label}
+                      className={`h-9 rounded-lg border text-[11px] font-mono transition-colors ${
+                        focusAfter === f.level
+                          ? `${f.badgeCls} font-semibold`
+                          : 'border-white/[0.08] bg-[#12151c] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {f.level}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Questões (opc.)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={questionsDone}
+                  onChange={(e) => setQuestionsDone(e.target.value)}
+                  placeholder="0"
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs font-mono text-white"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Acertos (opc.)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={questionsCorrect}
+                  onChange={(e) => setQuestionsCorrect(e.target.value)}
+                  placeholder="0"
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs font-mono text-white"
+                />
+              </div>
+            </div>
+
+            <input
+              type="text"
+              value={sessionNotes}
+              onChange={(e) => setSessionNotes(e.target.value)}
+              placeholder="Anotação rápida do que rendeu ou ficou pendente nesta sessão (opcional)..."
+              className="w-full h-8 px-3 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs text-white"
+            />
+          </div>
+        )}
+
+        {finishError && (
+          <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            {finishError}
+          </div>
+        )}
 
         {linkMode === 'existing_activity' ? (
           <div className="space-y-3">
@@ -802,13 +785,43 @@ export function PendingCompletionDialog({
             </div>
           </div>
         ) : (
-          <form onSubmit={handleConfirmCreateActivity} className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">
-                  Disciplina *
+          <form onSubmit={handleConfirmCreateActivity} className="space-y-3.5">
+            {/* 1. Escolha da Disciplina (obrigatório) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-[11px] font-medium text-slate-300">
+                  Disciplina * (único campo necessário)
                 </label>
-                {activeDisciplines.length > 0 ? (
+                <span className="text-[11px] font-mono text-emerald-300">
+                  Tempo: {formatDurationSeconds(pendingCompletion.session.activeSeconds)}
+                </span>
+              </div>
+
+              {activeDisciplines.length > 0 ? (
+                <>
+                  {activeDisciplines.length <= 12 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeDisciplines.map((d) => {
+                        const selected = selectedActDiscipline?.id === d.id;
+                        const colorMeta = getDisciplineColorMeta(d.color);
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => setActDiscId(d.id)}
+                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                              selected
+                                ? 'border-emerald-500/70 bg-emerald-500/18 text-white'
+                                : 'border-white/[0.08] bg-[#16181d] text-slate-300 hover:border-white/[0.2]'
+                            }`}
+                          >
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`} />
+                            <span>{d.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   <select
                     value={selectedActDiscipline?.id ?? ''}
                     onChange={(e) => setActDiscId(e.target.value)}
@@ -820,95 +833,115 @@ export function PendingCompletionDialog({
                       </option>
                     ))}
                   </select>
-                ) : (
-                  <div className="h-9 px-3 rounded-lg bg-[#16181d] border border-amber-500/30 text-xs text-amber-300 flex items-center">
-                    Cadastre uma disciplina na Bancada primeiro.
-                  </div>
-                )}
-              </div>
+                </>
+              ) : (
+                <div className="h-9 px-3 rounded-lg bg-[#16181d] border border-amber-500/30 text-xs text-amber-300 flex items-center">
+                  Cadastre uma disciplina na Bancada primeiro.
+                </div>
+              )}
+            </div>
 
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">
-                  Assunto / Tópico *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Ex: Sistema Financeiro Nacional"
-                  className="w-full h-9 px-3 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white"
-                />
+            {/* 2. Tipo de Bloco compacto */}
+            <div className="space-y-1.5">
+              <label className="block text-[11px] text-slate-400">Tipo de Bloco</label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {STUDY_BLOCK_OPTIONS.map((b) => {
+                  const selected = actBlockType === b.id;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setActBlockType(b.id)}
+                      className={`h-8 px-2 rounded-lg border text-[11px] font-medium transition-colors ${
+                        selected
+                          ? `${b.badgeCls} font-semibold`
+                          : 'border-white/[0.08] bg-[#16181d] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {b.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {actSubjectSuggestions.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {actSubjectSuggestions.map((sug) => (
-                  <button
-                    key={sug}
-                    type="button"
-                    onClick={() => setNewTitle(sug)}
-                    className={`px-2 py-0.5 rounded border text-[10.5px] ${
-                      newTitle.trim().toLowerCase() === sug.toLowerCase()
-                        ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
-                        : 'border-white/[0.08] bg-[#16181d] text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {sug}
-                  </button>
-                ))}
+            {/* 3. Assunto opcional */}
+            <div className="space-y-1.5">
+              <label className="block text-[11px] text-slate-400">
+                Assunto / Tópico (opcional)
+              </label>
+              <input
+                type="text"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="Pode deixar em branco se quiser salvar só com o tempo e disciplina"
+                className="w-full h-9 px-3 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white placeholder:text-slate-500"
+              />
+              {actSubjectSuggestions.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {actSubjectSuggestions.map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      onClick={() => setNewTitle(sug)}
+                      className={`px-2 py-0.5 rounded border text-[10.5px] ${
+                        newTitle.trim().toLowerCase() === sug.toLowerCase()
+                          ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
+                          : 'border-white/[0.08] bg-[#16181d] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {sug}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Botão para expandir detalhes extras opcionais */}
+            <div className="flex items-center justify-between pt-0.5">
+              <button
+                type="button"
+                onClick={() => setShowExtraDetails((v) => !v)}
+                className="text-[11px] text-slate-400 hover:text-sky-300 transition-colors"
+              >
+                {showExtraDetails
+                  ? 'Ocultar detalhes extras (humor, foco, questões)'
+                  : '+ Adicionar humor, foco, questões ou anotações (opcional)'}
+              </button>
+            </div>
+
+            {showExtraDetails && (
+              <div className="space-y-2.5 rounded-lg border border-white/[0.07] bg-[#181a1f] p-3">
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    Objetivo (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={newObjective}
+                    onChange={(e) => setNewObjective(e.target.value)}
+                    placeholder="Ex: Fixação / Revisão"
+                    className="w-full h-8 px-3 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs text-white"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {OBJECTIVE_SUGGESTIONS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setNewObjective(s)}
+                      className={`px-2 py-0.5 rounded border text-[10.5px] ${
+                        newObjective === s
+                          ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+                          : 'border-white/[0.07] bg-[#12151c] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">
-                  Tipo de Bloco
-                </label>
-                <select
-                  value={actBlockType}
-                  onChange={(e) => setActBlockType(e.target.value as StudyBlockType)}
-                  className="w-full h-9 px-2.5 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white"
-                >
-                  {STUDY_BLOCK_OPTIONS.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">
-                  Objetivo (opcional)
-                </label>
-                <input
-                  type="text"
-                  value={newObjective}
-                  onChange={(e) => setNewObjective(e.target.value)}
-                  placeholder="Ex: Fixação / Revisão"
-                  className="w-full h-9 px-3 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {OBJECTIVE_SUGGESTIONS.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setNewObjective(s)}
-                  className={`px-2 py-0.5 rounded border text-[10.5px] ${
-                    newObjective === s
-                      ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
-                      : 'border-white/[0.07] bg-[#16181d] text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {s}
-                </button>
-              ))}
-            </div>
 
             <div className="pt-2 flex items-center justify-end gap-2">
               <button
@@ -925,7 +958,11 @@ export function PendingCompletionDialog({
               >
                 <Check size={13} />
                 <span>
-                  {savingFinish ? 'Salvando...' : 'Registrar Atividade no Histórico'}
+                  {savingFinish
+                    ? 'Salvando...'
+                    : `Criar Atividade (${formatDurationSeconds(
+                        pendingCompletion.session.activeSeconds
+                      )})`}
                 </span>
               </button>
             </div>
@@ -971,9 +1008,7 @@ export default function StudyIntelligentTimer({
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [autoStartBreaks, setAutoStartBreaks] = useState<boolean>(true);
 
-  const [sourceKind, setSourceKind] = useState<'activity' | 'free'>(() =>
-    activities.length > 0 ? 'activity' : 'free'
-  );
+  const [sourceKind, setSourceKind] = useState<'activity' | 'free'>('free');
   const [selectedActivityId, setSelectedActivityId] = useState<string>(() => {
     const firstPlanned = activities.find((a) => !a.actualDate);
     return firstPlanned?.id ?? activities[0]?.id ?? '';
@@ -981,6 +1016,7 @@ export default function StudyIntelligentTimer({
   const [activitySearch, setActivitySearch] = useState('');
   const [linkPickerOpen, setLinkPickerOpen] = useState(false);
   const [linkPickerSearch, setLinkPickerSearch] = useState('');
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
 
   const [freeDisciplineId, setFreeDisciplineId] = useState<string>('');
   const [freeDiscipline, setFreeDiscipline] = useState<string>('');
@@ -1055,6 +1091,19 @@ export default function StudyIntelligentTimer({
         ? activities.find((a) => a.id === activeTimer.activityId) ?? null
         : null,
     [activeTimer, activities]
+  );
+
+  const todayLoggedActivities = useMemo(
+    () =>
+      activities
+        .filter((a) => a.actualDate === todayKey)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [activities, todayKey]
+  );
+
+  const todayTotalSeconds = useMemo(
+    () => todayLoggedActivities.reduce((acc, a) => acc + (a.durationSeconds || 0), 0),
+    [todayLoggedActivities]
   );
 
   const handleStartConfigured = () => {
@@ -1504,6 +1553,7 @@ export default function StudyIntelligentTimer({
               onResume={onResumeTimer}
               onAdvancePhase={onAdvancePomodoroPhase}
               onComplete={onRequestCompleteTimer}
+              onCancel={onCancelTimer}
             />
           ) : (
             <div className="flex flex-col items-center justify-center py-4">
@@ -1589,64 +1639,178 @@ export default function StudyIntelligentTimer({
               </div>
             )}
 
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                {activeTimer.isPaused ? (
+            <div className="space-y-3">
+              {/* Barra principal completa de controle do cronômetro */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl border border-white/[0.08] bg-[#16181d]">
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeTimer.isPaused ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPauseMenuOpen(false);
+                        setConfirmCancelOpen(false);
+                        onResumeTimer();
+                      }}
+                      className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
+                    >
+                      <Play size={13} />
+                      <span>Retomar</span>
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmCancelOpen(false);
+                          onPauseTimer('Pausa manual');
+                        }}
+                        className="px-4 py-2 rounded-lg border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Pause size={13} />
+                        <span>Pausar</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmCancelOpen(false);
+                          onPauseTimer('Água / Café');
+                        }}
+                        className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#1e2128] hover:bg-white/[0.06] text-xs text-slate-200 inline-flex items-center gap-1.5"
+                      >
+                        <Coffee size={13} className="text-amber-300" />
+                        <span>Café</span>
+                      </button>
+                    </>
+                  )}
+
+                  {activeTimer.mode === 'pomodoro' && (
+                    <button
+                      type="button"
+                      onClick={onAdvancePomodoroPhase}
+                      className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#1e2128] hover:bg-white/[0.06] text-xs text-slate-200 inline-flex items-center gap-1.5"
+                    >
+                      <SkipForward size={13} className="text-blue-400" />
+                      <span>
+                        {activeTimer.pomodoroPhase === 'focus' ? 'Descanso' : 'Foco'}
+                      </span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {
-                      setPauseMenuOpen(false);
-                      onResumeTimer();
+                      setConfirmCancelOpen(false);
+                      onStartTimer({
+                        entryId: activeTimer.entryId ?? null,
+                        cycleItemId: activeTimer.cycleItemId ?? null,
+                        activityId: activeTimer.activityId ?? null,
+                        disciplineId: activeTimer.disciplineId ?? null,
+                        planId: activeTimer.planId ?? null,
+                        blockType: activeTimer.blockType,
+                        discipline: activeTimer.discipline,
+                        subjectTitle: activeTimer.subjectTitle,
+                        actionType: activeTimer.actionType,
+                        mode: activeTimer.mode,
+                        targetMinutes: Math.max(1, Math.round((activeTimer.targetSeconds || 3000) / 60)),
+                        pomodoroFocusMinutes: activeTimer.pomodoroFocusMinutes,
+                        pomodoroShortBreakMinutes: activeTimer.pomodoroShortBreakMinutes,
+                        pomodoroLongBreakMinutes: activeTimer.pomodoroLongBreakMinutes,
+                        pomodoroCyclesBeforeLongBreak: activeTimer.pomodoroCyclesBeforeLongBreak,
+                        soundEnabled: activeTimer.soundEnabled,
+                        autoStartBreaks: activeTimer.autoStartBreaks,
+                      });
                     }}
-                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
+                    title="Zerar o tempo desta sessão e recomeçar"
+                    className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#1e2128] hover:bg-white/[0.06] text-xs text-slate-200 inline-flex items-center gap-1.5"
                   >
-                    <Play size={13} />
-                    <span>Retomar</span>
+                    <RotateCcw size={13} className="text-slate-300" />
+                    <span>Reiniciar</span>
                   </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onPauseTimer('Pausa manual')}
-                      className="px-4 py-2 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-medium inline-flex items-center gap-1.5"
-                    >
-                      <Pause size={13} />
-                      <span>Pausar</span>
-                    </button>
 
-                    <button
-                      type="button"
-                      onClick={() => onPauseTimer('Água / Café')}
-                      className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#181a1f] hover:bg-white/[0.06] text-xs text-slate-200 inline-flex items-center gap-1.5"
-                    >
-                      <Coffee size={13} className="text-amber-300" />
-                      <span>Café</span>
-                    </button>
-                  </>
-                )}
-
-                {activeTimer.mode === 'pomodoro' && (
                   <button
                     type="button"
-                    onClick={onAdvancePomodoroPhase}
-                    className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#181a1f] hover:bg-white/[0.06] text-xs text-slate-200 inline-flex items-center gap-1.5"
+                    onClick={() => {
+                      if (live.activeSeconds < 10) {
+                        onCancelTimer();
+                      } else {
+                        setConfirmCancelOpen((v) => !v);
+                      }
+                    }}
+                    className="px-3 py-2 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-200 text-xs font-medium inline-flex items-center gap-1.5"
                   >
-                    <SkipForward size={13} className="text-blue-400" />
-                    <span>
-                      {activeTimer.pomodoroPhase === 'focus' ? 'Descanso' : 'Foco'}
-                    </span>
+                    <X size={13} />
+                    <span>Cancelar</span>
                   </button>
-                )}
+                </div>
 
                 <button
                   type="button"
-                  onClick={onRequestCompleteTimer}
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
+                  onClick={() => {
+                    setConfirmCancelOpen(false);
+                    onRequestCompleteTimer();
+                  }}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
                 >
                   <Square size={12} />
-                  <span>Concluir & Vincular</span>
+                  <span>Concluir & Salvar ({formatClockHms(live.activeSeconds)})</span>
                 </button>
               </div>
+
+              {/* Troca rápida de disciplina durante a contagem livre */}
+              {onLinkActiveTimer && !activeLinkedActivity && activeDisciplines.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-lg border border-white/[0.07] bg-[#181a1f]">
+                  <span className="text-[11px] text-slate-400 shrink-0">
+                    Disciplina desta sessão:
+                  </span>
+                  <select
+                    value={activeTimer.disciplineId ?? ''}
+                    onChange={(e) => {
+                      const chosen = activeDisciplines.find((d) => d.id === e.target.value);
+                      onLinkActiveTimer({
+                        activityId: null,
+                        disciplineId: chosen?.id ?? null,
+                        discipline: chosen?.name ?? undefined,
+                      });
+                    }}
+                    className="h-7 px-2 rounded bg-[#12151c] border border-white/[0.09] text-xs text-white"
+                  >
+                    <option value="">Escolher ao concluir...</option>
+                    {activeDisciplines.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {confirmCancelOpen && (
+                <div className="p-3 rounded-lg border border-rose-500/40 bg-rose-950/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-rose-200">
+                    Cancelar sessão e descartar {formatClockHms(live.activeSeconds)} registrados?
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancelOpen(false)}
+                      className="px-3 py-1.5 rounded-md border border-white/[0.1] bg-[#181a1f] text-slate-200"
+                    >
+                      Continuar estudando
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmCancelOpen(false);
+                        onCancelTimer();
+                      }}
+                      className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-medium"
+                    >
+                      Sim, cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {pauseMenuOpen && !activeTimer.isPaused && (
                 <div className="p-3 rounded-lg border border-white/[0.08] bg-[#181a1f] space-y-2">
@@ -1972,6 +2136,106 @@ export default function StudyIntelligentTimer({
             />
           )}
 
+          {/* Barra de início imediato logo abaixo do visor */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl border border-blue-500/25 bg-[#151a24]">
+            <button
+              type="button"
+              onClick={handleStartConfigured}
+              disabled={sourceKind === 'activity' && !selectedActivity}
+              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors shadow-lg shadow-blue-600/20"
+            >
+              <Play size={14} />
+              <span>
+                {mode === 'stopwatch'
+                  ? 'Iniciar Cronômetro Agora'
+                  : mode === 'pomodoro'
+                  ? `Iniciar Pomodoro (${pomoFocus}/${pomoShortBreak})`
+                  : `Iniciar Meta (${targetMinutes}m)`}
+              </span>
+            </button>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const act = sourceKind === 'activity' ? selectedActivity : null;
+                  onStartTimer({
+                    activityId: act?.id ?? null,
+                    disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
+                    blockType: act?.blockType ?? actionTypeToBlockType(actionType),
+                    discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
+                    subjectTitle: act?.subject ?? (freeSubjectTitle.trim() || undefined),
+                    actionType: act ? blockTypeToActionType(act.blockType) : actionType,
+                    mode: 'stopwatch',
+                    targetMinutes: 50,
+                    pomodoroFocusMinutes: 25,
+                    pomodoroShortBreakMinutes: 5,
+                    pomodoroLongBreakMinutes: 15,
+                    pomodoroCyclesBeforeLongBreak: 4,
+                    soundEnabled,
+                    autoStartBreaks: true,
+                  });
+                }}
+                className="px-3 py-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200 text-xs font-medium inline-flex items-center gap-1.5"
+              >
+                <Timer size={13} />
+                <span>Livre (00:00)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const act = sourceKind === 'activity' ? selectedActivity : null;
+                  onStartTimer({
+                    activityId: act?.id ?? null,
+                    disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
+                    blockType: act?.blockType ?? actionTypeToBlockType(actionType),
+                    discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
+                    subjectTitle: act?.subject ?? (freeSubjectTitle.trim() || undefined),
+                    actionType: act ? blockTypeToActionType(act.blockType) : actionType,
+                    mode: 'pomodoro',
+                    targetMinutes: 25,
+                    pomodoroFocusMinutes: 25,
+                    pomodoroShortBreakMinutes: 5,
+                    pomodoroLongBreakMinutes: 15,
+                    pomodoroCyclesBeforeLongBreak: 4,
+                    soundEnabled,
+                    autoStartBreaks: true,
+                  });
+                }}
+                className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#1b202b] hover:bg-white/[0.07] text-slate-200 text-xs font-medium inline-flex items-center gap-1.5"
+              >
+                <Flame size={13} className="text-amber-300" />
+                <span>25/5</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const act = sourceKind === 'activity' ? selectedActivity : null;
+                  onStartTimer({
+                    activityId: act?.id ?? null,
+                    disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
+                    blockType: act?.blockType ?? actionTypeToBlockType(actionType),
+                    discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
+                    subjectTitle: act?.subject ?? (freeSubjectTitle.trim() || undefined),
+                    actionType: act ? blockTypeToActionType(act.blockType) : actionType,
+                    mode: 'countdown',
+                    targetMinutes: 50,
+                    pomodoroFocusMinutes: 25,
+                    pomodoroShortBreakMinutes: 5,
+                    pomodoroLongBreakMinutes: 15,
+                    pomodoroCyclesBeforeLongBreak: 4,
+                    soundEnabled,
+                    autoStartBreaks: true,
+                  });
+                }}
+                className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#1b202b] hover:bg-white/[0.07] text-slate-200 text-xs font-medium inline-flex items-center gap-1.5"
+              >
+                <Hourglass size={13} className="text-sky-300" />
+                <span>50m</span>
+              </button>
+            </div>
+          </div>
+
           {/* Configuração Estruturada em 3 Blocos Claros */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-6 space-y-2.5">
@@ -2067,9 +2331,21 @@ export default function StudyIntelligentTimer({
 
             <div className="lg:col-span-6 space-y-2.5">
               <div className="text-[11px] font-medium text-slate-400">
-                2. Vínculo do Estudo
+                2. O que está estudando? (opcional — pode escolher depois ao salvar)
               </div>
               <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSourceKind('free')}
+                  className={`px-2 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                    sourceKind === 'free'
+                      ? 'border-emerald-500/60 bg-emerald-500/12 text-white'
+                      : 'border-white/[0.08] bg-[#181a1f] text-slate-300'
+                  }`}
+                >
+                  <Zap size={13} className="text-emerald-300" />
+                  <span>Tempo Livre / Nova Atividade</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setSourceKind('activity')}
@@ -2081,18 +2357,6 @@ export default function StudyIntelligentTimer({
                 >
                   <Layers size={13} className="text-sky-300" />
                   <span>Vincular a Atividade</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSourceKind('free')}
-                  className={`px-2 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
-                    sourceKind === 'free'
-                      ? 'border-emerald-500/60 bg-emerald-500/12 text-white'
-                      : 'border-white/[0.08] bg-[#181a1f] text-slate-300'
-                  }`}
-                >
-                  <Zap size={13} className="text-emerald-300" />
-                  <span>Sessão Livre</span>
                 </button>
               </div>
 
@@ -2267,104 +2531,74 @@ export default function StudyIntelligentTimer({
             </div>
           </div>
 
-          {/* Atalho Rápido 1-Clique */}
-          <div className="p-3.5 rounded-xl border border-sky-500/25 bg-[#151a24] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 flex items-center justify-center shrink-0">
-                <Zap size={15} />
+          {/* Resumo de hoje direto na aba do cronômetro */}
+          {todayLoggedActivities.length > 0 && (
+            <div className="p-4 rounded-xl border border-white/[0.07] bg-[#181a1f] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <Clock size={14} className="text-emerald-400" />
+                  <span>Registrado hoje ({todayLoggedActivities.length})</span>
+                </div>
+                <span className="text-xs font-mono font-semibold text-emerald-300 tabular-nums">
+                  Total hoje: {formatDurationSeconds(todayTotalSeconds)}
+                </span>
               </div>
-              <div className="text-xs font-semibold text-white">
-                {sourceKind === 'activity' && selectedActivity
-                  ? `Início Rápido · ${selectedActivity.subject}`
-                  : selectedFreeDisc
-                  ? `Início Rápido · ${selectedFreeDisc.name}`
-                  : 'Início Rápido 1-Clique'}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {todayLoggedActivities.slice(0, 6).map((item) => {
+                  const disc = activeDisciplines.find((d) => d.id === item.disciplineId);
+                  const colorMeta = getDisciplineColorMeta(disc?.color);
+                  const blockMeta = getStudyBlockMeta(item.blockType);
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-2.5 rounded-lg border border-white/[0.07] bg-[#13161d] flex items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`} />
+                          <span className="text-xs font-medium text-white truncate">
+                            {item.disciplineName}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate pl-3.5">
+                          {item.subject} · {blockMeta.label} ·{' '}
+                          <span className="text-emerald-300 font-mono">
+                            {formatDurationSeconds(item.durationSeconds)}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onStartTimer({
+                            activityId: null,
+                            disciplineId: item.disciplineId,
+                            blockType: item.blockType,
+                            discipline: item.disciplineName,
+                            subjectTitle: item.subject,
+                            actionType: blockTypeToActionType(item.blockType),
+                            mode,
+                            targetMinutes,
+                            pomodoroFocusMinutes: pomoFocus,
+                            pomodoroShortBreakMinutes: pomoShortBreak,
+                            pomodoroLongBreakMinutes: pomoLongBreak,
+                            pomodoroCyclesBeforeLongBreak: pomoCyclesLong,
+                            soundEnabled,
+                            autoStartBreaks,
+                          })
+                        }
+                        title="Iniciar nova contagem nesta disciplina"
+                        className="w-7 h-7 rounded-lg border border-white/[0.09] bg-[#1b202b] hover:bg-blue-600 hover:border-blue-500 text-slate-200 hover:text-white flex items-center justify-center shrink-0 transition-colors"
+                      >
+                        <Play size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const act = sourceKind === 'activity' ? selectedActivity : null;
-                  onStartTimer({
-                    activityId: act?.id ?? null,
-                    disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
-                    blockType: act?.blockType ?? actionTypeToBlockType(actionType),
-                    discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
-                    subjectTitle: act?.subject ?? (freeSubjectTitle.trim() || undefined),
-                    actionType: act ? blockTypeToActionType(act.blockType) : actionType,
-                    mode: 'pomodoro',
-                    targetMinutes: 25,
-                    pomodoroFocusMinutes: 25,
-                    pomodoroShortBreakMinutes: 5,
-                    pomodoroLongBreakMinutes: 15,
-                    pomodoroCyclesBeforeLongBreak: 4,
-                    soundEnabled,
-                    autoStartBreaks: true,
-                  });
-                }}
-                className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Flame size={13} />
-                <span>Pomodoro 25/5</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const act = sourceKind === 'activity' ? selectedActivity : null;
-                  onStartTimer({
-                    activityId: act?.id ?? null,
-                    disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
-                    blockType: act?.blockType ?? actionTypeToBlockType(actionType),
-                    discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
-                    subjectTitle: act?.subject ?? (freeSubjectTitle.trim() || undefined),
-                    actionType: act ? blockTypeToActionType(act.blockType) : actionType,
-                    mode: 'countdown',
-                    targetMinutes: 50,
-                    pomodoroFocusMinutes: 25,
-                    pomodoroShortBreakMinutes: 5,
-                    pomodoroLongBreakMinutes: 15,
-                    pomodoroCyclesBeforeLongBreak: 4,
-                    soundEnabled,
-                    autoStartBreaks: true,
-                  });
-                }}
-                className="px-3 py-2 rounded-lg border border-white/[0.1] bg-[#1e2330] hover:bg-white/[0.08] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Hourglass size={13} className="text-sky-300" />
-                <span>Meta 50m</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const act = sourceKind === 'activity' ? selectedActivity : null;
-                  onStartTimer({
-                    activityId: act?.id ?? null,
-                    disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
-                    blockType: act?.blockType ?? actionTypeToBlockType(actionType),
-                    discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
-                    subjectTitle: act?.subject ?? (freeSubjectTitle.trim() || undefined),
-                    actionType: act ? blockTypeToActionType(act.blockType) : actionType,
-                    mode: 'stopwatch',
-                    targetMinutes: 50,
-                    pomodoroFocusMinutes: 25,
-                    pomodoroShortBreakMinutes: 5,
-                    pomodoroLongBreakMinutes: 15,
-                    pomodoroCyclesBeforeLongBreak: 4,
-                    soundEnabled,
-                    autoStartBreaks: true,
-                  });
-                }}
-                className="px-3 py-2 rounded-lg border border-white/[0.1] bg-[#1e2330] hover:bg-white/[0.08] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Zap size={13} className="text-emerald-300" />
-                <span>Contagem Livre</span>
-              </button>
-            </div>
-          </div>
+          )}
         </section>
       )}
 
