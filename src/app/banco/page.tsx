@@ -2567,7 +2567,7 @@ export default function BancoPage() {
           {/* ── NOTION QUESTION ── */}
           {effectiveTab === "notion" && (
             <div>
-              <NotionQuestionTab user={user} />
+              <NotionQuestionTab user={user} onRequireAuth={handleShowAuthModal} />
             </div>
           )}
 

@@ -191,6 +191,55 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    if (action === 'rename_block') {
+      const { blockId, nome } = body as { blockId?: string; nome?: string };
+      if (!blockId || !nome?.trim()) {
+        return NextResponse.json({ syncedToNotion: false, reason: 'Parâmetros inválidos.' });
+      }
+      const clean = normalizeNotionId(blockId);
+      const getRes = await fetch(`https://api.notion.com/v1/blocks/${clean}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Notion-Version': NOTION_VERSION,
+        },
+        cache: 'no-store',
+      });
+      const blockInfo = await getRes.json().catch(() => ({}));
+      if (!getRes.ok) {
+        return NextResponse.json({
+          syncedToNotion: false,
+          reason: blockInfo?.message || `Notion HTTP ${getRes.status}`,
+        });
+      }
+      const blockType = typeof blockInfo?.type === 'string' ? blockInfo.type : 'toggle';
+      const patchRes = await fetch(`https://api.notion.com/v1/blocks/${clean}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Notion-Version': NOTION_VERSION,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          [blockType]: {
+            rich_text: [{ type: 'text', text: { content: nome.trim() } }],
+          },
+        }),
+        cache: 'no-store',
+      });
+      const patchData = await patchRes.json().catch(() => ({}));
+      if (!patchRes.ok) {
+        return NextResponse.json({
+          syncedToNotion: false,
+          reason: patchData?.message || `Notion HTTP ${patchRes.status}`,
+        });
+      }
+      return NextResponse.json({
+        syncedToNotion: true,
+        blockId: patchData?.id ?? clean,
+      });
+    }
+
     return NextResponse.json({ syncedToNotion: false, reason: 'Ação desconhecida.' });
   } catch (err: any) {
     return NextResponse.json({

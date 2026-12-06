@@ -329,6 +329,251 @@ export async function deleteCasoOrSubcaso(params: {
   await invalidateDerivedCaches(params.rootBlockId);
 }
 
+function setContainerBlockTitle(block: any, newName: string) {
+  const blockType = typeof block?.type === "string" ? block.type : "toggle";
+  const rt = [
+    {
+      type: "text",
+      plain_text: newName,
+      text: { content: newName, link: null },
+    },
+  ];
+  const existingPayload = block?.[blockType] && typeof block[blockType] === "object" ? block[blockType] : {};
+  return {
+    ...block,
+    [blockType]: {
+      ...existingPayload,
+      rich_text: rt,
+    },
+  };
+}
+
+async function ensureSubtreeCacheSeeded(blockId: string): Promise<any[]> {
+  const cached = await readSupabaseCacheBlocks(blockId);
+  if (cached !== null) return cached;
+  const clean = cleanBlockId(blockId);
+  if (!clean) return [];
+  try {
+    const res = await fetch(`/api/notion/blocks/${clean}/children?page_size=100`);
+    if (res.ok) {
+      const payload = await res.json().catch(() => ({}));
+      if (Array.isArray(payload?.results)) {
+        await writeSupabaseCacheBlocks(blockId, payload.results);
+        return payload.results;
+      }
+    }
+  } catch {}
+  return [];
+}
+
+async function collectSubtreeWithPaths(
+  startId: string,
+  startName: string
+): Promise<Array<{ id: string; relPath: string }>> {
+  const result: Array<{ id: string; relPath: string }> = [{ id: startId, relPath: startName }];
+  const visited = new Set<string>([cleanBlockId(startId)]);
+
+  async function walk(parentId: string, prefixPath: string, depth: number) {
+    if (depth > 5) return;
+    const children = await ensureSubtreeCacheSeeded(parentId);
+    for (const b of children) {
+      if (!b || b.type !== "toggle" || isQuestionBlock(b)) continue;
+      const bClean = cleanBlockId(b.id);
+      if (!bClean || visited.has(bClean)) continue;
+      visited.add(bClean);
+      const childName = richTextPlain(b.toggle?.rich_text ?? []) || "Sem nome";
+      const childPath = prefixPath ? `${prefixPath} › ${childName}` : childName;
+      result.push({ id: b.id, relPath: childPath });
+      await walk(b.id, childPath, depth + 1);
+    }
+  }
+
+  await walk(startId, startName, 0);
+  return result;
+}
+
+/**
+ * Renomeia um Caso ou Subcaso no Notion (quando configurado), no cache estrutural
+ * e nas questões vinculadas em `notion_questoes_banco`.
+ */
+export async function renameCasoOrSubcaso(params: {
+  rootBlockId: string;
+  parentBlockId: string;
+  casoId: string;
+  novoNome: string;
+  parentPathPrefix?: string;
+  existingSiblings?: { id: string; nome: string }[];
+}): Promise<{ nome: string; syncedToNotion: boolean }> {
+  const novoNome = params.novoNome.trim();
+  if (!novoNome) throw new Error("Informe o novo nome.");
+
+  let syncedToNotion = false;
+  try {
+    const res = await fetch("/api/notion/builder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "rename_block",
+        blockId: params.casoId,
+        nome: novoNome,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    syncedToNotion = Boolean(data?.syncedToNotion);
+  } catch {}
+
+  const targetClean = cleanBlockId(params.casoId);
+  const isRootCaso = cleanBlockId(params.parentBlockId) === cleanBlockId(params.rootBlockId);
+
+  let parentBlocks = isRootCaso
+    ? await ensureRootCacheSeeded(params.rootBlockId, params.existingSiblings)
+    : await readSupabaseCacheBlocks(params.parentBlockId);
+
+  if (parentBlocks === null) {
+    parentBlocks = (params.existingSiblings ?? []).map((s) =>
+      buildToggleBlock(s.id, params.parentBlockId, s.nome)
+    );
+  }
+
+  const foundIdx = parentBlocks.findIndex((b: any) => cleanBlockId(b.id) === targetClean);
+  const nextParentBlocks =
+    foundIdx >= 0
+      ? parentBlocks.map((b: any, i: number) => (i === foundIdx ? setContainerBlockTitle(b, novoNome) : b))
+      : [...parentBlocks, buildToggleBlock(params.casoId, params.parentBlockId, novoNome)];
+
+  await writeSupabaseCacheBlocks(params.parentBlockId, nextParentBlocks);
+
+  const subtree = await collectSubtreeWithPaths(params.casoId, novoNome);
+  const prefix = params.parentPathPrefix?.trim();
+  for (const node of subtree) {
+    const nodeClean = cleanBlockId(node.id);
+    const fullCasoNome = prefix ? `${prefix} › ${node.relPath}` : node.relPath;
+    await supabase
+      .from("notion_questoes_banco")
+      .update({ caso_nome: fullCasoNome, updated_at: new Date().toISOString() })
+      .or(`caso_id.eq.${node.id},caso_id.eq.${nodeClean}`);
+  }
+
+  await invalidateDerivedCaches(params.rootBlockId);
+
+  return { nome: novoNome, syncedToNotion };
+}
+
+/**
+ * Move um Caso ou Subcaso para a raiz de outro Caderno ou para dentro de outro Caso/Subcaso.
+ */
+export async function moveCasoOrSubcaso(params: {
+  fromRootBlockId: string;
+  fromParentBlockId: string;
+  casoId: string;
+  casoNome: string;
+  toRootBlockId: string;
+  toParentId: string;
+  toParentPath?: string;
+  fromExistingSiblings?: { id: string; nome: string }[];
+  toExistingCasos?: { id: string; nome: string }[];
+}): Promise<void> {
+  const {
+    fromRootBlockId,
+    fromParentBlockId,
+    casoId,
+    casoNome,
+    toRootBlockId,
+    toParentId,
+    toParentPath,
+    fromExistingSiblings,
+    toExistingCasos,
+  } = params;
+
+  const targetClean = cleanBlockId(casoId);
+  const fromParentClean = cleanBlockId(fromParentBlockId);
+  const toParentClean = cleanBlockId(toParentId);
+
+  if (!toParentClean || fromParentClean === toParentClean) return;
+  if (toParentClean === targetClean) {
+    throw new Error("Não é possível mover um caso para dentro dele mesmo.");
+  }
+
+  // Garante que o cache dos filhos do caso movido exista e impede mover para um descendente
+  const subtree = await collectSubtreeWithPaths(casoId, casoNome);
+  if (subtree.some((n) => cleanBlockId(n.id) === toParentClean)) {
+    throw new Error("Não é possível mover um caso para dentro de um subcaso que pertence a ele.");
+  }
+
+  const fromIsRoot = fromParentClean === cleanBlockId(fromRootBlockId);
+  let fromBlocks = fromIsRoot
+    ? await ensureRootCacheSeeded(fromRootBlockId, fromExistingSiblings)
+    : await readSupabaseCacheBlocks(fromParentBlockId);
+
+  if (fromBlocks === null) {
+    fromBlocks = (fromExistingSiblings ?? []).map((s) =>
+      buildToggleBlock(s.id, fromParentBlockId, s.nome)
+    );
+  }
+
+  const movedBlock =
+    fromBlocks.find((b: any) => cleanBlockId(b.id) === targetClean) ??
+    buildToggleBlock(casoId, toParentId, casoNome);
+
+  await writeSupabaseCacheBlocks(
+    fromParentBlockId,
+    fromBlocks.filter((b: any) => cleanBlockId(b.id) !== targetClean)
+  );
+
+  const toIsRoot = toParentClean === cleanBlockId(toRootBlockId);
+  const toBlocks = toIsRoot
+    ? await ensureRootCacheSeeded(toRootBlockId, toExistingCasos)
+    : (await readSupabaseCacheBlocks(toParentId)) ?? [];
+
+  const updatedMovedBlock = {
+    ...movedBlock,
+    parent: { type: "block_id", block_id: toParentId },
+  };
+
+  if (!toBlocks.some((b: any) => cleanBlockId(b.id) === targetClean)) {
+    await writeSupabaseCacheBlocks(toParentId, [...toBlocks, updatedMovedBlock]);
+  }
+
+  // Atualiza bloco_raiz_id e caso_nome de todas as questões dentro do caso e seus subcasos
+  const prefix = toParentPath?.trim();
+  const nowIso = new Date().toISOString();
+  for (const node of subtree) {
+    const nodeClean = cleanBlockId(node.id);
+    const fullCasoNome = prefix ? `${prefix} › ${node.relPath}` : node.relPath;
+    await supabase
+      .from("notion_questoes_banco")
+      .update({
+        bloco_raiz_id: toRootBlockId,
+        caso_nome: fullCasoNome,
+        updated_at: nowIso,
+      })
+      .or(`caso_id.eq.${node.id},caso_id.eq.${nodeClean}`);
+  }
+
+  try {
+    if (typeof window !== "undefined") {
+      for (const orderKey of [
+        `notion_casos_order_${fromParentBlockId}`,
+        `notion_subcasos_order_${fromParentBlockId}`,
+      ]) {
+        const raw = localStorage.getItem(orderKey);
+        if (raw) {
+          const parsed: string[] = JSON.parse(raw);
+          localStorage.setItem(
+            orderKey,
+            JSON.stringify(parsed.filter((id) => cleanBlockId(id) !== targetClean))
+          );
+        }
+      }
+    }
+  } catch {}
+
+  await invalidateDerivedCaches(fromRootBlockId);
+  if (cleanBlockId(toRootBlockId) !== cleanBlockId(fromRootBlockId)) {
+    await invalidateDerivedCaches(toRootBlockId);
+  }
+}
+
 /**
  * Cria ou atualiza uma Questão completa (título/número, tópico, categoria, texto escrito,
  * imagens da pergunta, gabarito escrito e imagens da resposta) dentro de um Caso ou Subcaso.
@@ -430,6 +675,7 @@ export async function saveQuestaoToCaso(input: SaveQuestaoInput): Promise<{
  * Move ("joga") uma questão existente para dentro de outro Caso ou Subcaso.
  */
 export async function moveQuestaoToCaso(params: {
+  fromRootBlockId?: string;
   rootBlockId: string;
   questao: {
     id: string;
@@ -445,7 +691,7 @@ export async function moveQuestaoToCaso(params: {
   toCasoId: string;
   toCasoNome: string;
 }): Promise<void> {
-  const { rootBlockId, questao, fromCasoId, toCasoId, toCasoNome } = params;
+  const { fromRootBlockId, rootBlockId, questao, fromCasoId, toCasoId, toCasoNome } = params;
   if (cleanBlockId(fromCasoId) === cleanBlockId(toCasoId)) return;
 
   const qClean = cleanBlockId(questao.id);
@@ -540,6 +786,9 @@ export async function moveQuestaoToCaso(params: {
   }
 
   await invalidateDerivedCaches(rootBlockId, questao.id);
+  if (fromRootBlockId && cleanBlockId(fromRootBlockId) !== cleanBlockId(rootBlockId)) {
+    await invalidateDerivedCaches(fromRootBlockId, questao.id);
+  }
 }
 
 /**
@@ -589,7 +838,10 @@ export async function fetchCadernoCasoTree(rootBlockId: string): Promise<CasoTre
 
   async function walk(parentId: string, depth: number): Promise<CasoTreeNode[]> {
     if (depth > 3) return [];
-    const blocks = await readSupabaseCacheBlocks(parentId);
+    let blocks = await readSupabaseCacheBlocks(parentId);
+    if (blocks === null && depth === 0) {
+      blocks = await ensureSubtreeCacheSeeded(parentId);
+    }
     if (!blocks) return [];
 
     const nodes: CasoTreeNode[] = [];

@@ -8,7 +8,7 @@ import {
   Triangle, Flag, History, Maximize2, Minimize2, ZoomIn, ZoomOut, RotateCcw, Moon, Sun,
   Clock, HelpCircle, Filter, Flame, Calendar, Target, AlertTriangle,
   GripVertical, ArrowUp, ArrowDown, MoreHorizontal, Database, Printer, Tag,
-  FolderPlus, FolderInput, Pencil, FilePlus2, Folder, Search
+  FolderPlus, FolderInput, Pencil, FilePlus2, Folder, Search, LogIn, CloudOff
 } from "lucide-react";
 import {
   supabase,
@@ -19,7 +19,15 @@ import {
 } from "../../lib/supabase";
 import { SyncBancoModal, type NotionIdChangeAlert } from "./SyncBancoModal";
 import { PrintNotionModal, type PrintableNotionQuestion } from "./PrintNotionModal";
-import { CreateCasoModal, QuestaoBuilderModal, MoveQuestaoModal, type QuestaoInitialEdit } from "./NotionBuilderModals";
+import {
+  CreateCasoModal,
+  QuestaoBuilderModal,
+  MoveQuestaoModal,
+  EditCadernoModal,
+  RenameCasoModal,
+  MoveCasoModal,
+  type QuestaoInitialEdit,
+} from "./NotionBuilderModals";
 import { deleteCasoOrSubcaso, deleteQuestaoFromCaso, writeSupabaseCacheBlocks, type BuilderCategoryKey } from "../../lib/notionLocalBuilder";
 
 const CATEGORIES = [
@@ -500,6 +508,24 @@ interface BuilderActionsContextValue {
   builderRefreshSeq: number;
   openCreateCaso: (rootBlockId: string, rootNome: string, existingCasos?: { id: string; nome: string }[]) => void;
   openCreateSubcaso: (rootBlockId: string, parentCasoId: string, parentCasoNome: string) => void;
+  openEditCaderno: (block: NotionBlockRow) => void;
+  openRenameCaso: (params: {
+    rootBlockId: string;
+    parentBlockId: string;
+    casoId: string;
+    currentNome: string;
+    isSubcaso: boolean;
+    parentPathPrefix?: string;
+    existingSiblings?: { id: string; nome: string }[];
+  }) => void;
+  openMoveCaso: (params: {
+    fromRootBlockId: string;
+    fromParentBlockId: string;
+    casoId: string;
+    casoNome: string;
+    isSubcaso: boolean;
+    existingSiblings?: { id: string; nome: string }[];
+  }) => void;
   openCreateQuestao: (rootBlockId?: string, defaultCasoId?: string) => void;
   openEditQuestao: (rootBlockId: string, casoId: string, casoNome: string, questao: Questao) => void;
   openMoveQuestao: (rootBlockId: string, casoId: string, questao: Questao) => void;
@@ -511,6 +537,9 @@ const BuilderActionsContext = createContext<BuilderActionsContextValue>({
   builderRefreshSeq: 0,
   openCreateCaso: () => {},
   openCreateSubcaso: () => {},
+  openEditCaderno: () => {},
+  openRenameCaso: () => {},
+  openMoveCaso: () => {},
   openCreateQuestao: () => {},
   openEditQuestao: () => {},
   openMoveQuestao: () => {},
@@ -760,6 +789,29 @@ function extractNotionBlockId(rawInput: string): string {
     return `${raw.slice(0, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}-${raw.slice(16, 20)}-${raw.slice(20)}`;
   }
   return trimmed;
+}
+
+function canonicalNotionId(rawId?: string | null): string {
+  const trimmed = String(rawId ?? "").trim().toLowerCase();
+  if (!trimmed) return "";
+  const clean = trimmed.replace(/-/g, "");
+  if (/^[0-9a-f]{32}$/.test(clean)) {
+    return `${clean.slice(0, 8)}-${clean.slice(8, 12)}-${clean.slice(12, 16)}-${clean.slice(16, 20)}-${clean.slice(20)}`;
+  }
+  return trimmed;
+}
+
+function getNotionIdVariants(rawId?: string | null): string[] {
+  const raw = String(rawId ?? "").trim();
+  if (!raw) return [];
+  const canon = canonicalNotionId(raw);
+  const clean = canon.replace(/-/g, "");
+  return Array.from(new Set([raw, canon, clean].filter(Boolean)));
+}
+
+function getStatsFromMap(map: Map<string, QuestaoStats> | undefined, id?: string | null): QuestaoStats | undefined {
+  if (!map || !id) return undefined;
+  return map.get(canonicalNotionId(id)) ?? map.get(id);
 }
 
 let serverNotionConfigured: boolean | null = null;
@@ -1676,6 +1728,13 @@ interface SaveResolutionResult {
   message?: string;
 }
 
+function emitNotionSyncWarning(warning: string | null) {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(new CustomEvent("notion-sync-warning", { detail: warning }));
+  } catch {}
+}
+
 async function saveNotionResolutionRecord({
   questaoId,
   outcome,
@@ -1706,6 +1765,7 @@ async function saveNotionResolutionRecord({
     };
   }
 
+  const canonQuestaoId = canonicalNotionId(questaoId) || questaoId;
   const now = new Date();
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const time = now.toTimeString().slice(0, 8);
@@ -1717,7 +1777,7 @@ async function saveNotionResolutionRecord({
     outcome === "acerto" ? "Acertei" : outcome === "nao_sei" ? "Não sei resolver" : "Errei";
 
   const fullPayload = {
-    questao_id: questaoId,
+    questao_id: canonQuestaoId,
     resposta_usuario: respostaUsuario,
     correto,
     data: date,
@@ -1734,13 +1794,13 @@ async function saveNotionResolutionRecord({
   if (!isSupabaseConfigured || !currentUser?.id) {
     appendLocalNotionResposta(effectiveUserId, localEntry);
     if (classification) {
-      setLocalNotionClassification(effectiveUserId, questaoId, classification);
-      void updateClassification?.(questaoId, classification).catch(() => {});
+      setLocalNotionClassification(effectiveUserId, canonQuestaoId, classification);
+      void updateClassification?.(canonQuestaoId, classification).catch(() => {});
     }
     return {
       ok: true,
       savedTo: "local",
-      message: "Salvo localmente (configure as chaves do Supabase para sincronizar na nuvem).",
+      message: "Salvo apenas neste navegador (Supabase não configurado para sincronizar com o celular).",
     };
   }
 
@@ -1749,7 +1809,7 @@ async function saveNotionResolutionRecord({
     if (error) {
       if (isMissingSupabaseColumnError(error)) {
         const legacyPayload = {
-          questao_id: questaoId,
+          questao_id: canonQuestaoId,
           resposta_usuario: respostaUsuario,
           correto,
           data: date,
@@ -1757,20 +1817,32 @@ async function saveNotionResolutionRecord({
           status,
           user_id: currentUser.id,
         };
-        const retry = await supabase.from("notion_respostas").insert(legacyPayload);
+        let retry = await supabase.from("notion_respostas").insert(legacyPayload);
+        if (retry.error && isMissingSupabaseColumnError(retry.error)) {
+          retry = await supabase.from("notion_respostas").insert({
+            questao_id: canonQuestaoId,
+            correto,
+            data: date,
+            horario: time,
+            user_id: currentUser.id,
+          });
+        }
         if (retry.error) {
           if (isMissingSupabaseTableError(retry.error) || isSupabaseFetchError(retry.error)) {
             appendLocalNotionResposta(currentUser.id, localEntry);
             if (classification) {
-              setLocalNotionClassification(currentUser.id, questaoId, classification);
-              void updateClassification?.(questaoId, classification).catch(() => {});
+              setLocalNotionClassification(currentUser.id, canonQuestaoId, classification);
+              void updateClassification?.(canonQuestaoId, classification).catch(() => {});
             }
+            const msg = "Salvo apenas neste navegador: tabela notion_respostas não encontrada ou sem conexão no Supabase.";
+            emitNotionSyncWarning(msg);
             return {
               ok: true,
               savedTo: "local",
-              message: "Salvo localmente (tabela ou conexão indisponível).",
+              message: msg,
             };
           }
+          emitNotionSyncWarning(`Erro ao salvar no Supabase: ${retry.error.message}`);
           return {
             ok: false,
             savedTo: "none",
@@ -1780,30 +1852,35 @@ async function saveNotionResolutionRecord({
 
         appendLocalNotionResposta(currentUser.id, localEntry);
         if (classification) {
-          setLocalNotionClassification(currentUser.id, questaoId, classification);
-          void updateClassification?.(questaoId, classification).catch(() => {});
+          setLocalNotionClassification(currentUser.id, canonQuestaoId, classification);
+          void updateClassification?.(canonQuestaoId, classification).catch(() => {});
         }
+        const partialMsg =
+          "Salvo no Supabase! Execute setup_notion_blocks_admin.sql para adicionar a coluna 'classificacao' em notion_respostas.";
+        emitNotionSyncWarning(partialMsg);
         return {
           ok: true,
           savedTo: "supabase_partial",
-          message:
-            "Salvo no Supabase! Execute setup_notion_blocks_admin.sql para adicionar a coluna 'classificacao' em notion_respostas.",
+          message: partialMsg,
         };
       }
 
       if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
         appendLocalNotionResposta(currentUser.id, localEntry);
         if (classification) {
-          setLocalNotionClassification(currentUser.id, questaoId, classification);
-          void updateClassification?.(questaoId, classification).catch(() => {});
+          setLocalNotionClassification(currentUser.id, canonQuestaoId, classification);
+          void updateClassification?.(canonQuestaoId, classification).catch(() => {});
         }
+        const msg = "Salvo apenas neste navegador: tabela notion_respostas não encontrada no Supabase (execute setup_notion_blocks_admin.sql).";
+        emitNotionSyncWarning(msg);
         return {
           ok: true,
           savedTo: "local",
-          message: "Salvo localmente (tabela notion_respostas não encontrada ou sem conexão).",
+          message: msg,
         };
       }
 
+      emitNotionSyncWarning(`Erro ao salvar no Supabase: ${error.message}`);
       return {
         ok: false,
         savedTo: "none",
@@ -1811,9 +1888,10 @@ async function saveNotionResolutionRecord({
       };
     }
 
+    emitNotionSyncWarning(null);
     if (classification) {
-      setLocalNotionClassification(currentUser.id, questaoId, classification);
-      void updateClassification?.(questaoId, classification).catch(() => {});
+      setLocalNotionClassification(currentUser.id, canonQuestaoId, classification);
+      void updateClassification?.(canonQuestaoId, classification).catch(() => {});
     }
     return {
       ok: true,
@@ -1824,13 +1902,15 @@ async function saveNotionResolutionRecord({
     if (isMissingSupabaseTableError(e) || isSupabaseFetchError(e)) {
       appendLocalNotionResposta(currentUser.id, localEntry);
       if (classification) {
-        setLocalNotionClassification(currentUser.id, questaoId, classification);
-        void updateClassification?.(questaoId, classification).catch(() => {});
+        setLocalNotionClassification(currentUser.id, canonQuestaoId, classification);
+        void updateClassification?.(canonQuestaoId, classification).catch(() => {});
       }
+      const msg = "Salvo apenas neste navegador (sem conexão com o Supabase).";
+      emitNotionSyncWarning(msg);
       return {
         ok: true,
         savedTo: "local",
-        message: "Salvo localmente (sem conexão com o Supabase).",
+        message: msg,
       };
     }
     return {
@@ -1861,9 +1941,10 @@ function NotionAttemptRecorder({
   compact?: boolean;
 }) {
   const { overrides, updateClassification } = useContext(ClassificationContext);
+  const canonId = canonicalNotionId(questaoId) || questaoId;
   const [selectedOutcome, setSelectedOutcome] = useState<ResolutionOutcome | null>(null);
   const [selectedClassification, setSelectedClassification] = useState<CategoryKey | null>(
-    overrides.get(questaoId) ?? currentCategory ?? null
+    overrides.get(canonId) ?? overrides.get(questaoId) ?? currentCategory ?? null
   );
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -1873,15 +1954,15 @@ function NotionAttemptRecorder({
 
   useEffect(() => {
     setSelectedOutcome(null);
-    setSelectedClassification(overrides.get(questaoId) ?? currentCategory ?? null);
+    setSelectedClassification(overrides.get(canonId) ?? overrides.get(questaoId) ?? currentCategory ?? null);
     setFeedback(null);
-  }, [questaoId, currentCategory, overrides]);
+  }, [canonId, questaoId, currentCategory, overrides]);
 
   const handleChooseOutcome = (outcome: ResolutionOutcome) => {
     setFeedback(null);
     setSelectedOutcome(outcome);
     if (!selectedClassification) {
-      setSelectedClassification(overrides.get(questaoId) ?? currentCategory ?? null);
+      setSelectedClassification(overrides.get(canonId) ?? overrides.get(questaoId) ?? currentCategory ?? null);
     }
   };
 
@@ -1997,7 +2078,7 @@ function NotionAttemptRecorder({
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5 text-[11.5px] text-slate-300">
               <Tag size={12} className="text-indigo-300 shrink-0" />
-              <span>Classificação para este registro:</span>
+              <span>Classificação (opcional) — confirme em &ldquo;Salvar Registro&rdquo;:</span>
             </div>
             <button
               type="button"
@@ -2734,7 +2815,7 @@ function ZoomedQuestaoWrapper({
       user={user}
       questaoId={questao.id}
       initialCategoryKey={questao.categoryKey}
-      isDuvida={isDuvida ?? duvidasIds?.has(questao.id)}
+      isDuvida={isDuvida ?? (duvidasIds?.has(canonicalNotionId(questao.id)) || duvidasIds?.has(questao.id))}
       onToggleDuvida={onToggleDuvida}
       onAnswered={onAnswered}
     />
@@ -2801,7 +2882,8 @@ const QuestaoRow = memo(function QuestaoRow({
 }) {
   const { overrides, updateClassification, canEdit: canEditClassification, classificacaoFiltro } = useContext(ClassificationContext);
   const builder = useContext(BuilderActionsContext);
-  const classification = overrides.get(questao.id) ?? null;
+  const canonQuestaoId = canonicalNotionId(questao.id) || questao.id;
+  const classification = overrides.get(canonQuestaoId) ?? overrides.get(questao.id) ?? null;
   const displayedCategory = stats?.ultimaClassificacao ?? classification ?? questao.categoryKey;
   const displayedCatMeta = getCategoryMetaByKey(displayedCategory) ?? getCategoryMetaByKey(questao.categoryKey);
   const [antiBrilho] = useAntiBrilhoMode();
@@ -2837,9 +2919,11 @@ const QuestaoRow = memo(function QuestaoRow({
     const effectiveUserId: string | null = user?.id ?? (!isSupabaseConfigured ? "local-guest" : null);
     if (!effectiveUserId) return;
     setLoadingHistorico(true);
+    const idVariants = getNotionIdVariants(questao.id);
+    const targetCanon = canonicalNotionId(questao.id) || questao.id;
     const readLocalHistorico = (): HistoricoTentativa[] =>
       getLocalNotionRespostas(effectiveUserId)
-        .filter((r: any) => r.questao_id === questao.id)
+        .filter((r: any) => canonicalNotionId(r.questao_id) === targetCanon || r.questao_id === questao.id)
         .map((r: any) => ({
           id: r.id,
           data: r.data,
@@ -2860,22 +2944,30 @@ const QuestaoRow = memo(function QuestaoRow({
       const { data, error } = await supabase
         .from("notion_respostas")
         .select("id, data, horario, correto, status, resposta_usuario, classificacao, created_at")
-        .eq("questao_id", questao.id)
+        .in("questao_id", idVariants)
         .eq("user_id", user.id)
-        .order("data", { ascending: false })
-        .order("horario", { ascending: false })
-        .order("created_at", { ascending: false });
+        .order("data", { ascending: false, nullsFirst: false })
+        .order("horario", { ascending: false, nullsFirst: false })
+        .order("created_at", { ascending: false, nullsFirst: false });
 
       if (error) {
         if (isMissingSupabaseColumnError(error)) {
-          const fallbackRes = await supabase
+          let fallbackRes = await supabase
             .from("notion_respostas")
-            .select("id, data, horario, correto, status, resposta_usuario, created_at")
-            .eq("questao_id", questao.id)
+            .select("id, data, horario, correto, status, resposta_usuario")
+            .in("questao_id", idVariants)
             .eq("user_id", user.id)
-            .order("data", { ascending: false })
-            .order("horario", { ascending: false })
-            .order("created_at", { ascending: false });
+            .order("data", { ascending: false, nullsFirst: false })
+            .order("horario", { ascending: false, nullsFirst: false });
+          if (fallbackRes.error && isMissingSupabaseColumnError(fallbackRes.error)) {
+            fallbackRes = await supabase
+              .from("notion_respostas")
+              .select("id, data, horario, correto")
+              .in("questao_id", idVariants)
+              .eq("user_id", user.id)
+              .order("data", { ascending: false, nullsFirst: false })
+              .order("horario", { ascending: false, nullsFirst: false }) as any;
+          }
           if (fallbackRes.error) {
             if (isMissingSupabaseTableError(fallbackRes.error) || isSupabaseFetchError(fallbackRes.error)) {
               setHistorico(readLocalHistorico());
@@ -2934,10 +3026,16 @@ const QuestaoRow = memo(function QuestaoRow({
   const toggleHistorico = () => {
     setShowHistorico(v => {
       const next = !v;
-      if (next && historico === null) void fetchHistorico();
+      if (next) void fetchHistorico();
       return next;
     });
   };
+
+  useEffect(() => {
+    if (showHistorico) {
+      void fetchHistorico();
+    }
+  }, [showHistorico, stats?.total, fetchHistorico]);
 
   const handleAdminSave = async () => {
     if (!adminGabarito && !adminText.trim() && !adminImageUrl.trim()) {
@@ -3150,7 +3248,7 @@ const QuestaoRow = memo(function QuestaoRow({
   const isAcerto = stats?.ultimo === "acerto";
   const isNaoSei = stats?.ultimo === "nao_sei";
   const isRespondida = !!stats;
-  const isFeitaHoje = feitasHojeIds.includes(questao.id);
+  const isFeitaHoje = feitasHojeIds.includes(canonQuestaoId) || feitasHojeIds.includes(questao.id);
 
   const effectiveStatus = statusFiltro !== "todas" ? statusFiltro : (apenasComErros ? "erros" : "todas");
 
@@ -3161,7 +3259,8 @@ const QuestaoRow = memo(function QuestaoRow({
   if (effectiveStatus === "feitas_hoje" && !isFeitaHoje) return null;
 
   if (classificacaoFiltro && classificacaoFiltro !== "todas") {
-    const hasCustomOrAttemptClass = overrides.has(questao.id) || Boolean(stats?.ultimaClassificacao);
+    const hasCustomOrAttemptClass =
+      overrides.has(canonQuestaoId) || overrides.has(questao.id) || Boolean(stats?.ultimaClassificacao);
     if (classificacaoFiltro === "personalizadas" && !hasCustomOrAttemptClass) return null;
     if (classificacaoFiltro === "padrao" && hasCustomOrAttemptClass) return null;
     if (classificacaoFiltro !== "personalizadas" && classificacaoFiltro !== "padrao" && displayedCategory !== classificacaoFiltro) return null;
@@ -3785,7 +3884,7 @@ const QuestaoRow = memo(function QuestaoRow({
       )}
       {(zoomedImage || zoomTextOnly) && (
         <ZoomedQuestaoWrapper
-          questao={{ ...questao, enunciadoTexto, imageUrls }}
+          questao={{ ...questao, categoryKey: displayedCategory, enunciadoTexto, imageUrls }}
           user={user}
           isDuvida={isDuvida}
           onToggleDuvida={onToggleDuvida}
@@ -3826,6 +3925,8 @@ const CasoCard = memo(function CasoCard({
   onPrintCaso,
   rootBlockId,
   parentBlockId,
+  parentPathPrefix,
+  siblingCasos,
 }: { 
   caso: Caso; 
   depth?: number; 
@@ -3848,16 +3949,19 @@ const CasoCard = memo(function CasoCard({
   onPrintCaso?: (caso: Caso, questoes?: Questao[]) => void;
   rootBlockId?: string;
   parentBlockId?: string;
+  parentPathPrefix?: string;
+  siblingCasos?: { id: string; nome: string }[];
 }) {
   const [openState, setOpenState] = useState<{ open: boolean; seq: number }>({ open: false, seq: 0 });
   const open = expandSignal && expandSignal.seq > openState.seq ? expandSignal.mode === "expand" : openState.open;
   const { overrides, classificacaoFiltro } = useContext(ClassificationContext);
-  const { builderRefreshSeq, openCreateSubcaso, openCreateQuestao, deleteCaso } = useContext(BuilderActionsContext);
+  const { builderRefreshSeq, openCreateSubcaso, openRenameCaso, openMoveCaso, openCreateQuestao, deleteCaso } = useContext(BuilderActionsContext);
   const [questoes, setQuestoes] = useState<Questao[]>([]);
   const [subcasos, setSubcasos] = useState<Caso[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const loadingRef = useRef(false);
+  const prevCasoRefreshKeyRef = useRef(0);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [showCasoMenu, setShowCasoMenu] = useState(false);
   const [zoomedQuestaoIndex, setZoomedQuestaoIndex] = useState<number | null>(null);
@@ -4076,12 +4180,16 @@ const CasoCard = memo(function CasoCard({
           return rows as any[];
         })();
 
+        const currentRefreshKey = refreshKey ?? 0;
+        const forceCasoFetch = currentRefreshKey > prevCasoRefreshKeyRef.current;
+        prevCasoRefreshKeyRef.current = currentRefreshKey;
+
         const notionEnabled = await isNotionEnabled();
         let notionChildren: NotionAPIBlock[] | null = null;
 
         if (notionEnabled) {
-          const notionFetchPromise = fetchChildren(caso.id, true, true)
-            .then(res => unwrapNotionContainers(res, true, true))
+          const notionFetchPromise = fetchChildren(caso.id, forceCasoFetch, true)
+            .then(res => unwrapNotionContainers(res, forceCasoFetch, true))
             .catch(() => null);
           const timeoutPromise = new Promise<null>(resolve => setTimeout(() => resolve(null), 3000));
           notionChildren = await Promise.race([notionFetchPromise, timeoutPromise]);
@@ -4356,14 +4464,19 @@ const CasoCard = memo(function CasoCard({
   const effectiveStatus = statusFiltro !== "todas" ? statusFiltro : (apenasComErros ? "erros" : "todas");
 
   const sortedQuestoes = useMemo(() => {
-    const classified = questoes.map(question => ({
-      ...question,
-      categoryKey: resultadosMap?.get(question.id)?.ultimaClassificacao ?? overrides.get(question.id) ?? question.categoryKey,
-    }));
+    const classified = questoes.map(question => {
+      const canonId = canonicalNotionId(question.id);
+      const qStats = getStatsFromMap(resultadosMap, question.id);
+      const overrideCat = overrides.get(canonId) ?? overrides.get(question.id);
+      return {
+        ...question,
+        categoryKey: qStats?.ultimaClassificacao ?? overrideCat ?? question.categoryKey,
+      };
+    });
     if (effectiveStatus !== "mais_erros" || !resultadosMap) return classified;
     return classified.sort((a, b) => {
-      const aErros = resultadosMap.get(a.id)?.totalErros ?? 0;
-      const bErros = resultadosMap.get(b.id)?.totalErros ?? 0;
+      const aErros = getStatsFromMap(resultadosMap, a.id)?.totalErros ?? 0;
+      const bErros = getStatsFromMap(resultadosMap, b.id)?.totalErros ?? 0;
       return bErros - aErros;
     });
   }, [questoes, effectiveStatus, resultadosMap, overrides]);
@@ -4371,8 +4484,11 @@ const CasoCard = memo(function CasoCard({
   const filteredQuestoes = useMemo(() => {
     if (classificacaoFiltro === "todas") return sortedQuestoes;
     return sortedQuestoes.filter(q => {
-      const hasCustomOrAttemptClass = overrides.has(q.id) || Boolean(resultadosMap?.get(q.id)?.ultimaClassificacao);
-      const currentCat = resultadosMap?.get(q.id)?.ultimaClassificacao ?? overrides.get(q.id) ?? q.categoryKey;
+      const canonId = canonicalNotionId(q.id);
+      const qStats = getStatsFromMap(resultadosMap, q.id);
+      const overrideCat = overrides.get(canonId) ?? overrides.get(q.id);
+      const hasCustomOrAttemptClass = overrides.has(canonId) || overrides.has(q.id) || Boolean(qStats?.ultimaClassificacao);
+      const currentCat = qStats?.ultimaClassificacao ?? overrideCat ?? q.categoryKey;
       if (classificacaoFiltro === "personalizadas") return hasCustomOrAttemptClass;
       if (classificacaoFiltro === "padrao") return !hasCustomOrAttemptClass;
       return currentCat === classificacaoFiltro;
@@ -4463,8 +4579,8 @@ const CasoCard = memo(function CasoCard({
 
   const errosInCaso = loaded && resultadosMap
     ? (effectiveStatus === "mais_erros"
-        ? questoes.filter(q => (resultadosMap.get(q.id)?.totalErros ?? 0) > 0).length
-        : questoes.filter(q => resultadosMap.get(q.id)?.ultimo === "erro").length)
+        ? questoes.filter(q => (getStatsFromMap(resultadosMap, q.id)?.totalErros ?? 0) > 0).length
+        : questoes.filter(q => getStatsFromMap(resultadosMap, q.id)?.ultimo === "erro").length)
     : 0;
 
   if ((effectiveStatus === "erros" || effectiveStatus === "mais_erros") && loaded && errosInCaso === 0) {
@@ -4609,6 +4725,43 @@ const CasoCard = memo(function CasoCard({
                           type="button"
                           onClick={() => {
                             setShowCasoMenu(false);
+                            openRenameCaso({
+                              rootBlockId,
+                              parentBlockId: parentBlockId || rootBlockId,
+                              casoId: caso.id,
+                              currentNome: caso.nome,
+                              isSubcaso,
+                              parentPathPrefix,
+                              existingSiblings: siblingCasos,
+                            });
+                          }}
+                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                        >
+                          <Pencil size={12} className="text-amber-300 shrink-0" />
+                          <span>{isSubcaso ? "Renomear subcaso" : "Renomear caso"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowCasoMenu(false);
+                            openMoveCaso({
+                              fromRootBlockId: rootBlockId,
+                              fromParentBlockId: parentBlockId || rootBlockId,
+                              casoId: caso.id,
+                              casoNome: caso.nome,
+                              isSubcaso,
+                              existingSiblings: siblingCasos,
+                            });
+                          }}
+                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                        >
+                          <FolderInput size={12} className="text-indigo-300 shrink-0" />
+                          <span>{isSubcaso ? "Mover subcaso" : "Mover caso"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowCasoMenu(false);
                             openCreateSubcaso(rootBlockId, caso.id, caso.nome);
                           }}
                           className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
@@ -4661,7 +4814,7 @@ const CasoCard = memo(function CasoCard({
                         className="flex items-center gap-2 px-2.5 py-1.5 mt-0.5 rounded-lg text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
                       >
                         <Trash2 size={12} className="shrink-0" />
-                        <span>Excluir caso</span>
+                        <span>{isSubcaso ? "Excluir subcaso" : "Excluir caso"}</span>
                       </button>
                     )}
                   </div>
@@ -4733,6 +4886,8 @@ const CasoCard = memo(function CasoCard({
                     onPrintCaso={onPrintCaso}
                     rootBlockId={rootBlockId}
                     parentBlockId={caso.id}
+                    parentPathPrefix={parentPathPrefix ? `${parentPathPrefix} › ${caso.nome}` : caso.nome}
+                    siblingCasos={subcasos.map(s => ({ id: s.id, nome: s.nome }))}
                   />
                 </TreeBranchItem>
               ))}
@@ -4785,10 +4940,10 @@ const CasoCard = memo(function CasoCard({
                                 <QuestaoRow
                                   questao={q}
                                   user={user}
-                                  isDuvida={duvidasIds.has(q.id)}
+                                  isDuvida={duvidasIds.has(canonicalNotionId(q.id)) || duvidasIds.has(q.id)}
                                   onToggleDuvida={onToggleDuvida}
                                   onAnswered={onAnswered}
-                                  stats={resultadosMap?.get(q.id)}
+                                  stats={getStatsFromMap(resultadosMap, q.id)}
                                   apenasComErros={apenasComErros}
                                   statusFiltro={statusFiltro}
                                   feitasHojeIds={feitasHojeIds}
@@ -4826,10 +4981,10 @@ const CasoCard = memo(function CasoCard({
                     <QuestaoRow 
                       questao={q} 
                       user={user} 
-                      isDuvida={duvidasIds.has(q.id)}
+                      isDuvida={duvidasIds.has(canonicalNotionId(q.id)) || duvidasIds.has(q.id)}
                       onToggleDuvida={onToggleDuvida}
                       onAnswered={onAnswered}
-                      stats={resultadosMap?.get(q.id)}
+                      stats={getStatsFromMap(resultadosMap, q.id)}
                       apenasComErros={apenasComErros}
                       statusFiltro={statusFiltro}
                       feitasHojeIds={feitasHojeIds}
@@ -4912,7 +5067,7 @@ function BlockViewer({
   const builder = useContext(BuilderActionsContext);
   const prevRefreshKeyRef = useRef(0);
   const [casos, setCasos] = useState<Caso[]>([]);
-  const [filteredItens, setFilteredItens] = useState<QuestaoResumo[] | null>(null);
+  const [allBlockItens, setAllBlockItens] = useState<QuestaoResumo[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [internalCasoSearch, setInternalCasoSearch] = useState("");
@@ -4975,23 +5130,14 @@ function BlockViewer({
 
         if (effectiveStatus !== "todas") {
           const details = await collectQuestaoDetails(blockUuid, forceFetch);
-          let filtered: QuestaoResumo[] = [];
-          if (effectiveStatus === "erros") {
-            filtered = details.itens.filter(i => resultadosMap?.get(i.id)?.ultimo === "erro");
-          } else if (effectiveStatus === "nao_sei") {
-            filtered = details.itens.filter(i => resultadosMap?.get(i.id)?.ultimo === "nao_sei");
-          } else if (effectiveStatus === "mais_erros") {
-            filtered = details.itens.filter(i => (resultadosMap?.get(i.id)?.totalErros ?? 0) > 0);
-          } else if (effectiveStatus === "nao_feitas") {
-            filtered = details.itens.filter(i => !resultadosMap?.has(i.id));
-          } else if (effectiveStatus === "feitas_hoje") {
-            filtered = details.itens.filter(i => feitasHojeIds.includes(i.id));
-          }
           if (!cancelled) {
-            setFilteredItens(filtered);
+            setAllBlockItens(details.itens);
             setLoading(false);
           }
           return;
+        }
+        if (!cancelled) {
+          setAllBlockItens(null);
         }
 
         let built: Caso[] = [];
@@ -5003,8 +5149,8 @@ function BlockViewer({
           const notionEnabled = await isNotionEnabled();
           if (notionEnabled) {
             const notionPromise = (async () => {
-              const rawRoot = await fetchChildren(blockUuid, true, true);
-              const notionRootChildren = await unwrapNotionContainers(rawRoot, true, true);
+              const rawRoot = await fetchChildren(blockUuid, forceFetch, true);
+              const notionRootChildren = await unwrapNotionContainers(rawRoot, forceFetch, true);
               const casosList: Caso[] = [];
               const directRootQuestions: Questao[] = [];
 
@@ -5273,13 +5419,35 @@ function BlockViewer({
     return () => { cancelled = true; };
   }, [block.block_id, effectiveStatus, refreshKey, builder.builderRefreshSeq]);
 
+  const filteredItens = useMemo(() => {
+    if (!allBlockItens) return null;
+    if (effectiveStatus === "erros") {
+      return allBlockItens.filter(i => getStatsFromMap(resultadosMap, i.id)?.ultimo === "erro");
+    } else if (effectiveStatus === "nao_sei") {
+      return allBlockItens.filter(i => getStatsFromMap(resultadosMap, i.id)?.ultimo === "nao_sei");
+    } else if (effectiveStatus === "mais_erros") {
+      return allBlockItens.filter(i => (getStatsFromMap(resultadosMap, i.id)?.totalErros ?? 0) > 0);
+    } else if (effectiveStatus === "nao_feitas") {
+      return allBlockItens.filter(i => !getStatsFromMap(resultadosMap, i.id));
+    } else if (effectiveStatus === "feitas_hoje") {
+      return allBlockItens.filter(i => {
+        const canonId = canonicalNotionId(i.id);
+        return feitasHojeIds.includes(canonId) || feitasHojeIds.includes(i.id);
+      });
+    }
+    return allBlockItens;
+  }, [allBlockItens, effectiveStatus, resultadosMap, feitasHojeIds]);
+
   const displayFilteredItens = useMemo(() => {
     if (!filteredItens) return null;
     const term = casoSearch.trim().toLowerCase();
     return filteredItens.filter(item => {
       if (classificacaoFiltro && classificacaoFiltro !== "todas") {
-        const hasCustomOrAttemptClass = overrides.has(item.id) || Boolean(resultadosMap?.get(item.id)?.ultimaClassificacao);
-        const cat = resultadosMap?.get(item.id)?.ultimaClassificacao ?? overrides.get(item.id) ?? item.categoryKey;
+        const canonId = canonicalNotionId(item.id);
+        const itemStats = getStatsFromMap(resultadosMap, item.id);
+        const overrideCat = overrides.get(canonId) ?? overrides.get(item.id);
+        const hasCustomOrAttemptClass = overrides.has(canonId) || overrides.has(item.id) || Boolean(itemStats?.ultimaClassificacao);
+        const cat = itemStats?.ultimaClassificacao ?? overrideCat ?? item.categoryKey;
         if (classificacaoFiltro === "personalizadas" && !hasCustomOrAttemptClass) return false;
         else if (classificacaoFiltro === "padrao" && hasCustomOrAttemptClass) return false;
         else if (classificacaoFiltro !== "personalizadas" && classificacaoFiltro !== "padrao" && cat !== classificacaoFiltro) return false;
@@ -5339,10 +5507,10 @@ function BlockViewer({
                 caseLabel: item.caseLabel,
               }}
               user={user}
-              isDuvida={duvidasIds.has(item.id)}
+              isDuvida={duvidasIds.has(canonicalNotionId(item.id)) || duvidasIds.has(item.id)}
               onToggleDuvida={onToggleDuvida}
               onAnswered={onAnswered}
-              stats={resultadosMap?.get(item.id)}
+              stats={getStatsFromMap(resultadosMap, item.id)}
               statusFiltro={statusFiltro}
               feitasHojeIds={feitasHojeIds}
               isAdmin={isAdmin}
@@ -5419,6 +5587,7 @@ function BlockViewer({
                 onPrintCaso={onPrintCaso}
                 rootBlockId={block.block_id}
                 parentBlockId={block.block_id}
+                siblingCasos={casos.map(c => ({ id: c.id, nome: c.nome }))}
               />
             );
             return (
@@ -5468,11 +5637,11 @@ function BlocoStatsBadge({
   let acertos = 0, erros = 0, naoSei = 0, duvidas = 0;
   if (ids && resultadosMap) {
     for (const id of ids) {
-      const status = resultadosMap.get(id)?.ultimo;
+      const status = getStatsFromMap(resultadosMap, id)?.ultimo;
       if (status === "acerto") acertos++;
       else if (status === "erro") erros++;
       else if (status === "nao_sei") naoSei++;
-      if (duvidasIds.has(id)) duvidas++;
+      if (duvidasIds.has(canonicalNotionId(id)) || duvidasIds.has(id)) duvidas++;
     }
   }
 
@@ -5575,11 +5744,11 @@ function MateriaStatsBadge({
   let acertos = 0, erros = 0, naoSei = 0, duvidas = 0;
   if (ids && resultadosMap) {
     for (const id of ids) {
-      const status = resultadosMap.get(id)?.ultimo;
+      const status = getStatsFromMap(resultadosMap, id)?.ultimo;
       if (status === "acerto") acertos++;
       else if (status === "erro") erros++;
       else if (status === "nao_sei") naoSei++;
-      if (duvidasIds.has(id)) duvidas++;
+      if (duvidasIds.has(canonicalNotionId(id)) || duvidasIds.has(id)) duvidas++;
     }
   }
 
@@ -5893,6 +6062,20 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
                       type="button"
                       onClick={() => {
                         setShowMenu(false);
+                        builder.openEditCaderno(block);
+                      }}
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                    >
+                      <Pencil size={12.5} className="text-amber-300 shrink-0" />
+                      <span>Editar / Mover caderno</span>
+                    </button>
+                  )}
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMenu(false);
                         builder.openCreateQuestao(block.block_id, cadernoCasosMeta[0]?.id);
                       }}
                       className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
@@ -6178,7 +6361,7 @@ const NotionTreeMateriaNode = memo(function NotionTreeMateriaNode({
 });
 
 
-export default function NotionQuestionTab({ user }: { user: any }) {
+export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; onRequireAuth?: () => void }) {
   const effectiveUserId: string | null = user?.id ?? (!isSupabaseConfigured ? "local-guest" : null);
   const [antiBrilho, toggleAntiBrilho] = useAntiBrilhoMode();
   const [blocks, setBlocks] = useState<NotionBlockRow[]>([]);
@@ -6188,12 +6371,22 @@ export default function NotionQuestionTab({ user }: { user: any }) {
   const [resultadosMap, setResultadosMap] = useState<Map<string, QuestaoStats>>(new Map());
   const [feitasHojeIds, setFeitasHojeIds] = useState<string[]>([]);
   const [respostasHojeMap, setRespostasHojeMap] = useState<Map<string, { data: string; horario: string; correto: string }>>(new Map());
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [builderRefreshSeq, setBuilderRefreshSeq] = useState(0);
   
   const [statsRefreshTrigger, setStatsRefreshTrigger] = useState(0);
   const handleAnswered = useCallback(() => setStatsRefreshTrigger(v => v + 1), []);
   const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    const onSyncWarning = (ev: Event) => {
+      const custom = ev as CustomEvent<string | null>;
+      setSyncWarning(custom.detail ?? null);
+    };
+    window.addEventListener("notion-sync-warning", onSyncWarning);
+    return () => window.removeEventListener("notion-sync-warning", onSyncWarning);
+  }, []);
   const [showSyncModal, setShowSyncModal] = useState(false);
   const [idChangeAlerts, setIdChangeAlerts] = useState<NotionIdChangeAlert[]>([]);
   const [orphanIdAlerts, setOrphanIdAlerts] = useState<NotionIdChangeAlert[]>([]);
@@ -6387,6 +6580,32 @@ export default function NotionQuestionTab({ user }: { user: any }) {
     questao: Questao | null;
   }>({ isOpen: false, rootBlockId: "", fromCasoId: "", questao: null });
 
+  const [editCadernoModal, setEditCadernoModal] = useState<{
+    isOpen: boolean;
+    caderno: NotionBlockRow | null;
+  }>({ isOpen: false, caderno: null });
+
+  const [renameCasoModal, setRenameCasoModal] = useState<{
+    isOpen: boolean;
+    rootBlockId: string;
+    parentBlockId: string;
+    casoId: string;
+    currentNome: string;
+    isSubcaso: boolean;
+    parentPathPrefix?: string;
+    existingSiblings?: { id: string; nome: string }[];
+  }>({ isOpen: false, rootBlockId: "", parentBlockId: "", casoId: "", currentNome: "", isSubcaso: false });
+
+  const [moveCasoModal, setMoveCasoModal] = useState<{
+    isOpen: boolean;
+    fromRootBlockId: string;
+    fromParentBlockId: string;
+    casoId: string;
+    casoNome: string;
+    isSubcaso: boolean;
+    existingSiblings?: { id: string; nome: string }[];
+  }>({ isOpen: false, fromRootBlockId: "", fromParentBlockId: "", casoId: "", casoNome: "", isSubcaso: false });
+
   const [showForm, setShowForm] = useState(false);
   const [formId, setFormId] = useState(""); const [formNome, setFormNome] = useState(""); const [formDesc, setFormDesc] = useState(""); const [formMateria, setFormMateria] = useState("");
   const [isLocalNewBlock, setIsLocalNewBlock] = useState(false);
@@ -6526,7 +6745,10 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       try {
         const raw = localStorage.getItem(`notion_duvidas_local_${effectiveUserId}`);
         const arr = raw ? JSON.parse(raw) : [];
-        setDuvidasIds(new Set(Array.isArray(arr) ? arr : []));
+        const normalized = Array.isArray(arr)
+          ? arr.map((id: any) => canonicalNotionId(String(id)) || String(id)).filter(Boolean)
+          : [];
+        setDuvidasIds(new Set(normalized));
       } catch {}
     };
     if (!isSupabaseConfigured || !user?.id) {
@@ -6534,19 +6756,28 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       return;
     }
     try {
-      const { data, error } = await supabase
-        .from("notion_duvidas")
-        .select("questao_id")
-        .eq("user_id", user.id);
+      const PAGE_SIZE = 1000;
+      const allRows: any[] = [];
+      for (let from = 0; ; from += PAGE_SIZE) {
+        const { data, error } = await supabase
+          .from("notion_duvidas")
+          .select("questao_id")
+          .eq("user_id", user.id)
+          .range(from, from + PAGE_SIZE - 1);
 
-      if (error) {
-        if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
-          loadLocal();
-          return;
+        if (error) {
+          if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
+            loadLocal();
+            return;
+          }
+          throw error;
         }
-        throw error;
+        if (data && data.length > 0) allRows.push(...data);
+        if (!data || data.length < PAGE_SIZE) break;
       }
-      setDuvidasIds(new Set((data ?? []).map((item: any) => item.questao_id)));
+      setDuvidasIds(
+        new Set(allRows.map((item: any) => canonicalNotionId(item.questao_id) || item.questao_id).filter(Boolean))
+      );
     } catch (e) {
       if (isMissingSupabaseTableError(e) || isSupabaseFetchError(e)) {
         loadLocal();
@@ -6562,31 +6793,46 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       return;
     }
     const localMap = getLocalNotionClassifications(effectiveUserId);
+    const normalizeMap = (src: Map<string, CategoryKey>) => {
+      const out = new Map<string, CategoryKey>();
+      for (const [k, v] of src.entries()) {
+        out.set(canonicalNotionId(k) || k, v);
+      }
+      return out;
+    };
     if (!isSupabaseConfigured || !user?.id) {
-      setClassificationOverrides(localMap);
+      setClassificationOverrides(normalizeMap(localMap));
       return;
     }
     try {
-      const { data, error } = await supabase
-        .from("notion_classificacoes")
-        .select("questao_id, classificacao")
-        .eq("user_id", user.id);
-      if (error) {
-        if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
-          setClassificationOverrides(localMap);
-          return;
+      const PAGE_SIZE = 1000;
+      const allRows: any[] = [];
+      for (let from = 0; ; from += PAGE_SIZE) {
+        const { data, error } = await supabase
+          .from("notion_classificacoes")
+          .select("questao_id, classificacao")
+          .eq("user_id", user.id)
+          .range(from, from + PAGE_SIZE - 1);
+        if (error) {
+          if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
+            setClassificationOverrides(normalizeMap(localMap));
+            return;
+          }
+          throw error;
         }
-        throw error;
+        if (data && data.length > 0) allRows.push(...data);
+        if (!data || data.length < PAGE_SIZE) break;
       }
-      const next = new Map<string, CategoryKey>(localMap);
-      for (const row of data ?? []) {
+      const next = normalizeMap(localMap);
+      for (const row of allRows) {
         const cat = normalizeCategoryKey(row.classificacao);
-        if (cat) next.set(row.questao_id, cat);
+        const key = canonicalNotionId(row.questao_id) || row.questao_id;
+        if (cat && key) next.set(key, cat);
       }
       setClassificationOverrides(next);
     } catch (error) {
       if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
-        setClassificationOverrides(localMap);
+        setClassificationOverrides(normalizeMap(localMap));
         return;
       }
       console.error("Erro ao buscar classificações pessoais:", error);
@@ -6606,39 +6852,76 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       if (!isSupabaseConfigured || !user?.id) {
         rowsData = localRows;
       } else {
-        const { data, error } = await supabase
-          .from("notion_respostas")
-          .select("id, questao_id, correto, status, resposta_usuario, data, horario, classificacao, created_at")
-          .eq("user_id", user.id)
-          .order("data", { ascending: false })
-          .order("horario", { ascending: false })
-          .order("created_at", { ascending: false });
+        const PAGE_SIZE = 1000;
+        const schemas = [
+          {
+            cols: "id, questao_id, correto, status, resposta_usuario, data, horario, classificacao, created_at",
+            orderThird: "created_at",
+          },
+          {
+            cols: "id, questao_id, correto, status, resposta_usuario, data, horario, created_at",
+            orderThird: "created_at",
+          },
+          {
+            cols: "id, questao_id, correto, status, resposta_usuario, data, horario",
+            orderThird: "id",
+          },
+          {
+            cols: "id, questao_id, correto, data, horario",
+            orderThird: "id",
+          },
+        ] as const;
 
-        if (error) {
-          if (isMissingSupabaseColumnError(error)) {
-            const fallbackRes = await supabase
+        let activeTier = 0;
+        const fetchedAll: any[] = [];
+        let fallbackToLocal = false;
+
+        for (let from = 0; ; from += PAGE_SIZE) {
+          let pageRes: { data: any[] | null; error: any } | null = null;
+
+          while (activeTier < schemas.length) {
+            const schema = schemas[activeTier];
+            const res = await supabase
               .from("notion_respostas")
-              .select("id, questao_id, correto, status, resposta_usuario, data, horario, created_at")
+              .select(schema.cols)
               .eq("user_id", user.id)
-              .order("data", { ascending: false })
-              .order("horario", { ascending: false })
-              .order("created_at", { ascending: false });
-            if (fallbackRes.error) {
-              if (isMissingSupabaseTableError(fallbackRes.error) || isSupabaseFetchError(fallbackRes.error)) {
-                rowsData = localRows;
-              } else {
-                throw fallbackRes.error;
-              }
-            } else {
-              rowsData = fallbackRes.data ?? [];
+              .order("data", { ascending: false, nullsFirst: false })
+              .order("horario", { ascending: false, nullsFirst: false })
+              .order(schema.orderThird, { ascending: false, nullsFirst: false })
+              .range(from, from + PAGE_SIZE - 1);
+
+            if (res.error && isMissingSupabaseColumnError(res.error) && activeTier < schemas.length - 1) {
+              activeTier += 1;
+              continue;
             }
-          } else if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
-            rowsData = localRows;
-          } else {
-            throw error;
+            pageRes = res;
+            break;
           }
-        } else {
-          rowsData = data ?? [];
+
+          if (!pageRes || pageRes.error) {
+            const err = pageRes?.error;
+            if (isMissingSupabaseTableError(err) || isSupabaseFetchError(err)) {
+              setSyncWarning(
+                "Não foi possível carregar respostas da nuvem: tabela notion_respostas não encontrada ou sem conexão com o Supabase. Exibindo apenas registros salvos neste navegador."
+              );
+              rowsData = localRows;
+              fallbackToLocal = true;
+              break;
+            }
+            throw err;
+          }
+
+          if (pageRes.data && pageRes.data.length > 0) {
+            fetchedAll.push(...pageRes.data);
+          }
+          if (!pageRes.data || pageRes.data.length < PAGE_SIZE) {
+            break;
+          }
+        }
+
+        if (!fallbackToLocal) {
+          rowsData = fetchedAll;
+          setSyncWarning(null);
         }
       }
 
@@ -6650,17 +6933,20 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       const hojeMap = new Map<string, { data: string; horario: string; correto: string }>();
 
       for (const row of rowsData ?? []) {
+        const qKey = canonicalNotionId(row.questao_id) || row.questao_id;
+        if (!qKey) continue;
+
         if (row.data === hojeStr) {
-          hojeSet.add(row.questao_id);
-          if (!hojeMap.has(row.questao_id)) {
-            hojeMap.set(row.questao_id, { data: row.data, horario: row.horario, correto: row.correto });
+          hojeSet.add(qKey);
+          if (!hojeMap.has(qKey)) {
+            hojeMap.set(qKey, { data: row.data, horario: row.horario, correto: row.correto });
           }
         }
 
         const outcome = resolveOutcomeFromRow(row);
         const matchedLocal = localRows.find(
           (lr: any) =>
-            lr.questao_id === row.questao_id &&
+            (canonicalNotionId(lr.questao_id) || lr.questao_id) === qKey &&
             lr.data === row.data &&
             String(lr.horario ?? "").slice(0, 5) === String(row.horario ?? "").slice(0, 5) &&
             lr.classificacao
@@ -6669,9 +6955,9 @@ export default function NotionQuestionTab({ user }: { user: any }) {
           normalizeCategoryKey(row.classificacao) ??
           normalizeCategoryKey(matchedLocal?.classificacao);
 
-        const existing = stats.get(row.questao_id);
+        const existing = stats.get(qKey);
         if (!existing) {
-          stats.set(row.questao_id, {
+          stats.set(qKey, {
             total: 1,
             corretas: outcome === "acerto" ? 1 : 0,
             totalErros: outcome === "erro" ? 1 : 0,
@@ -6691,11 +6977,14 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       setResultadosMap(stats);
       setFeitasHojeIds(Array.from(hojeSet));
       setRespostasHojeMap(hojeMap);
-    } catch (e) {
+    } catch (e: any) {
       if (isMissingSupabaseTableError(e) || isSupabaseFetchError(e)) {
-        // fallback already handled where possible
+        setSyncWarning(
+          "Não foi possível conectar ao Supabase para carregar respostas do Notion. Exibindo registros locais deste navegador."
+        );
         return;
       }
+      setSyncWarning(`Erro ao carregar respostas do Supabase: ${e?.message || "falha desconhecida"}`);
       console.error("Erro ao buscar resultados do Notion:", e);
     }
   }, [effectiveUserId, user?.id]);
@@ -6730,12 +7019,13 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       await Promise.all([
         fetchBlocks(),
         fetchResultados(),
-        fetchDuvidas()
+        fetchDuvidas(),
+        fetchClassifications(),
       ]);
     } finally {
       setLoadingBlocks(false);
     }
-  }, [fetchBlocks, fetchResultados, fetchDuvidas]);
+  }, [fetchBlocks, fetchResultados, fetchDuvidas, fetchClassifications]);
 
   useEffect(() => {
     fetchBlocks();
@@ -6761,28 +7051,32 @@ export default function NotionQuestionTab({ user }: { user: any }) {
 
   const handleUpdateClassification = useCallback(async (questionId: string, classification: CategoryKey | null) => {
     if (!effectiveUserId) return;
+    const canonId = canonicalNotionId(questionId) || questionId;
     const previous = classificationOverrides;
     setClassificationOverrides(current => {
       const next = new Map(current);
-      if (classification) next.set(questionId, classification);
-      else next.delete(questionId);
+      if (classification) next.set(canonId, classification);
+      else {
+        next.delete(canonId);
+        next.delete(questionId);
+      }
       return next;
     });
-    setLocalNotionClassification(effectiveUserId, questionId, classification);
+    setLocalNotionClassification(effectiveUserId, canonId, classification);
 
     if (!isSupabaseConfigured || !user?.id) return;
 
     try {
       if (classification) {
         const { error } = await supabase.from("notion_classificacoes").upsert({
-          questao_id: questionId,
+          questao_id: canonId,
           user_id: user.id,
           classificacao: classification,
         }, { onConflict: "user_id,questao_id" });
         if (error && !isMissingSupabaseTableError(error) && !isSupabaseFetchError(error)) throw error;
       } else {
         const { error } = await supabase.from("notion_classificacoes")
-          .delete().eq("questao_id", questionId).eq("user_id", user.id);
+          .delete().in("questao_id", getNotionIdVariants(questionId)).eq("user_id", user.id);
         if (error && !isMissingSupabaseTableError(error) && !isSupabaseFetchError(error)) throw error;
       }
     } catch (error) {
@@ -6793,10 +7087,14 @@ export default function NotionQuestionTab({ user }: { user: any }) {
 
   const handleToggleDuvida = async (questaoId: string, marcar: boolean) => {
     if (!effectiveUserId) return;
+    const canonId = canonicalNotionId(questaoId) || questaoId;
     setDuvidasIds(prev => {
       const next = new Set(prev);
-      if (marcar) next.add(questaoId);
-      else next.delete(questaoId);
+      if (marcar) next.add(canonId);
+      else {
+        next.delete(canonId);
+        next.delete(questaoId);
+      }
       try {
         localStorage.setItem(`notion_duvidas_local_${effectiveUserId}`, JSON.stringify([...next]));
       } catch {}
@@ -6806,7 +7104,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
     try {
       if (marcar) {
         const { error } = await supabase.from("notion_duvidas").insert({
-          questao_id: questaoId,
+          questao_id: canonId,
           user_id: user.id
         });
         if (error && !isMissingSupabaseTableError(error) && !isSupabaseFetchError(error)) throw error;
@@ -6814,7 +7112,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         const { error } = await supabase
           .from("notion_duvidas")
           .delete()
-          .eq("questao_id", questaoId)
+          .in("questao_id", getNotionIdVariants(questaoId))
           .eq("user_id", user.id);
         if (error && !isMissingSupabaseTableError(error) && !isSupabaseFetchError(error)) throw error;
       }
@@ -6875,6 +7173,55 @@ export default function NotionQuestionTab({ user }: { user: any }) {
     setStatsRefreshTrigger(v => v + 1);
   }, []);
 
+  const handleSaveCadernoEdit = useCallback(async (data: {
+    id: string;
+    block_id: string;
+    nome: string;
+    materia?: string;
+    descricao?: string;
+  }) => {
+    if (!isAdmin) return;
+    const cleanTarget = data.block_id.replace(/-/g, "").toLowerCase();
+    setBlocks(prev => {
+      const next = prev.map(b =>
+        b.id === data.id || b.block_id.replace(/-/g, "").toLowerCase() === cleanTarget
+          ? {
+              ...b,
+              nome: data.nome,
+              materia: data.materia,
+              descricao: data.descricao,
+            }
+          : b
+      );
+      writeLocalBlocksFallback(next);
+      return next;
+    });
+    try {
+      const { error } = await supabase
+        .from("notion_blocks")
+        .update({
+          nome: data.nome,
+          materia: data.materia ?? null,
+          descricao: data.descricao ?? null,
+        })
+        .eq("id", data.id);
+      if (error && !isMissingSupabaseTableError(error)) {
+        await supabase
+          .from("notion_blocks")
+          .update({
+            nome: data.nome,
+            materia: data.materia ?? null,
+            descricao: data.descricao ?? null,
+          })
+          .eq("block_id", data.block_id);
+      }
+      clearNotionClientCache();
+      await fetchBlocks();
+    } catch {
+      // fallback local já aplicado
+    }
+  }, [isAdmin, fetchBlocks]);
+
   const builderContextValue = useMemo<BuilderActionsContextValue>(() => ({
     builderRefreshSeq,
     openCreateCaso: (rootBlockId, rootNome, existingCasos) => {
@@ -6897,6 +7244,18 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         parentNome: parentCasoNome,
         isSubcaso: true,
       });
+    },
+    openEditCaderno: (block) => {
+      if (!isAdmin) return;
+      setEditCadernoModal({ isOpen: true, caderno: block });
+    },
+    openRenameCaso: (params) => {
+      if (!isAdmin) return;
+      setRenameCasoModal({ isOpen: true, ...params });
+    },
+    openMoveCaso: (params) => {
+      if (!isAdmin) return;
+      setMoveCasoModal({ isOpen: true, ...params });
     },
     openCreateQuestao: (rootBlockId, defaultCasoId) => {
       if (!isAdmin) return;
@@ -7459,6 +7818,54 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         </div>
       </header>
 
+      {!isSupabaseConfigured && (
+        <div className="relative z-10 flex items-center justify-between gap-3 flex-wrap rounded-xl border border-amber-400/25 bg-amber-950/20 px-3.5 py-2.5 text-[12px] text-amber-200">
+          <div className="flex items-center gap-2 min-w-0">
+            <CloudOff size={14} className="text-amber-400 shrink-0" />
+            <span>
+              Modo local ativo: o Supabase não está configurado neste ambiente, portanto respostas salvas no PC ficam apenas neste navegador e não sincronizam com o celular.
+            </span>
+          </div>
+        </div>
+      )}
+
+      {isSupabaseConfigured && !user && (
+        <div className="relative z-10 flex items-center justify-between gap-3 flex-wrap rounded-xl border border-indigo-400/25 bg-indigo-950/25 px-3.5 py-2.5 text-[12px] text-indigo-100">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle size={14} className="text-indigo-300 shrink-0" />
+            <span>
+              Entre com a sua conta para salvar e sincronizar suas respostas do Notion Question entre PC e celular.
+            </span>
+          </div>
+          {onRequireAuth && (
+            <button
+              type="button"
+              onClick={onRequireAuth}
+              className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-indigo-500/25 hover:bg-indigo-500/35 border border-indigo-400/35 text-indigo-100 text-[11.5px] font-medium transition-colors shrink-0"
+            >
+              <LogIn size={12} />
+              <span>Entrar na conta</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {isSupabaseConfigured && user && syncWarning && (
+        <div className="relative z-10 flex items-center justify-between gap-3 flex-wrap rounded-xl border border-rose-400/25 bg-rose-950/25 px-3.5 py-2.5 text-[12px] text-rose-200">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle size={14} className="text-rose-400 shrink-0" />
+            <span>{syncWarning}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleForceSyncNotion()}
+            className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 text-rose-100 text-[11.5px] transition-colors shrink-0"
+          >
+            Tentar sincronizar
+          </button>
+        </div>
+      )}
+
       {isAdmin && showSyncModal && (
         <SyncBancoModal
           blocos={blocks}
@@ -7844,6 +8251,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
     <MoveQuestaoModal
       isOpen={moveModal.isOpen}
       onClose={() => setMoveModal(prev => ({ ...prev, isOpen: false }))}
+      blocks={blocks}
       rootBlockId={moveModal.rootBlockId}
       fromCasoId={moveModal.fromCasoId}
       questao={moveModal.questao ? {
@@ -7860,6 +8268,53 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         triggerBuilderRefresh();
       }}
     />
+
+    {editCadernoModal.isOpen && editCadernoModal.caderno && (
+      <EditCadernoModal
+        key={editCadernoModal.caderno.id}
+        isOpen={editCadernoModal.isOpen}
+        onClose={() => setEditCadernoModal(prev => ({ ...prev, isOpen: false }))}
+        caderno={editCadernoModal.caderno}
+        materiasDisponiveis={materiasDisponiveis}
+        onSave={handleSaveCadernoEdit}
+      />
+    )}
+
+    {renameCasoModal.isOpen && (
+      <RenameCasoModal
+        key={`${renameCasoModal.casoId}-${renameCasoModal.currentNome}`}
+        isOpen={renameCasoModal.isOpen}
+        onClose={() => setRenameCasoModal(prev => ({ ...prev, isOpen: false }))}
+        rootBlockId={renameCasoModal.rootBlockId}
+        parentBlockId={renameCasoModal.parentBlockId}
+        casoId={renameCasoModal.casoId}
+        currentNome={renameCasoModal.currentNome}
+        isSubcaso={renameCasoModal.isSubcaso}
+        parentPathPrefix={renameCasoModal.parentPathPrefix}
+        existingSiblings={renameCasoModal.existingSiblings}
+        onRenamed={() => {
+          triggerBuilderRefresh();
+        }}
+      />
+    )}
+
+    {moveCasoModal.isOpen && (
+      <MoveCasoModal
+        key={`${moveCasoModal.casoId}-${moveCasoModal.fromParentBlockId}`}
+        isOpen={moveCasoModal.isOpen}
+        onClose={() => setMoveCasoModal(prev => ({ ...prev, isOpen: false }))}
+        blocks={blocks}
+        fromRootBlockId={moveCasoModal.fromRootBlockId}
+        fromParentBlockId={moveCasoModal.fromParentBlockId}
+        casoId={moveCasoModal.casoId}
+        casoNome={moveCasoModal.casoNome}
+        isSubcaso={moveCasoModal.isSubcaso}
+        existingSiblings={moveCasoModal.existingSiblings}
+        onMoved={() => {
+          triggerBuilderRefresh();
+        }}
+      />
+    )}
     </ClassificationContext.Provider>
     </BuilderActionsContext.Provider>
   );

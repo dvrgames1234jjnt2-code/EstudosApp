@@ -16,6 +16,9 @@ import {
   Sparkles,
   Link2,
   Trash2,
+  Pencil,
+  Folder,
+  BookMarked,
 } from "lucide-react";
 import {
   BuilderCategoryKey,
@@ -23,7 +26,9 @@ import {
   cleanBlockId,
   createCasoOrSubcaso,
   fetchCadernoCasoTree,
+  moveCasoOrSubcaso,
   moveQuestaoToCaso,
+  renameCasoOrSubcaso,
   saveQuestaoToCaso,
   uploadNotionImageFile,
 } from "../../lib/notionLocalBuilder";
@@ -1005,6 +1010,7 @@ export function QuestaoBuilderModal({
 export function MoveQuestaoModal({
   isOpen,
   onClose,
+  blocks,
   rootBlockId,
   fromCasoId,
   questao,
@@ -1012,6 +1018,7 @@ export function MoveQuestaoModal({
 }: {
   isOpen: boolean;
   onClose: () => void;
+  blocks?: { id: string; block_id: string; nome: string; materia?: string }[];
   rootBlockId: string;
   fromCasoId: string;
   questao: {
@@ -1026,6 +1033,7 @@ export function MoveQuestaoModal({
   } | null;
   onMoved: () => void;
 }) {
+  const [selectedRootId, setSelectedRootId] = useState(rootBlockId);
   const [tree, setTree] = useState<CasoTreeNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [targetId, setTargetId] = useState("");
@@ -1036,29 +1044,32 @@ export function MoveQuestaoModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!rootBlockId) return;
+  const load = useCallback(async (targetRootId: string) => {
+    if (!targetRootId) return;
     setLoading(true);
     try {
-      const nodes = await fetchCadernoCasoTree(rootBlockId);
+      const nodes = await fetchCadernoCasoTree(targetRootId);
       setTree(nodes);
     } finally {
       setLoading(false);
     }
-  }, [rootBlockId]);
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
+      setSelectedRootId(rootBlockId);
       setTargetId(fromCasoId);
       setTargetName("");
       setNewSubName("");
       setSubParentId("");
       setError(null);
-      void load();
+      void load(rootBlockId);
     }
-  }, [isOpen, fromCasoId, load]);
+  }, [isOpen, rootBlockId, fromCasoId, load]);
 
   if (!isOpen || !questao || typeof document === "undefined") return null;
+
+  const activeRootId = selectedRootId || rootBlockId;
 
   const flatList: Array<{ id: string; nome: string; fullPath: string; depth: number }> = [];
   const walkFlat = (nodes: CasoTreeNode[], depth: number, prefix: string) => {
@@ -1077,7 +1088,7 @@ export function MoveQuestaoModal({
     setError(null);
     try {
       const created = await createCasoOrSubcaso({
-        rootBlockId,
+        rootBlockId: activeRootId,
         parentBlockId: parentId,
         nome: newSubName.trim(),
         isRootCaso: false,
@@ -1086,7 +1097,7 @@ export function MoveQuestaoModal({
       setTargetId(created.id);
       setTargetName(parentEntry ? `${parentEntry.fullPath} › ${created.nome}` : created.nome);
       setNewSubName("");
-      await load();
+      await load(activeRootId);
     } catch (e: any) {
       setError(e?.message || "Erro ao criar subcaso.");
     } finally {
@@ -1104,7 +1115,8 @@ export function MoveQuestaoModal({
     setError(null);
     try {
       await moveQuestaoToCaso({
-        rootBlockId,
+        fromRootBlockId: rootBlockId,
+        rootBlockId: activeRootId,
         questao,
         fromCasoId,
         toCasoId: targetId,
@@ -1145,6 +1157,29 @@ export function MoveQuestaoModal({
         </div>
 
         <div className="p-5 sm:p-6 flex flex-col gap-4 max-h-[65vh] overflow-y-auto custom-scrollbar">
+          {blocks && blocks.length > 1 && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[11.5px] font-normal text-slate-400">Caderno de destino</label>
+              <select
+                value={activeRootId}
+                onChange={(e) => {
+                  const nextRoot = e.target.value;
+                  setSelectedRootId(nextRoot);
+                  setTargetId("");
+                  setTargetName("");
+                  setSubParentId("");
+                  void load(nextRoot);
+                }}
+                className="px-3 py-2 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-200 focus:outline-none focus:border-indigo-400/50"
+              >
+                {blocks.map((b) => (
+                  <option key={b.id} value={b.block_id}>
+                    {b.nome} {b.materia ? `(${b.materia})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {loading ? (
             <div className="flex items-center justify-center py-8 gap-2 text-[12.5px] font-normal text-slate-400">
               <Loader2 size={14} className="animate-spin text-indigo-400" /> Carregando casos e subcasos...
@@ -1241,6 +1276,620 @@ export function MoveQuestaoModal({
           >
             {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
             {saving ? "Movendo..." : "Mover Questão"}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 4. Modal Editar / Mover Caderno (Nome, Matéria e Descrição)
+// ─────────────────────────────────────────────────────────────────────────────
+export function EditCadernoModal({
+  isOpen,
+  onClose,
+  caderno,
+  materiasDisponiveis,
+  onSave,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  caderno: { id: string; block_id: string; nome: string; materia?: string; descricao?: string } | null;
+  materiasDisponiveis: string[];
+  onSave: (data: {
+    id: string;
+    block_id: string;
+    nome: string;
+    materia?: string;
+    descricao?: string;
+  }) => Promise<void>;
+}) {
+  const [nome, setNome] = useState(caderno?.nome || "");
+  const [materia, setMateria] = useState(caderno?.materia || "");
+  const [descricao, setDescricao] = useState(caderno?.descricao || "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!isOpen || !caderno || typeof document === "undefined") return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nome.trim()) {
+      setError("Informe o nome do caderno.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave({
+        id: caderno.id,
+        block_id: caderno.block_id,
+        nome: nome.trim(),
+        materia: materia.trim() || undefined,
+        descricao: descricao.trim() || undefined,
+      });
+      onClose();
+    } catch (err: any) {
+      setError(err?.message || "Erro ao atualizar caderno.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-md bg-[#202020] border border-white/[0.09] rounded-2xl overflow-hidden flex flex-col"
+      >
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-white/[0.07]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-amber-500/12 border border-amber-400/20 flex items-center justify-center shrink-0">
+              <BookMarked size={15} className="text-amber-300" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-normal text-slate-100">Editar / Mover Caderno</h3>
+              <p className="text-[12px] font-normal text-slate-400 truncate">
+                Altere o nome ou mova este caderno para outra matéria.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-500 hover:text-slate-200 p-1.5 rounded-lg hover:bg-white/[0.05] transition-colors"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="p-5 sm:p-6 flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11.5px] font-normal text-slate-400">Nome do Caderno *</label>
+            <input
+              autoFocus
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              placeholder="Ex: Caderno Azul"
+              className="px-3.5 py-2.5 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[11.5px] font-normal text-slate-400">Matéria (pasta)</label>
+              {materia.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setMateria("")}
+                  className="text-[11px] font-normal text-slate-400 hover:text-slate-200 transition-colors"
+                >
+                  Sem Matéria
+                </button>
+              )}
+            </div>
+            <input
+              value={materia}
+              onChange={(e) => setMateria(e.target.value)}
+              placeholder="Ex: Matemática Financeira"
+              list="edit-caderno-materias"
+              className="px-3.5 py-2.5 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50"
+            />
+            <datalist id="edit-caderno-materias">
+              {materiasDisponiveis.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+            {materiasDisponiveis.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                {materiasDisponiveis.map((m) => {
+                  const active = materia.trim() === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setMateria(m)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-normal transition-colors ${
+                        active
+                          ? "bg-indigo-500/20 border-indigo-400/35 text-indigo-100"
+                          : "bg-white/[0.03] border-white/[0.07] text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]"
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11.5px] font-normal text-slate-400">Descrição (opcional)</label>
+            <input
+              value={descricao}
+              onChange={(e) => setDescricao(e.target.value)}
+              placeholder="Ex: BB 2026 — Edital completo"
+              className="px-3.5 py-2.5 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50"
+            />
+          </div>
+
+          {error && <p className="text-[12px] font-normal text-rose-400">{error}</p>}
+        </div>
+
+        <div className="flex items-center justify-end gap-2.5 px-5 sm:px-6 py-4 border-t border-white/[0.06] bg-white/[0.01]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl text-[12px] font-normal text-slate-400 hover:text-slate-200 transition-colors"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-500/25 hover:bg-indigo-500/35 border border-indigo-400/30 disabled:opacity-50 text-indigo-100 text-[12px] font-normal transition-colors"
+          >
+            {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+            {saving ? "Salvando..." : "Salvar Caderno"}
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 5. Modal Renomear Caso / Subcaso
+// ─────────────────────────────────────────────────────────────────────────────
+export function RenameCasoModal({
+  isOpen,
+  onClose,
+  rootBlockId,
+  parentBlockId,
+  casoId,
+  currentNome,
+  isSubcaso = false,
+  parentPathPrefix,
+  existingSiblings,
+  onRenamed,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  rootBlockId: string;
+  parentBlockId: string;
+  casoId: string;
+  currentNome: string;
+  isSubcaso?: boolean;
+  parentPathPrefix?: string;
+  existingSiblings?: { id: string; nome: string }[];
+  onRenamed: (novoNome: string) => void;
+}) {
+  const [nome, setNome] = useState(currentNome || "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!isOpen || typeof document === "undefined") return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = nome.trim();
+    if (!trimmed) {
+      setError("Digite um nome.");
+      return;
+    }
+    if (trimmed === currentNome.trim()) {
+      onClose();
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await renameCasoOrSubcaso({
+        rootBlockId,
+        parentBlockId,
+        casoId,
+        novoNome: trimmed,
+        parentPathPrefix,
+        existingSiblings,
+      });
+      onRenamed(res.nome);
+      onClose();
+    } catch (err: any) {
+      setError(err?.message || "Erro ao renomear.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-md bg-[#202020] border border-white/[0.09] rounded-2xl overflow-hidden flex flex-col"
+      >
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-white/[0.07]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-amber-500/12 border border-amber-400/20 flex items-center justify-center shrink-0">
+              <Pencil size={15} className="text-amber-300" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-normal text-slate-100">
+                {isSubcaso ? "Renomear Subcaso" : "Renomear Caso"}
+              </h3>
+              <p className="text-[12px] font-normal text-slate-400 truncate">
+                Atual: <span className="text-slate-200">{currentNome}</span>
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-500 hover:text-slate-200 p-1.5 rounded-lg hover:bg-white/[0.05] transition-colors"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="p-5 sm:p-6 flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11.5px] font-normal text-slate-400">
+              {isSubcaso ? "Novo nome do Subcaso *" : "Novo nome do Caso *"}
+            </label>
+            <input
+              autoFocus
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              placeholder={isSubcaso ? "Ex: Subcaso 1 - Casos especiais" : "Ex: Caso 2 - Juros compostos"}
+              className="px-3.5 py-2.5 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50"
+            />
+          </div>
+          {error && <p className="text-[12px] font-normal text-rose-400">{error}</p>}
+        </div>
+
+        <div className="flex items-center justify-end gap-2.5 px-5 sm:px-6 py-4 border-t border-white/[0.06] bg-white/[0.01]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl text-[12px] font-normal text-slate-400 hover:text-slate-200 transition-colors"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-500/25 hover:bg-indigo-500/35 border border-indigo-400/30 disabled:opacity-50 text-indigo-100 text-[12px] font-normal transition-colors"
+          >
+            {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+            {saving ? "Salvando..." : "Salvar Nome"}
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 6. Modal Mover Caso / Subcaso (entre Cadernos ou para outro Caso/Subcaso)
+// ─────────────────────────────────────────────────────────────────────────────
+export function MoveCasoModal({
+  isOpen,
+  onClose,
+  blocks,
+  fromRootBlockId,
+  fromParentBlockId,
+  casoId,
+  casoNome,
+  isSubcaso = false,
+  existingSiblings,
+  onMoved,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  blocks: { id: string; block_id: string; nome: string; materia?: string }[];
+  fromRootBlockId: string;
+  fromParentBlockId: string;
+  casoId: string;
+  casoNome: string;
+  isSubcaso?: boolean;
+  existingSiblings?: { id: string; nome: string }[];
+  onMoved: () => void;
+}) {
+  const [selectedRootId, setSelectedRootId] = useState(fromRootBlockId);
+  const [tree, setTree] = useState<CasoTreeNode[]>([]);
+  const [loading, setLoading] = useState(() => Boolean(isOpen && fromRootBlockId));
+  const [targetParentId, setTargetParentId] = useState(fromParentBlockId);
+  const [newCasoNome, setNewCasoNome] = useState("");
+  const [creatingCaso, setCreatingCaso] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async (rootId: string) => {
+    if (!rootId) return;
+    setLoading(true);
+    try {
+      const nodes = await fetchCadernoCasoTree(rootId);
+      setTree(nodes);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || !fromRootBlockId) return;
+    let cancelled = false;
+    fetchCadernoCasoTree(fromRootBlockId)
+      .then((nodes) => {
+        if (!cancelled) setTree(nodes);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, fromRootBlockId]);
+
+  if (!isOpen || typeof document === "undefined") return null;
+
+  const movingClean = cleanBlockId(casoId);
+
+  // Achata árvore excluindo o próprio caso/subcaso sendo movido e todos os seus descendentes
+  const flatTargets: Array<{ id: string; nome: string; fullPath: string; depth: number }> = [];
+  const walkTargets = (nodes: CasoTreeNode[], depth: number, prefix: string) => {
+    for (const n of nodes) {
+      if (cleanBlockId(n.id) === movingClean) continue;
+      const fullPath = prefix ? `${prefix} › ${n.nome}` : n.nome;
+      flatTargets.push({ id: n.id, nome: n.nome, fullPath, depth });
+      walkTargets(n.subcasos, depth + 1, fullPath);
+    }
+  };
+  walkTargets(tree, 0, "");
+
+  const isSameParent = cleanBlockId(targetParentId) === cleanBlockId(fromParentBlockId);
+
+  const handleCreateRootCaso = async () => {
+    if (!selectedRootId || !newCasoNome.trim()) return;
+    setCreatingCaso(true);
+    setError(null);
+    try {
+      const created = await createCasoOrSubcaso({
+        rootBlockId: selectedRootId,
+        parentBlockId: selectedRootId,
+        nome: newCasoNome.trim(),
+        isRootCaso: true,
+        existingCasos: tree.map((c) => ({ id: c.id, nome: c.nome })),
+      });
+      setTargetParentId(created.id);
+      setNewCasoNome("");
+      await load(selectedRootId);
+    } catch (e: any) {
+      setError(e?.message || "Erro ao criar caso.");
+    } finally {
+      setCreatingCaso(false);
+    }
+  };
+
+  const handleConfirmMove = async () => {
+    if (!targetParentId || isSameParent) {
+      onClose();
+      return;
+    }
+    const targetIsRoot = cleanBlockId(targetParentId) === cleanBlockId(selectedRootId);
+    const chosenNode = flatTargets.find((t) => cleanBlockId(t.id) === cleanBlockId(targetParentId));
+    setSaving(true);
+    setError(null);
+    try {
+      await moveCasoOrSubcaso({
+        fromRootBlockId,
+        fromParentBlockId,
+        casoId,
+        casoNome,
+        toRootBlockId: selectedRootId,
+        toParentId: targetParentId,
+        toParentPath: targetIsRoot ? "" : chosenNode?.fullPath || "",
+        fromExistingSiblings: existingSiblings,
+        toExistingCasos: tree.map((c) => ({ id: c.id, nome: c.nome })),
+      });
+      onMoved();
+      onClose();
+    } catch (e: any) {
+      setError(e?.message || "Erro ao mover.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-lg bg-[#202020] border border-white/[0.09] rounded-2xl overflow-hidden flex flex-col">
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-white/[0.07]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-indigo-500/12 border border-indigo-400/20 flex items-center justify-center shrink-0">
+              <FolderInput size={15} className="text-indigo-300" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-normal text-slate-100">
+                {isSubcaso ? "Mover Subcaso" : "Mover Caso"}
+              </h3>
+              <p className="text-[12px] font-normal text-slate-400 truncate">{casoNome}</p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="text-slate-500 hover:text-slate-200 p-1.5 rounded-lg hover:bg-white/[0.05] transition-colors"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="p-5 sm:p-6 flex flex-col gap-4 max-h-[68vh] overflow-y-auto custom-scrollbar">
+          {blocks.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[11.5px] font-normal text-slate-400">Caderno de destino</label>
+              <select
+                value={selectedRootId}
+                onChange={(e) => {
+                  const nextRoot = e.target.value;
+                  setSelectedRootId(nextRoot);
+                  setTargetParentId(nextRoot);
+                  void load(nextRoot);
+                }}
+                className="px-3 py-2 bg-[#141414] border border-white/[0.09] rounded-xl text-[12.5px] font-normal text-slate-200 focus:outline-none focus:border-indigo-400/50"
+              >
+                {blocks.map((b) => (
+                  <option key={b.id} value={b.block_id}>
+                    {b.nome} {b.materia ? `(${b.materia})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {loading ? (
+            <div className="flex items-center justify-center py-8 gap-2 text-[12.5px] font-normal text-slate-400">
+              <Loader2 size={14} className="animate-spin text-indigo-400" /> Carregando estrutura...
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <span className="text-[11.5px] font-normal text-slate-400">
+                Escolha onde colocar (na raiz do caderno ou dentro de outro caso/subcaso)
+              </span>
+              <div className="flex flex-col gap-1.5 max-h-60 overflow-y-auto pr-1">
+                <button
+                  type="button"
+                  onClick={() => setTargetParentId(selectedRootId)}
+                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left text-[12.5px] font-normal transition-colors ${
+                    cleanBlockId(targetParentId) === cleanBlockId(selectedRootId)
+                      ? "bg-indigo-500/18 border-indigo-400/35 text-slate-100"
+                      : "bg-white/[0.02] border-white/[0.06] text-slate-300 hover:bg-white/[0.05]"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0 truncate">
+                    <Folder size={13} className="text-amber-400 shrink-0" />
+                    <span className="truncate">Raiz do Caderno (como Caso principal)</span>
+                  </span>
+                  {cleanBlockId(selectedRootId) === cleanBlockId(fromParentBlockId) && (
+                    <span className="text-[10.5px] font-normal text-slate-500 shrink-0">Atual</span>
+                  )}
+                </button>
+
+                {flatTargets.map((item) => {
+                  const isCurrent = cleanBlockId(item.id) === cleanBlockId(fromParentBlockId);
+                  const isSelected = cleanBlockId(item.id) === cleanBlockId(targetParentId);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTargetParentId(item.id)}
+                      style={{ paddingLeft: `${12 + (item.depth + 1) * 16}px` }}
+                      className={`flex items-center justify-between gap-2 pr-3 py-2 rounded-xl border text-left text-[12.5px] font-normal transition-colors ${
+                        isSelected
+                          ? "bg-indigo-500/18 border-indigo-400/35 text-slate-100"
+                          : "bg-white/[0.02] border-white/[0.06] text-slate-300 hover:bg-white/[0.05]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0 truncate">
+                        <CornerDownRight size={12} className="text-indigo-400 shrink-0" />
+                        <span className="truncate">Dentro de: {item.nome}</span>
+                      </span>
+                      {isCurrent && (
+                        <span className="text-[10.5px] font-normal text-slate-500 shrink-0">Atual</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Criar novo Caso rápido no caderno de destino */}
+          <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex flex-col gap-2">
+            <span className="text-[11.5px] font-normal text-indigo-300">
+              Ou criar um novo Caso no caderno de destino para recebê-lo:
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                value={newCasoNome}
+                onChange={(e) => setNewCasoNome(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleCreateRootCaso();
+                  }
+                }}
+                placeholder="Nome do novo caso..."
+                className="flex-1 px-3 py-2 bg-[#141414] border border-white/[0.09] rounded-xl text-[12px] font-normal text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-400/50"
+              />
+              <button
+                type="button"
+                onClick={handleCreateRootCaso}
+                disabled={creatingCaso || !newCasoNome.trim()}
+                className="px-3.5 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/25 disabled:opacity-40 text-indigo-100 text-[11.5px] font-normal flex items-center gap-1.5 shrink-0"
+              >
+                {creatingCaso ? <Loader2 size={11} className="animate-spin" /> : <Plus size={11} />}
+                Criar Caso
+              </button>
+            </div>
+          </div>
+
+          {error && <p className="text-[12px] font-normal text-rose-400">{error}</p>}
+        </div>
+
+        <div className="flex items-center justify-end gap-2.5 px-5 sm:px-6 py-4 border-t border-white/[0.06] bg-white/[0.01]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl text-[12px] font-normal text-slate-400 hover:text-slate-200 transition-colors"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirmMove}
+            disabled={saving || !targetParentId || isSameParent}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-500/25 hover:bg-indigo-500/35 border border-indigo-400/30 disabled:opacity-40 text-indigo-100 text-[12px] font-normal transition-colors"
+          >
+            {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+            {saving ? "Movendo..." : isSubcaso ? "Mover Subcaso" : "Mover Caso"}
           </button>
         </div>
       </div>

@@ -88,7 +88,8 @@ ALTER TABLE public.notion_respostas
     ADD COLUMN IF NOT EXISTS data TEXT,
     ADD COLUMN IF NOT EXISTS horario TEXT,
     ADD COLUMN IF NOT EXISTS status TEXT,
-    ADD COLUMN IF NOT EXISTS classificacao TEXT;
+    ADD COLUMN IF NOT EXISTS classificacao TEXT,
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
 
 CREATE INDEX IF NOT EXISTS notion_respostas_user_questao_idx
     ON public.notion_respostas (user_id, questao_id, created_at DESC);
