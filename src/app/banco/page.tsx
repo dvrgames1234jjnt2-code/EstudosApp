@@ -33,6 +33,7 @@ import {
   CalendarClock,
 } from "lucide-react";
 import {
+  isMissingSupabaseColumnError,
   isSupabaseConfigured,
   isSupabaseFetchError,
   supabase,
@@ -104,14 +105,27 @@ const AdminManagerTab = dynamic(() => import("../../components/banco/AdminManage
 // Types
 // ──────────────────────────────────────────────
 
+export interface QuestionAttemptRecord {
+  id?: string | number | null;
+  answer: string;
+  outcome: "acerto" | "erro" | "nao_sei";
+  data: string;
+  horario: string;
+  classificacao?: string | null;
+}
+
 /** O que sabemos sobre as respostas de um usuário para uma questão */
 export interface QuestionStats {
-  lastAnswer: string;          // última letra escolhida (A-E)
+  lastAnswer: string;          // última resposta escolhida (A-E ou Não sei resolver)
   isCorrect: boolean;          // se a última foi correta
+  outcome?: "acerto" | "erro" | "nao_sei";
   totalAttempts: number;       // total de tentativas
   errorCount: number;          // quantas vezes errou
   correctCount: number;        // quantas vezes acertou
+  dontKnowCount?: number;      // quantas vezes marcou Não sei resolver
   timestamp: number;           // epoch da última resposta
+  lastClassification?: string | null;
+  attempts?: QuestionAttemptRecord[];
 }
 
 /** Mapa questao_id → stats (derivado do histórico completo) */
@@ -123,44 +137,94 @@ type ActiveTab = "inicio" | "banco" | "planejamento" | "resolver" | "simulados" 
 // Helpers
 // ──────────────────────────────────────────────
 
-// ──────────────────────────────────────────────
-// Helpers
-// ──────────────────────────────────────────────
+function resolveAttemptOutcome(row: {
+  correto?: string | null;
+  status?: string | null;
+  resposta_usuario?: string | null;
+}): "acerto" | "erro" | "nao_sei" {
+  const corr = String(row.correto ?? "").trim().toLowerCase();
+  const status = String(row.status ?? "").trim().toLowerCase();
+  const resp = String(row.resposta_usuario ?? "").trim().toLowerCase();
+  if (
+    corr === "não sei" ||
+    corr === "nao sei" ||
+    status.includes("não sei") ||
+    status.includes("nao sei") ||
+    resp.includes("não sei") ||
+    resp.includes("nao sei")
+  ) {
+    return "nao_sei";
+  }
+  if (corr === "sim" || status === "acertei") {
+    return "acerto";
+  }
+  return "erro";
+}
+
+function getRowTimestampMs(row: { data?: string | null; horario?: string | null; created_at?: string | null }): number {
+  const dateStr = row.data && row.horario ? `${row.data}T${row.horario}` : row.data || row.created_at || "";
+  if (dateStr) {
+    const t = new Date(dateStr).getTime();
+    if (Number.isFinite(t) && t > 0) return t;
+  }
+  if (row.created_at) {
+    const t = new Date(row.created_at).getTime();
+    if (Number.isFinite(t) && t > 0) return t;
+  }
+  return 0;
+}
+
 /** Agrupa as linhas brutas do historico_respostas em stats por questão */
-function buildStatsMap(rows: any[]): UserAnswers {
-  const map: Record<string, {
-    rows: { correto: string; resposta_usuario: string; data: string; horario: string }[];
-  }> = {};
+function buildStatsMap(rows: RawAnswerHistoryRow[]): UserAnswers {
+  const map: Record<string, RawAnswerHistoryRow[]> = {};
 
   for (const row of rows) {
     const key = String(row.questao_id);
-    if (!map[key]) map[key] = { rows: [] };
-    map[key].rows.push(row);
+    if (!map[key]) map[key] = [];
+    map[key].push(row);
   }
 
   const result: UserAnswers = {};
-  for (const [qid, { rows: qrows }] of Object.entries(map)) {
-    // Ordena por data+hora de forma robusta para pegar a última
-    const sorted = [...qrows].sort((a, b) => {
-      const dateAStr = a.data && a.horario ? `${a.data}T${a.horario}` : a.data || "";
-      const dateBStr = b.data && b.horario ? `${b.data}T${b.horario}` : b.data || "";
-      const da = dateAStr ? new Date(dateAStr).getTime() : 0;
-      const db = dateBStr ? new Date(dateBStr).getTime() : 0;
-      return da - db;
-    });
+  for (const [qid, qrows] of Object.entries(map)) {
+    const sorted = [...qrows].sort((a, b) => getRowTimestampMs(a) - getRowTimestampMs(b));
     const last = sorted[sorted.length - 1];
-    const dateStr = last.data && last.horario ? `${last.data}T${last.horario}` : last.data || "";
-    const parsedTime = dateStr ? new Date(dateStr).getTime() : Date.now();
-    const errorCount  = qrows.filter(r => r.correto === "Não").length;
-    const correctCount = qrows.filter(r => r.correto === "Sim").length;
+    const parsedTime = getRowTimestampMs(last) || Date.now();
+
+    let errorCount = 0;
+    let correctCount = 0;
+    let dontKnowCount = 0;
+    const attempts: QuestionAttemptRecord[] = [];
+
+    for (let i = sorted.length - 1; i >= 0; i--) {
+      const r = sorted[i];
+      const oc = resolveAttemptOutcome(r);
+      if (oc === "acerto") correctCount++;
+      else if (oc === "erro") errorCount++;
+      else dontKnowCount++;
+
+      attempts.push({
+        id: r.id ?? null,
+        answer: String(r.resposta_usuario ?? ""),
+        outcome: oc,
+        data: String(r.data ?? ""),
+        horario: String(r.horario ?? ""),
+        classificacao: r.classificacao ?? null,
+      });
+    }
+
+    const lastOutcome = resolveAttemptOutcome(last);
 
     result[qid] = {
-      lastAnswer: last.resposta_usuario,
-      isCorrect: last.correto === "Sim",
+      lastAnswer: String(last.resposta_usuario ?? ""),
+      isCorrect: lastOutcome === "acerto",
+      outcome: lastOutcome,
       totalAttempts: qrows.length,
       errorCount,
       correctCount,
+      dontKnowCount,
       timestamp: parsedTime,
+      lastClassification: last.classificacao ?? null,
+      attempts,
     };
   }
   return result;
@@ -237,6 +301,18 @@ export default function BancoPage() {
   const [pendingCompletion, setPendingCompletion] = useState<CompletedPendingSession | null>(null);
   const countdownChimePlayedRef = useRef<string | null>(null);
   const [simuladosConfig, setSimuladosConfig] = useState<SimuladosConfig>(DEFAULT_SIMULADOS_CONFIG);
+  const [answerNotice, setAnswerNotice] = useState<{ text: string; tone: "success" | "warning" | "error" } | null>(null);
+  const answerNoticeTimerRef = useRef<number | null>(null);
+
+  const showAnswerNotice = useCallback((text: string, tone: "success" | "warning" | "error" = "success") => {
+    setAnswerNotice({ text, tone });
+    if (answerNoticeTimerRef.current) {
+      window.clearTimeout(answerNoticeTimerRef.current);
+    }
+    answerNoticeTimerRef.current = window.setTimeout(() => {
+      setAnswerNotice(null);
+    }, 4500);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -918,6 +994,33 @@ export default function BancoPage() {
       }
     };
 
+    const mergeWithLocal = (dbRows: RawAnswerHistoryRow[]): RawAnswerHistoryRow[] => {
+      const localRows = readLocalRows();
+      if (localRows.length === 0) return dbRows;
+      const localBySig = new Map<string, RawAnswerHistoryRow>();
+      for (const lr of localRows) {
+        const sig = `${String(lr.questao_id)}|${String(lr.data || "")}|${String(lr.horario || "")}`;
+        localBySig.set(sig, lr);
+      }
+      const seenSigs = new Set<string>();
+      const merged = dbRows.map((row) => {
+        const sig = `${String(row.questao_id)}|${String(row.data || "")}|${String(row.horario || "")}`;
+        seenSigs.add(sig);
+        const localMatch = localBySig.get(sig);
+        if (!row.classificacao && localMatch?.classificacao) {
+          return { ...row, classificacao: localMatch.classificacao };
+        }
+        return row;
+      });
+      for (const lr of localRows) {
+        const sig = `${String(lr.questao_id)}|${String(lr.data || "")}|${String(lr.horario || "")}`;
+        if (!seenSigs.has(sig) && (lr as any)._localOnly) {
+          merged.push(lr);
+        }
+      }
+      return merged;
+    };
+
     if (!isSupabaseConfigured || userId === "local-guest") {
       const localRows = readLocalRows();
       setRawAnswerRows(localRows);
@@ -926,10 +1029,19 @@ export default function BancoPage() {
     }
 
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("historico_respostas")
-        .select("questao_id, resposta_usuario, correto, data, horario, status")
-        .eq("User", userId);          // coluna "User" conforme screenshot
+        .select("id, questao_id, resposta_usuario, correto, data, horario, status, classificacao, created_at")
+        .eq("User", userId);
+
+      if (error && isMissingSupabaseColumnError(error)) {
+        const fallback = await supabase
+          .from("historico_respostas")
+          .select("questao_id, resposta_usuario, correto, data, horario, status")
+          .eq("User", userId);
+        data = (fallback.data ?? []) as any;
+        error = fallback.error;
+      }
 
       if (error) {
         if (isMissingTableError(error) || isSupabaseFetchError(error)) {
@@ -940,9 +1052,9 @@ export default function BancoPage() {
         }
         throw error;
       }
-      const rows = (data || []) as RawAnswerHistoryRow[];
-      setRawAnswerRows(rows);
-      setUserAnswers(buildStatsMap(rows));
+      const mergedRows = mergeWithLocal((data || []) as RawAnswerHistoryRow[]);
+      setRawAnswerRows(mergedRows);
+      setUserAnswers(buildStatsMap(mergedRows));
     } catch (err: any) {
       if (isMissingTableError(err) || isSupabaseFetchError(err)) {
         const localRows = readLocalRows();
@@ -1118,6 +1230,19 @@ export default function BancoPage() {
         return next;
       });
 
+      // Mantém a última classificação visível na árvore sincronizada quando editada manualmente
+      setUserAnswers((prev) => {
+        const curr = prev[qid];
+        if (!curr) return prev;
+        return {
+          ...prev,
+          [qid]: {
+            ...curr,
+            lastClassification: difficulty,
+          },
+        };
+      });
+
       if (!isSupabaseConfigured || !user?.id) return;
 
       try {
@@ -1221,29 +1346,65 @@ export default function BancoPage() {
     setActiveTab("resolver");
   };
 
-  // ── Salvar resposta no historico_respostas (com fallback local se a tabela não existir) ─
-  const handleAnswer = async (questionId: any, answer: string, isCorrect: boolean) => {
+  // ── Salvar resposta no historico_respostas (com fallback e feedback claro) ─
+  const handleAnswer = async (
+    questionId: any,
+    answer: string,
+    isCorrect: boolean,
+    options?: { outcome?: "acerto" | "erro" | "nao_sei"; classificacao?: string | null }
+  ): Promise<{
+    ok: boolean;
+    savedTo: "supabase" | "supabase_partial" | "local" | "none";
+    message: string;
+    rowId?: string | number | null;
+    data?: string;
+    horario?: string;
+  }> => {
     const effectiveUserId = user?.id ?? (!isSupabaseConfigured ? "local-guest" : null);
-    if (!effectiveUserId) return;
+    if (!effectiveUserId) {
+      setShowAuthModal(true);
+      const msg = "Entre na sua conta para salvar respostas e histórico no Supabase.";
+      showAnswerNotice(msg, "warning");
+      return { ok: false, savedTo: "none", message: msg };
+    }
     const targetQ =
       questions.find((item) => String(item.id) === String(questionId)) ?? selectedQuestion;
-    if (isQuestaoAnulada(targetQ)) return;
-    setIsSaving(true);
-    const now   = new Date();
-    const date  = formatLocalDateKey(now);
-    const time  = now.toTimeString().slice(0, 8);          // "14:13:00"
-    const newRow: RawAnswerHistoryRow = {
-      questao_id: questionId,
-      resposta_usuario: answer,
-      correto: isCorrect ? "Sim" : "Não",
-      data: date,
-      horario: time,
-      status: isCorrect ? "Acertei" : "Errei",
-    };
+    if (isQuestaoAnulada(targetQ)) {
+      return { ok: false, savedTo: "none", message: "Questão anulada." };
+    }
 
-    const applyLocalSave = () => {
+    setIsSaving(true);
+    const now = new Date();
+    const date = formatLocalDateKey(now);
+    const time = now.toTimeString().slice(0, 8); // "14:13:00"
+    const outcome: "acerto" | "erro" | "nao_sei" =
+      options?.outcome ?? (isCorrect ? "acerto" : "erro");
+    const corretoValue =
+      outcome === "acerto" ? "Sim" : outcome === "erro" ? "Não" : "Não sei";
+    const statusValue =
+      outcome === "acerto"
+        ? "Acertei"
+        : outcome === "erro"
+        ? "Errei"
+        : "Não sei resolver";
+    const classificacaoValue = options?.classificacao ?? null;
+
+    const applyLocalSave = (rowId?: string | number | null, localOnly = false) => {
+      const savedRow: RawAnswerHistoryRow & { _localOnly?: boolean } = {
+        id: rowId !== undefined && rowId !== null ? String(rowId) : undefined,
+        questao_id: questionId,
+        resposta_usuario: answer,
+        correto: corretoValue,
+        data: date,
+        horario: time,
+        status: statusValue,
+        classificacao: classificacaoValue,
+        created_at: now.toISOString(),
+        ...(localOnly ? { _localOnly: true } : {}),
+      };
+
       setRawAnswerRows((prev) => {
-        const next = [...prev, newRow];
+        const next = [...prev, savedRow];
         try {
           window.localStorage.setItem(
             `historico_respostas_local_${effectiveUserId}`,
@@ -1252,54 +1413,304 @@ export default function BancoPage() {
         } catch {
           // ignore storage errors
         }
+        setUserAnswers(buildStatsMap(next));
         return next;
-      });
-      setUserAnswers((prev) => {
-        const existing = prev[String(questionId)];
-        const errorCount   = (existing?.errorCount   ?? 0) + (isCorrect ? 0 : 1);
-        const correctCount = (existing?.correctCount  ?? 0) + (isCorrect ? 1 : 0);
-        return {
-          ...prev,
-          [String(questionId)]: {
-            lastAnswer:   answer,
-            isCorrect,
-            totalAttempts: (existing?.totalAttempts ?? 0) + 1,
-            errorCount,
-            correctCount,
-            timestamp:    Date.now(),
-          },
-        };
       });
     };
 
+    const syncPersonalClass = async (cls: string | null) => {
+      if (!cls) return;
+      const qid = String(questionId);
+      setUserDifficulties((prev) => {
+        const next = new Map(prev);
+        next.set(qid, cls);
+        try {
+          window.localStorage.setItem(
+            `dificuldades_local_${effectiveUserId}`,
+            JSON.stringify(Object.fromEntries(next))
+          );
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      if (isSupabaseConfigured && user?.id) {
+        try {
+          await supabase.from("questao_classificacoes").upsert(
+            {
+              user_id: user.id,
+              questao_id: qid,
+              classificacao: cls,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "user_id,questao_id" }
+          );
+        } catch {
+          // ignore secondary sync failure
+        }
+      }
+    };
+
     if (!isSupabaseConfigured || !user?.id) {
-      applyLocalSave();
+      applyLocalSave(null, true);
+      await syncPersonalClass(classificacaoValue);
       setIsSaving(false);
-      return;
+      const msg = "Resolução salva localmente (preview sem Supabase configurado).";
+      showAnswerNotice(msg, "warning");
+      return { ok: true, savedTo: "local", message: msg, data: date, horario: time };
     }
 
     try {
-      const { error } = await supabase.from("historico_respostas").insert({
-        questao_id:       questionId,
+      const baseInsert = {
+        questao_id: questionId,
         resposta_usuario: answer,
-        correto:          isCorrect ? "Sim" : "Não",
-        data:             date,
-        horario:          time,
-        status:           isCorrect ? "Acertei" : "Errei",
-        User:             user.id,
-      });
-      if (error && !isMissingTableError(error) && !isSupabaseFetchError(error)) throw error;
-      applyLocalSave();
+        correto: corretoValue,
+        data: date,
+        horario: time,
+        status: statusValue,
+        User: user.id,
+      };
+      const insertWithClass = classificacaoValue
+        ? { ...baseInsert, classificacao: classificacaoValue }
+        : baseInsert;
+
+      let partialColumnMissing = false;
+      let savedRowId: string | number | null = null;
+
+      const primary = await supabase
+        .from("historico_respostas")
+        .insert(insertWithClass)
+        .select("id")
+        .maybeSingle();
+
+      if (primary.error) {
+        if (isMissingSupabaseColumnError(primary.error)) {
+          partialColumnMissing = true;
+          const retry = await supabase.from("historico_respostas").insert(baseInsert);
+          if (retry.error) {
+            if (isMissingTableError(retry.error) || isSupabaseFetchError(retry.error)) {
+              applyLocalSave(null, true);
+              await syncPersonalClass(classificacaoValue);
+              const msg = "Salvo localmente (tabela historico_respostas indisponível no Supabase).";
+              showAnswerNotice(msg, "warning");
+              return { ok: true, savedTo: "local", message: msg, data: date, horario: time };
+            }
+            throw retry.error;
+          }
+        } else if (isMissingTableError(primary.error) || isSupabaseFetchError(primary.error)) {
+          applyLocalSave(null, true);
+          await syncPersonalClass(classificacaoValue);
+          const msg = "Salvo localmente (sem conexão com Supabase).";
+          showAnswerNotice(msg, "warning");
+          return { ok: true, savedTo: "local", message: msg, data: date, horario: time };
+        } else {
+          throw primary.error;
+        }
+      } else {
+        savedRowId = primary.data?.id ?? null;
+      }
+
+      applyLocalSave(savedRowId, false);
+      await syncPersonalClass(classificacaoValue);
+
+      if (partialColumnMissing) {
+        const msg =
+          "Resposta salva no Supabase! Execute setup_notion_blocks_admin.sql para gravar a coluna 'classificacao' na nuvem.";
+        showAnswerNotice(msg, "warning");
+        return { ok: true, savedTo: "supabase_partial", message: msg, rowId: savedRowId, data: date, horario: time };
+      }
+
+      const msg = "Resolução salva no Supabase!";
+      showAnswerNotice(msg, "success");
+      return { ok: true, savedTo: "supabase", message: msg, rowId: savedRowId, data: date, horario: time };
     } catch (err: any) {
       if (isMissingTableError(err) || isSupabaseFetchError(err)) {
-        applyLocalSave();
-        return;
+        applyLocalSave(null, true);
+        await syncPersonalClass(classificacaoValue);
+        const msg = "Resolução salva localmente (falha temporária de rede/tabela no Supabase).";
+        showAnswerNotice(msg, "warning");
+        return { ok: true, savedTo: "local", message: msg, data: date, horario: time };
       }
-      console.error("Erro ao salvar resposta:", err?.message || err);
+      const errMsg = err?.message || "Erro ao salvar resposta no Supabase.";
+      console.error("Erro ao salvar resposta:", errMsg);
+      showAnswerNotice(`Erro ao salvar no Supabase: ${errMsg}`, "error");
+      return { ok: false, savedTo: "none", message: errMsg };
     } finally {
       setIsSaving(false);
     }
   };
+
+  // ── Classificar a resolução atual/mais recente no histórico e na árvore ────
+  const handleClassifyAttempt = useCallback(
+    async (
+      questionId: any,
+      classificacao: string,
+      target?: { rowId?: string | number | null; data?: string; horario?: string }
+    ): Promise<{ ok: boolean; savedTo: "supabase" | "supabase_partial" | "local" | "none"; message: string }> => {
+      const effectiveUserId = user?.id ?? (!isSupabaseConfigured ? "local-guest" : null);
+      if (!effectiveUserId) {
+        setShowAuthModal(true);
+        const msg = "Entre na sua conta para salvar a classificação desta resolução.";
+        showAnswerNotice(msg, "warning");
+        return { ok: false, savedTo: "none", message: msg };
+      }
+      const qid = String(questionId);
+
+      // Atualiza estado local do histórico (na tentativa alvo ou na última tentativa da questão)
+      setRawAnswerRows((prev) => {
+        let matchedIdx = -1;
+        if (target?.rowId !== undefined && target.rowId !== null) {
+          matchedIdx = prev.findIndex((r) => String(r.id) === String(target.rowId));
+        }
+        if (matchedIdx === -1 && target?.data && target?.horario) {
+          for (let i = prev.length - 1; i >= 0; i--) {
+            if (
+              String(prev[i].questao_id) === qid &&
+              String(prev[i].data || "") === target.data &&
+              String(prev[i].horario || "") === target.horario
+            ) {
+              matchedIdx = i;
+              break;
+            }
+          }
+        }
+        if (matchedIdx === -1) {
+          let latestTs = -1;
+          for (let i = 0; i < prev.length; i++) {
+            if (String(prev[i].questao_id) !== qid) continue;
+            const ts = getRowTimestampMs(prev[i]);
+            if (ts >= latestTs) {
+              latestTs = ts;
+              matchedIdx = i;
+            }
+          }
+        }
+        if (matchedIdx === -1) return prev;
+
+        const next = prev.map((r, idx) =>
+          idx === matchedIdx ? { ...r, classificacao } : r
+        );
+        try {
+          window.localStorage.setItem(
+            `historico_respostas_local_${effectiveUserId}`,
+            JSON.stringify(next)
+          );
+        } catch {
+          // ignore
+        }
+        setUserAnswers(buildStatsMap(next));
+        return next;
+      });
+
+      // Atualiza também questao_classificacoes / dificuldade pessoal para refletir na árvore
+      setUserDifficulties((prev) => {
+        const next = new Map(prev);
+        next.set(qid, classificacao);
+        try {
+          window.localStorage.setItem(
+            `dificuldades_local_${effectiveUserId}`,
+            JSON.stringify(Object.fromEntries(next))
+          );
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+
+      if (!isSupabaseConfigured || !user?.id) {
+        const msg = `Classificação "${classificacao}" salva localmente nesta resolução.`;
+        showAnswerNotice(msg, "warning");
+        return { ok: true, savedTo: "local", message: msg };
+      }
+
+      let historyUpdatedInSupabase = false;
+      let historyColumnMissing = false;
+
+      try {
+        let query = supabase
+          .from("historico_respostas")
+          .update({ classificacao })
+          .eq("User", user.id)
+          .eq("questao_id", questionId);
+
+        if (target?.rowId !== undefined && target.rowId !== null) {
+          query = query.eq("id", target.rowId);
+        } else if (target?.data && target?.horario) {
+          query = query.eq("data", target.data).eq("horario", target.horario);
+        } else {
+          // Busca a linha mais recente desta questão para atualizar apenas ela
+          const latestRes = await supabase
+            .from("historico_respostas")
+            .select("id, data, horario")
+            .eq("User", user.id)
+            .eq("questao_id", questionId)
+            .order("data", { ascending: false })
+            .order("horario", { ascending: false })
+            .limit(1);
+
+          if (latestRes.error && isMissingSupabaseColumnError(latestRes.error)) {
+            historyColumnMissing = true;
+          } else if (latestRes.data && latestRes.data.length > 0) {
+            const latestRow = latestRes.data[0] as any;
+            if (latestRow.id !== undefined && latestRow.id !== null) {
+              query = query.eq("id", latestRow.id);
+            } else if (latestRow.data && latestRow.horario) {
+              query = query.eq("data", latestRow.data).eq("horario", latestRow.horario);
+            }
+          }
+        }
+
+        if (!historyColumnMissing) {
+          const { error } = await query;
+          if (error) {
+            if (isMissingSupabaseColumnError(error)) {
+              historyColumnMissing = true;
+            } else if (!isMissingTableError(error) && !isSupabaseFetchError(error)) {
+              throw error;
+            }
+          } else {
+            historyUpdatedInSupabase = true;
+          }
+        }
+
+        // Sincroniza também questao_classificacoes
+        const clsRes = await supabase.from("questao_classificacoes").upsert(
+          {
+            user_id: user.id,
+            questao_id: qid,
+            classificacao,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id,questao_id" }
+        );
+        if (clsRes.error && !isMissingTableError(clsRes.error) && !isSupabaseFetchError(clsRes.error)) {
+          console.warn("Aviso ao sincronizar questao_classificacoes:", clsRes.error.message);
+        }
+
+        if (historyColumnMissing) {
+          const msg = `Classificação "${classificacao}" salva na questão! Execute setup_notion_blocks_admin.sql para gravar no histórico de tentativas.`;
+          showAnswerNotice(msg, "warning");
+          return { ok: true, savedTo: "supabase_partial", message: msg };
+        }
+
+        if (historyUpdatedInSupabase) {
+          const msg = `Classificação "${classificacao}" registrada no histórico no Supabase!`;
+          showAnswerNotice(msg, "success");
+          return { ok: true, savedTo: "supabase", message: msg };
+        }
+
+        const msg = `Classificação "${classificacao}" salva localmente.`;
+        showAnswerNotice(msg, "warning");
+        return { ok: true, savedTo: "local", message: msg };
+      } catch (err: any) {
+        const msg = err?.message || "Erro ao salvar classificação no Supabase.";
+        console.error("Erro ao classificar tentativa:", msg);
+        showAnswerNotice(`Erro ao salvar classificação: ${msg}`, "error");
+        return { ok: false, savedTo: "none", message: msg };
+      }
+    },
+    [user?.id, showAnswerNotice]
+  );
 
   // ── Navegação no resolver ─────────────────
   const handleNext = () => {
@@ -1437,18 +1848,32 @@ export default function BancoPage() {
     user?.email?.split("@")[0] ||
     "Estudante";
 
-  // QuestionsTable usa { isCorrect, answer, timestamp } — extraímos da última resposta
-  const tableAnswers: Record<string, { isCorrect: boolean; answer: string; timestamp: number }> =
-    useMemo(
-      () =>
-        Object.fromEntries(
-          Object.entries(userAnswers).map(([k, v]) => [
-            k,
-            { isCorrect: v.isCorrect, answer: v.lastAnswer, timestamp: v.timestamp },
-          ])
-        ),
-      [userAnswers]
-    );
+  // QuestionsTable usa { isCorrect, outcome, answer, timestamp, lastClassification } — extraímos da última resposta
+  const tableAnswers: Record<
+    string,
+    {
+      isCorrect: boolean;
+      outcome?: "acerto" | "erro" | "nao_sei";
+      answer: string;
+      timestamp: number;
+      lastClassification?: string | null;
+    }
+  > = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(userAnswers).map(([k, v]) => [
+          k,
+          {
+            isCorrect: v.isCorrect,
+            outcome: v.outcome,
+            answer: v.lastAnswer,
+            timestamp: v.timestamp,
+            lastClassification: v.lastClassification ?? null,
+          },
+        ])
+      ),
+    [userAnswers]
+  );
 
   const personalizedQuestions = useMemo(
     () =>
@@ -1955,6 +2380,7 @@ export default function BancoPage() {
                   userDifficulty={userDifficulties.get(String(resolverQueue[resolverIndex]?.id))}
                   onChangeDifficulty={handleChangeUserDifficulty}
                   onAnswer={handleAnswer}
+                  onClassifyAttempt={handleClassifyAttempt}
                   onNext={handleNext}
                   onPrev={handlePrev}
                   onBackToBank={() => setActiveTab("simulados")}
@@ -2046,6 +2472,7 @@ export default function BancoPage() {
                   onOrgNodesChanged={setOrgNodes}
                   onSelectQuestion={handleSelectQuestionForCadernos}
                   onAnswer={handleAnswer}
+                  onClassifyAttempt={handleClassifyAttempt}
                   onToggleDuvida={handleToggleDuvida}
                   user={user}
                   userId={user?.id}
@@ -2131,6 +2558,28 @@ export default function BancoPage() {
             void fetchQuestions(true);
           }}
         />
+      )}
+      {answerNotice && (
+        <div
+          role="status"
+          className={`fixed bottom-5 right-5 z-[120] max-w-md px-4 py-2.5 rounded-xl border text-xs font-medium shadow-2xl flex items-center gap-2.5 ${
+            answerNotice.tone === "success"
+              ? "bg-[#1a241f] border-emerald-500/40 text-emerald-200"
+              : answerNotice.tone === "warning"
+              ? "bg-[#262116] border-amber-500/40 text-amber-200"
+              : "bg-[#2a171b] border-rose-500/40 text-rose-200"
+          }`}
+        >
+          <span className="flex-1 leading-relaxed">{answerNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setAnswerNotice(null)}
+            aria-label="Fechar aviso"
+            className="text-white/60 hover:text-white shrink-0"
+          >
+            <X size={13} />
+          </button>
+        </div>
       )}
     </div>
   );

@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS public.notion_respostas (
     data TEXT,
     horario TEXT,
     status TEXT,
+    classificacao TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
@@ -86,7 +87,11 @@ ALTER TABLE public.notion_respostas
     ADD COLUMN IF NOT EXISTS correto TEXT,
     ADD COLUMN IF NOT EXISTS data TEXT,
     ADD COLUMN IF NOT EXISTS horario TEXT,
-    ADD COLUMN IF NOT EXISTS status TEXT;
+    ADD COLUMN IF NOT EXISTS status TEXT,
+    ADD COLUMN IF NOT EXISTS classificacao TEXT;
+
+CREATE INDEX IF NOT EXISTS notion_respostas_user_questao_idx
+    ON public.notion_respostas (user_id, questao_id, created_at DESC);
 
 ALTER TABLE public.notion_respostas ENABLE ROW LEVEL SECURITY;
 
@@ -120,9 +125,16 @@ CREATE TABLE IF NOT EXISTS public.historico_respostas (
     data TEXT NOT NULL,
     horario TEXT NOT NULL,
     status TEXT NOT NULL,
+    classificacao TEXT,
     "User" UUID NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+
+ALTER TABLE public.historico_respostas
+    ADD COLUMN IF NOT EXISTS classificacao TEXT;
+
+CREATE INDEX IF NOT EXISTS historico_respostas_user_questao_idx
+    ON public.historico_respostas ("User", questao_id, created_at DESC);
 
 ALTER TABLE public.historico_respostas ENABLE ROW LEVEL SECURITY;
 

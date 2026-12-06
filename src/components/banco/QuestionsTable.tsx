@@ -86,8 +86,10 @@ export interface BancoQuestion {
 interface UserAnswers {
   [key: string]: {
     isCorrect: boolean;
+    outcome?: 'acerto' | 'erro' | 'nao_sei';
     answer: string;
     timestamp: number;
+    lastClassification?: string | null;
   };
 }
 
@@ -205,8 +207,11 @@ export default function QuestionsTable({
 
   const getStatus = useCallback((id: any) => {
     const answer = userAnswers[String(id)];
-    if (answer) return answer.isCorrect ? 'Acertei' : 'Errei';
-    return 'Pendente';
+    if (!answer) return 'Pendente';
+    if (answer.outcome === 'nao_sei' || String(answer.answer || '').toLowerCase().includes('não sei')) {
+      return 'NaoSei';
+    }
+    return answer.isCorrect ? 'Acertei' : 'Errei';
   }, [userAnswers]);
 
   const norm = (s?: string) => (s || '').trim().toLowerCase();
@@ -240,17 +245,21 @@ export default function QuestionsTable({
         (statusFilter === 'Duvidas' && isDuv) ||
         (statusFilter === 'Acertadas' && !isAnulada && status === 'Acertei') ||
         (statusFilter === 'Erradas' && !isAnulada && status === 'Errei') ||
+        (statusFilter === 'NaoSei' && !isAnulada && status === 'NaoSei') ||
         (statusFilter === 'Pendente' && !isAnulada && status === 'Pendente');
 
+      const latestOrPersonal =
+        normalizeDifficultyLabel(userAnswers[String(q.id)]?.lastClassification) ||
+        userDifficulties?.get(String(q.id));
       const matchesDifficulty =
         difficultyFilter === 'Todas' ||
         (difficultyFilter === 'personalizadas'
-          ? Boolean(userDifficulties?.has(String(q.id)))
-          : normalizeDifficultyLabel(q.dificuldade)?.toLowerCase() === difficultyFilter.toLowerCase());
+          ? Boolean(latestOrPersonal)
+          : normalizeDifficultyLabel(latestOrPersonal || q.dificuldade)?.toLowerCase() === difficultyFilter.toLowerCase());
 
       return matchesSearch && matchesMateria && matchesProva && matchesPlat && matchesStatus && matchesDifficulty;
     });
-  }, [questions, searchTerm, materiaFilter, provaFilter, plataformaFilter, statusFilter, difficultyFilter, userDifficulties, getStatus, duvidas]);
+  }, [questions, searchTerm, materiaFilter, provaFilter, plataformaFilter, statusFilter, difficultyFilter, userDifficulties, userAnswers, getStatus, duvidas]);
 
   // Previne loop de renderização infinita checando assinatura do array
   const prevFilterSig = useRef("");
@@ -275,9 +284,10 @@ export default function QuestionsTable({
   const isFiltered = materiaFilter !== 'Todas' || provaFilter !== 'Todas' || statusFilter !== 'Todos' || difficultyFilter !== 'Todas' || plataformaFilter !== 'todas' || searchTerm.trim() !== '';
   const currentTotal = filteredQuestions.length;
   const answeredCount = useMemo(() => filteredQuestions.filter(q => userAnswers[String(q.id)]).length, [filteredQuestions, userAnswers]);
-  const correctCount = useMemo(() => filteredQuestions.filter(q => userAnswers[String(q.id)]?.isCorrect).length, [filteredQuestions, userAnswers]);
-  const incorrectCount = answeredCount - correctCount;
-  const rate = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
+  const correctCount = useMemo(() => filteredQuestions.filter(q => getStatus(q.id) === 'Acertei').length, [filteredQuestions, getStatus]);
+  const incorrectCount = useMemo(() => filteredQuestions.filter(q => getStatus(q.id) === 'Errei').length, [filteredQuestions, getStatus]);
+  const decidedCount = correctCount + incorrectCount;
+  const rate = decidedCount > 0 ? Math.round((correctCount / decidedCount) * 100) : 0;
 
   const handleSelectQuestion = (q: BancoQuestion) => {
     onSelect(q, filteredQuestions);
@@ -550,6 +560,7 @@ export default function QuestionsTable({
                 { value: 'Duvidas', label: 'Status: Com Dúvida 🚩' },
                 { value: 'Acertadas', label: 'Acertadas' },
                 { value: 'Erradas', label: 'Erradas' },
+                { value: 'NaoSei', label: 'Não sei resolver' },
                 { value: 'Pendente', label: 'Pendentes' },
               ],
             },
@@ -627,7 +638,10 @@ export default function QuestionsTable({
                       onDelete={handlePromptDeleteSingle}
                       isDuvida={duvidas?.has(String(q.id))}
                       onToggleDuvida={onToggleDuvida}
-                      userDifficulty={userDifficulties?.get(String(q.id))}
+                      userDifficulty={
+                        normalizeDifficultyLabel(userAnswers[String(q.id)]?.lastClassification) ||
+                        userDifficulties?.get(String(q.id))
+                      }
                       onChangeUserDifficulty={onChangeUserDifficulty}
                     />
                   ))
@@ -660,7 +674,10 @@ export default function QuestionsTable({
                               onDelete={handlePromptDeleteSingle}
                               isDuvida={duvidas?.has(String(q.id))}
                               onToggleDuvida={onToggleDuvida}
-                              userDifficulty={userDifficulties?.get(String(q.id))}
+                              userDifficulty={
+                                normalizeDifficultyLabel(userAnswers[String(q.id)]?.lastClassification) ||
+                                userDifficulties?.get(String(q.id))
+                              }
                               onChangeUserDifficulty={onChangeUserDifficulty}
                             />
                           ))}
@@ -687,7 +704,10 @@ export default function QuestionsTable({
               onDelete={handlePromptDeleteSingle}
               isDuvida={duvidas?.has(String(q.id))}
               onToggleDuvida={onToggleDuvida}
-              userDifficulty={userDifficulties?.get(String(q.id))}
+              userDifficulty={
+                normalizeDifficultyLabel(userAnswers[String(q.id)]?.lastClassification) ||
+                userDifficulties?.get(String(q.id))
+              }
               onChangeUserDifficulty={onChangeUserDifficulty}
             />
           ))}
@@ -930,6 +950,7 @@ const QuestionRow = memo(function QuestionRow({
     switch (status) {
       case 'Acertei': return { bg: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', dot: 'bg-emerald-500', label: 'Acertada', icon: <CheckCircle2 size={10} /> };
       case 'Errei': return { bg: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500', label: 'Incorreta', icon: <XCircle size={10} /> };
+      case 'NaoSei': return { bg: 'bg-amber-500/15 text-amber-300 border-amber-500/30', dot: 'bg-amber-400', label: 'Não sei', icon: <HelpCircle size={10} /> };
       default: return { bg: 'bg-white/[0.04] text-slate-400 border-transparent', dot: 'bg-slate-600', label: 'Pendente', icon: <Calendar size={10} /> };
     }
   })();
@@ -1080,6 +1101,7 @@ const MobileQuestionRow = memo(function MobileQuestionRow({
     switch (status) {
       case 'Acertei': return { bg: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', dot: 'bg-emerald-500', label: 'Acertada' };
       case 'Errei': return { bg: 'bg-rose-500/10 text-rose-400 border-rose-500/20', dot: 'bg-rose-500', label: 'Incorreta' };
+      case 'NaoSei': return { bg: 'bg-amber-500/15 text-amber-300 border-amber-500/30', dot: 'bg-amber-400', label: 'Não sei' };
       default: return { bg: 'bg-white/[0.04] text-slate-400 border-transparent', dot: 'bg-slate-600', label: 'Pendente' };
     }
   })();

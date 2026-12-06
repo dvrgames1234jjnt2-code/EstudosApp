@@ -54,7 +54,11 @@ export interface UseBinderStudyStateParams {
   questions: StudyCornerQuestion[];
   resultadosMap: Map<string, UserAnswerStat>;
   duvidasIds: Set<string>;
-  onRecordAnswer: (questaoId: string, isCorrect: boolean) => Promise<void>;
+  onRecordAnswer: (
+    questaoId: string,
+    outcome: "acerto" | "erro" | "nao_sei",
+    classificacao?: string | null
+  ) => Promise<void>;
   isAuthenticated: boolean;
   onRequireAuth: () => void;
 }
@@ -80,6 +84,7 @@ export function useBinderStudyState({
   const [sheetFilter, setSheetFilter] = useState<"todos" | "erros" | "duvidas" | "pendentes">("todos");
   const [showGabarito, setShowGabarito] = useState(false);
   const [savingAnswer, setSavingAnswer] = useState(false);
+  const [selectedClassificacao, setSelectedClassificacao] = useState<string>("");
   const [zoomImg, setZoomImg] = useState<string | null>(null);
 
   const questionsByBlock = useMemo(() => {
@@ -288,15 +293,24 @@ export function useBinderStudyState({
     setShowGabarito(false);
   };
 
-  const handleAnswer = async (isCorrect: boolean) => {
+  const handleAnswer = async (
+    outcomeOrBool: "acerto" | "erro" | "nao_sei" | boolean,
+    explicitClassificacao?: string | null
+  ) => {
     if (!activeQuestion) return;
     if (!isAuthenticated) {
       onRequireAuth();
       return;
     }
+    const outcome: "acerto" | "erro" | "nao_sei" =
+      typeof outcomeOrBool === "boolean" ? (outcomeOrBool ? "acerto" : "erro") : outcomeOrBool;
+    const chosenClass =
+      explicitClassificacao !== undefined
+        ? explicitClassificacao
+        : selectedClassificacao || resultadosMap.get(activeQuestion.id)?.ultimaClassificacao || activeQuestion.categoria || null;
     setSavingAnswer(true);
     try {
-      await onRecordAnswer(activeQuestion.id, isCorrect);
+      await onRecordAnswer(activeQuestion.id, outcome, chosenClass);
     } finally {
       setSavingAnswer(false);
     }
@@ -324,6 +338,8 @@ export function useBinderStudyState({
     showGabarito,
     setShowGabarito,
     savingAnswer,
+    selectedClassificacao,
+    setSelectedClassificacao,
     zoomImg,
     setZoomImg,
     materiasList,
@@ -703,6 +719,8 @@ export function BinderHudAndSheet({
     showGabarito,
     setShowGabarito,
     savingAnswer,
+    selectedClassificacao,
+    setSelectedClassificacao,
     zoomImg,
     setZoomImg,
     setActiveQuestionId,
@@ -889,10 +907,14 @@ export function BinderHudAndSheet({
                                   "bg-emerald-950/70 border-emerald-500/45 text-emerald-200";
                               } else if (st?.ultimo === "erro") {
                                 tileClass = "bg-rose-950/70 border-rose-500/45 text-rose-200";
+                              } else if (st?.ultimo === "nao_sei") {
+                                tileClass = "bg-amber-950/70 border-amber-500/45 text-amber-200";
                               }
                               if (isCurrent) {
                                 tileClass += " ring-2 ring-[#ecc982]";
                               }
+                              const displayCatKey = st?.ultimaClassificacao || q.categoria;
+                              const tileCat = CATEGORY_META[displayCatKey] ?? cat;
 
                               return (
                                 <button
@@ -901,11 +923,12 @@ export function BinderHudAndSheet({
                                   onClick={() => {
                                     setActiveQuestionId(q.id);
                                     setShowGabarito(false);
+                                    setSelectedClassificacao(st?.ultimaClassificacao || "");
                                   }}
                                   title={`Questão ${q.numero || "?"} ${q.topico ? "— " + q.topico : ""}`}
                                   className={`relative px-2.5 py-1.5 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer tabular-nums ${tileClass}`}
                                 >
-                                  <span>{cat.emoji}</span>
+                                  <span>{tileCat.emoji}</span>
                                   <span>{q.numero || "Q"}</span>
                                   {q.topico && (
                                     <span className="max-w-[95px] truncate text-[10px] opacity-80">
@@ -943,8 +966,8 @@ export function BinderHudAndSheet({
                           <span>{activeQuestion.caso_nome}</span>
                           <span aria-hidden="true">·</span>
                           <span>
-                            {(CATEGORY_META[activeQuestion.categoria] ?? CATEGORY_META.media).emoji}{" "}
-                            {(CATEGORY_META[activeQuestion.categoria] ?? CATEGORY_META.media).label}
+                            {(CATEGORY_META[resultadosMap.get(activeQuestion.id)?.ultimaClassificacao || activeQuestion.categoria] ?? CATEGORY_META.media).emoji}{" "}
+                            {(CATEGORY_META[resultadosMap.get(activeQuestion.id)?.ultimaClassificacao || activeQuestion.categoria] ?? CATEGORY_META.media).label}
                           </span>
                         </div>
                         <h3 className="text-lg font-bold text-[#221814] mt-0.5">
@@ -957,7 +980,7 @@ export function BinderHudAndSheet({
                         <button
                           type="button"
                           disabled={savingAnswer}
-                          onClick={() => handleAnswer(true)}
+                          onClick={() => handleAnswer("acerto")}
                           className={`min-h-[38px] sm:min-h-0 flex-1 sm:flex-initial justify-center px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
                             resultadosMap.get(activeQuestion.id)?.ultimo === "acerto"
                               ? "bg-emerald-700 border-emerald-700 text-white"
@@ -969,7 +992,7 @@ export function BinderHudAndSheet({
                         <button
                           type="button"
                           disabled={savingAnswer}
-                          onClick={() => handleAnswer(false)}
+                          onClick={() => handleAnswer("erro")}
                           className={`min-h-[38px] sm:min-h-0 flex-1 sm:flex-initial justify-center px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
                             resultadosMap.get(activeQuestion.id)?.ultimo === "erro"
                               ? "bg-rose-700 border-rose-700 text-white"
@@ -977,6 +1000,18 @@ export function BinderHudAndSheet({
                           }`}
                         >
                           <X size={13} /> Errei
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingAnswer}
+                          onClick={() => handleAnswer("nao_sei")}
+                          className={`min-h-[38px] sm:min-h-0 flex-1 sm:flex-initial justify-center px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                            resultadosMap.get(activeQuestion.id)?.ultimo === "nao_sei"
+                              ? "bg-amber-600 border-amber-700 text-white"
+                              : "bg-white border-amber-600/40 text-amber-800 hover:bg-amber-50"
+                          }`}
+                        >
+                          ? Não sei resolver
                         </button>
                         <button
                           type="button"
@@ -999,6 +1034,40 @@ export function BinderHudAndSheet({
                           <Flag size={12} /> Dúvida
                         </button>
                       </div>
+                    </div>
+
+                    {/* Classificação da Resolução */}
+                    <div className="flex flex-wrap items-center gap-1.5 bg-white/70 border border-[#e3d7c3] rounded-xl px-3 py-2">
+                      <span className="text-[11px] font-semibold text-[#6e5845] mr-1">
+                        Classificar resolução:
+                      </span>
+                      {Object.entries(CATEGORY_META).map(([catKey, meta]) => {
+                        const activeCls =
+                          (selectedClassificacao ||
+                            resultadosMap.get(activeQuestion.id)?.ultimaClassificacao ||
+                            activeQuestion.categoria) === catKey;
+                        return (
+                          <button
+                            key={catKey}
+                            type="button"
+                            disabled={savingAnswer}
+                            onClick={() => {
+                              setSelectedClassificacao(catKey);
+                              const currOutcome = resultadosMap.get(activeQuestion.id)?.ultimo;
+                              if (currOutcome) {
+                                void handleAnswer(currOutcome, catKey);
+                              }
+                            }}
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                              activeCls
+                                ? "bg-[#2e1b2c] text-[#f7e7c8] border-[#2e1b2c]"
+                                : "bg-white border-[#d8cbb4] text-[#4b382a] hover:bg-[#f2e8d8]"
+                            }`}
+                          >
+                            {meta.emoji} {meta.label}
+                          </button>
+                        );
+                      })}
                     </div>
 
                     {activeQuestion.enunciado_texto && (

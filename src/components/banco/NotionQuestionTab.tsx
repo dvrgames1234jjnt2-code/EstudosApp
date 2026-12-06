@@ -10,7 +10,13 @@ import {
   GripVertical, ArrowUp, ArrowDown, MoreHorizontal, Database, Printer, Tag,
   FolderPlus, FolderInput, Pencil, FilePlus2, Folder, Search
 } from "lucide-react";
-import { supabase } from "../../lib/supabase";
+import {
+  supabase,
+  isSupabaseConfigured,
+  isSupabaseFetchError,
+  isMissingSupabaseTableError,
+  isMissingSupabaseColumnError,
+} from "../../lib/supabase";
 import { SyncBancoModal, type NotionIdChangeAlert } from "./SyncBancoModal";
 import { PrintNotionModal, type PrintableNotionQuestion } from "./PrintNotionModal";
 import { CreateCasoModal, QuestaoBuilderModal, MoveQuestaoModal, type QuestaoInitialEdit } from "./NotionBuilderModals";
@@ -30,14 +36,103 @@ const CATEGORIES = [
 ] as const;
 
 type CategoryKey = typeof CATEGORIES[number]["key"];
+type ResolutionOutcome = "acerto" | "erro" | "nao_sei";
+type NotionStatusFiltro = "todas" | "erros" | "nao_sei" | "nao_feitas" | "feitas_hoje" | "mais_erros";
 
 const NOTION_OWNER_EMAILS = new Set(["jonathhaslima@gmail.com", "jonilds18@gmail.com"]);
 
-function isMissingSupabaseTableError(err: any): boolean {
-  if (!err) return false;
-  const code = String(err.code || "");
-  const msg = String(err.message || err.details || "");
-  return code === "PGRST205" || code === "42P01" || /Could not find the table/i.test(msg);
+function normalizeCategoryKey(raw?: unknown): CategoryKey | null {
+  if (typeof raw !== "string") return null;
+  const val = raw.trim().toLowerCase();
+  if (!val) return null;
+  const found = CATEGORIES.find(
+    (c) => c.key === val || c.label.toLowerCase() === val
+  );
+  if (found) return found.key;
+  if (val === "fácil" || val === "facil") return "faceis";
+  if (val === "média" || val === "media") return "media";
+  if (val === "difícil" || val === "dificil") return "dificil";
+  if (val === "atenção" || val === "atencao") return "atencao";
+  if (val === "bônus" || val === "bonus") return "bonus";
+  return null;
+}
+
+function getCategoryMetaByKey(key?: CategoryKey | null) {
+  if (!key) return null;
+  return CATEGORIES.find((c) => c.key === key) ?? null;
+}
+
+function resolveOutcomeFromRow(row: {
+  correto?: string | null;
+  status?: string | null;
+  resposta_usuario?: string | null;
+}): ResolutionOutcome {
+  const status = String(row.status ?? "").trim().toLowerCase();
+  const resp = String(row.resposta_usuario ?? "").trim().toLowerCase();
+  const correto = String(row.correto ?? "").trim().toLowerCase();
+  if (
+    status === "não sei resolver" ||
+    status === "nao sei resolver" ||
+    status === "nao_sei" ||
+    resp === "não sei resolver" ||
+    resp === "nao sei resolver" ||
+    correto === "não sei" ||
+    correto === "nao sei"
+  ) {
+    return "nao_sei";
+  }
+  if (correto === "sim" || status === "acertei" || resp === "acerto") {
+    return "acerto";
+  }
+  return "erro";
+}
+
+function getLocalNotionRespostas(userId: string): any[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(`notion_respostas_local_${userId}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function appendLocalNotionResposta(userId: string, entry: Record<string, any>) {
+  if (typeof window === "undefined") return;
+  try {
+    const list = getLocalNotionRespostas(userId);
+    list.unshift(entry);
+    window.localStorage.setItem(`notion_respostas_local_${userId}`, JSON.stringify(list));
+  } catch {}
+}
+
+function getLocalNotionClassifications(userId: string): Map<string, CategoryKey> {
+  const next = new Map<string, CategoryKey>();
+  if (typeof window === "undefined") return next;
+  try {
+    const raw = window.localStorage.getItem(`notion_classificacoes_local_${userId}`);
+    if (!raw) return next;
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    for (const [qid, val] of Object.entries(parsed || {})) {
+      const cat = normalizeCategoryKey(val);
+      if (cat) next.set(qid, cat);
+    }
+  } catch {}
+  return next;
+}
+
+function setLocalNotionClassification(userId: string, questaoId: string, classification: CategoryKey | null) {
+  if (typeof window === "undefined") return;
+  try {
+    const current = getLocalNotionClassifications(userId);
+    if (classification) current.set(questaoId, classification);
+    else current.delete(questaoId);
+    window.localStorage.setItem(
+      `notion_classificacoes_local_${userId}`,
+      JSON.stringify(Object.fromEntries(current))
+    );
+  } catch {}
 }
 
 const KNOWN_CADERNO_CATALOG: Record<string, { nome: string; materia: string; ordem: number }> = {
@@ -492,8 +587,26 @@ interface Caso {
   questoes: Questao[];
 }
 
-// Estatísticas agregadas de todas as tentativas de uma questão (não só a última)
-interface QuestaoStats { total: number; corretas: number; totalErros: number; ultimo: "acerto" | "erro"; ultimaData?: string }
+// Estatísticas agregadas de todas as tentativas de uma questão (incluindo a última classificação registrada)
+interface QuestaoStats {
+  total: number;
+  corretas: number;
+  totalErros: number;
+  totalNaoSei: number;
+  ultimo: ResolutionOutcome;
+  ultimaData?: string;
+  ultimaClassificacao?: CategoryKey | null;
+}
+
+interface HistoricoTentativa {
+  id?: string;
+  data: string;
+  horario: string;
+  correto: string;
+  status?: string | null;
+  resposta_usuario?: string | null;
+  classificacao?: CategoryKey | null;
+}
 
 function richText(rt: RichText[] = []) { return rt.map(r => r.plain_text).join(""); }
 function formatDataBR(iso: string) {
@@ -1557,6 +1670,435 @@ function QuestaoTitleLabel({ questaoId, blocksMap }: { questaoId: string; blocks
   );
 }
 
+interface SaveResolutionResult {
+  ok: boolean;
+  savedTo: "supabase" | "supabase_partial" | "local" | "none";
+  message?: string;
+}
+
+async function saveNotionResolutionRecord({
+  questaoId,
+  outcome,
+  classification,
+  user,
+  updateClassification,
+}: {
+  questaoId: string;
+  outcome: ResolutionOutcome;
+  classification: CategoryKey | null;
+  user?: any;
+  updateClassification?: (questionId: string, c: CategoryKey | null) => Promise<void>;
+}): Promise<SaveResolutionResult> {
+  let currentUser = user;
+  if (!currentUser && isSupabaseConfigured) {
+    try {
+      const { data } = await supabase.auth.getUser();
+      currentUser = data?.user;
+    } catch {}
+  }
+
+  const effectiveUserId: string | null = currentUser?.id ?? (!isSupabaseConfigured ? "local-guest" : null);
+  if (!effectiveUserId) {
+    return {
+      ok: false,
+      savedTo: "none",
+      message: "Entre na sua conta para salvar suas respostas e classificações no Supabase.",
+    };
+  }
+
+  const now = new Date();
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const time = now.toTimeString().slice(0, 8);
+  const respostaUsuario =
+    outcome === "acerto" ? "Acerto" : outcome === "nao_sei" ? "Não sei resolver" : "Erro";
+  const correto =
+    outcome === "acerto" ? "Sim" : outcome === "nao_sei" ? "Não sei" : "Não";
+  const status =
+    outcome === "acerto" ? "Acertei" : outcome === "nao_sei" ? "Não sei resolver" : "Errei";
+
+  const fullPayload = {
+    questao_id: questaoId,
+    resposta_usuario: respostaUsuario,
+    correto,
+    data: date,
+    horario: time,
+    status,
+    classificacao: classification,
+    user_id: effectiveUserId,
+  };
+  const localEntry = {
+    ...fullPayload,
+    created_at: now.toISOString(),
+  };
+
+  if (!isSupabaseConfigured || !currentUser?.id) {
+    appendLocalNotionResposta(effectiveUserId, localEntry);
+    if (classification) {
+      setLocalNotionClassification(effectiveUserId, questaoId, classification);
+      void updateClassification?.(questaoId, classification).catch(() => {});
+    }
+    return {
+      ok: true,
+      savedTo: "local",
+      message: "Salvo localmente (configure as chaves do Supabase para sincronizar na nuvem).",
+    };
+  }
+
+  try {
+    const { error } = await supabase.from("notion_respostas").insert(fullPayload);
+    if (error) {
+      if (isMissingSupabaseColumnError(error)) {
+        const legacyPayload = {
+          questao_id: questaoId,
+          resposta_usuario: respostaUsuario,
+          correto,
+          data: date,
+          horario: time,
+          status,
+          user_id: currentUser.id,
+        };
+        const retry = await supabase.from("notion_respostas").insert(legacyPayload);
+        if (retry.error) {
+          if (isMissingSupabaseTableError(retry.error) || isSupabaseFetchError(retry.error)) {
+            appendLocalNotionResposta(currentUser.id, localEntry);
+            if (classification) {
+              setLocalNotionClassification(currentUser.id, questaoId, classification);
+              void updateClassification?.(questaoId, classification).catch(() => {});
+            }
+            return {
+              ok: true,
+              savedTo: "local",
+              message: "Salvo localmente (tabela ou conexão indisponível).",
+            };
+          }
+          return {
+            ok: false,
+            savedTo: "none",
+            message: retry.error.message || "Erro ao salvar tentativa no Supabase.",
+          };
+        }
+
+        appendLocalNotionResposta(currentUser.id, localEntry);
+        if (classification) {
+          setLocalNotionClassification(currentUser.id, questaoId, classification);
+          void updateClassification?.(questaoId, classification).catch(() => {});
+        }
+        return {
+          ok: true,
+          savedTo: "supabase_partial",
+          message:
+            "Salvo no Supabase! Execute setup_notion_blocks_admin.sql para adicionar a coluna 'classificacao' em notion_respostas.",
+        };
+      }
+
+      if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
+        appendLocalNotionResposta(currentUser.id, localEntry);
+        if (classification) {
+          setLocalNotionClassification(currentUser.id, questaoId, classification);
+          void updateClassification?.(questaoId, classification).catch(() => {});
+        }
+        return {
+          ok: true,
+          savedTo: "local",
+          message: "Salvo localmente (tabela notion_respostas não encontrada ou sem conexão).",
+        };
+      }
+
+      return {
+        ok: false,
+        savedTo: "none",
+        message: error.message || "Erro ao salvar resposta no Supabase.",
+      };
+    }
+
+    if (classification) {
+      setLocalNotionClassification(currentUser.id, questaoId, classification);
+      void updateClassification?.(questaoId, classification).catch(() => {});
+    }
+    return {
+      ok: true,
+      savedTo: "supabase",
+      message: "Registro salvo no Supabase!",
+    };
+  } catch (e: any) {
+    if (isMissingSupabaseTableError(e) || isSupabaseFetchError(e)) {
+      appendLocalNotionResposta(currentUser.id, localEntry);
+      if (classification) {
+        setLocalNotionClassification(currentUser.id, questaoId, classification);
+        void updateClassification?.(questaoId, classification).catch(() => {});
+      }
+      return {
+        ok: true,
+        savedTo: "local",
+        message: "Salvo localmente (sem conexão com o Supabase).",
+      };
+    }
+    return {
+      ok: false,
+      savedTo: "none",
+      message: e?.message || "Erro inesperado ao salvar tentativa.",
+    };
+  }
+}
+
+function NotionAttemptRecorder({
+  questaoId,
+  user,
+  currentCategory,
+  isDuvida = false,
+  recordingDuvida = false,
+  onToggleDuvida,
+  onSaved,
+  compact = false,
+}: {
+  questaoId: string;
+  user?: any;
+  currentCategory?: CategoryKey | null;
+  isDuvida?: boolean;
+  recordingDuvida?: boolean;
+  onToggleDuvida?: () => Promise<void> | void;
+  onSaved?: () => void;
+  compact?: boolean;
+}) {
+  const { overrides, updateClassification } = useContext(ClassificationContext);
+  const [selectedOutcome, setSelectedOutcome] = useState<ResolutionOutcome | null>(null);
+  const [selectedClassification, setSelectedClassification] = useState<CategoryKey | null>(
+    overrides.get(questaoId) ?? currentCategory ?? null
+  );
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    type: "success" | "warning" | "error";
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setSelectedOutcome(null);
+    setSelectedClassification(overrides.get(questaoId) ?? currentCategory ?? null);
+    setFeedback(null);
+  }, [questaoId, currentCategory, overrides]);
+
+  const handleChooseOutcome = (outcome: ResolutionOutcome) => {
+    setFeedback(null);
+    setSelectedOutcome(outcome);
+    if (!selectedClassification) {
+      setSelectedClassification(overrides.get(questaoId) ?? currentCategory ?? null);
+    }
+  };
+
+  const handleConfirmSave = async () => {
+    if (!selectedOutcome || saving) return;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await saveNotionResolutionRecord({
+        questaoId,
+        outcome: selectedOutcome,
+        classification: selectedClassification,
+        user,
+        updateClassification,
+      });
+
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: res.message || "Não foi possível salvar o registro.",
+        });
+        return;
+      }
+
+      setFeedback({
+        type: res.savedTo === "supabase" ? "success" : "warning",
+        text: res.message || "Salvo!",
+      });
+      setSelectedOutcome(null);
+      onSaved?.();
+      setTimeout(() => {
+        setFeedback((prev) => (prev?.type === "success" ? null : prev));
+      }, 3500);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const outcomeLabel =
+    selectedOutcome === "acerto"
+      ? "Acertei"
+      : selectedOutcome === "nao_sei"
+      ? "Não sei resolver"
+      : selectedOutcome === "erro"
+      ? "Errei"
+      : "";
+  const chosenCatMeta = getCategoryMetaByKey(selectedClassification);
+
+  return (
+    <div className="flex flex-col gap-2.5 w-full">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className={`${compact ? "text-[11.5px]" : "text-xs"} text-slate-400 font-normal mr-auto`}>
+          Registrar resolução:
+        </span>
+
+        {onToggleDuvida && (
+          <button
+            type="button"
+            onClick={() => void onToggleDuvida()}
+            disabled={recordingDuvida || saving}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11.5px] font-normal transition-colors disabled:opacity-50 border ${
+              isDuvida
+                ? "bg-amber-500/15 text-amber-200 border-amber-400/30"
+                : "bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.08] text-slate-300"
+            }`}
+          >
+            <Flag size={11} className={isDuvida ? "fill-amber-400 text-amber-400" : "text-slate-400"} /> Em dúvida
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => handleChooseOutcome("acerto")}
+          disabled={saving}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11.5px] font-normal transition-colors disabled:opacity-50 ${
+            selectedOutcome === "acerto"
+              ? "bg-emerald-500/25 border-emerald-400/60 text-emerald-100 ring-1 ring-emerald-400/30"
+              : "bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/25 text-emerald-200"
+          }`}
+        >
+          <Check size={12} className="text-emerald-400" /> Acertei
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleChooseOutcome("erro")}
+          disabled={saving}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11.5px] font-normal transition-colors disabled:opacity-50 ${
+            selectedOutcome === "erro"
+              ? "bg-rose-500/25 border-rose-400/60 text-rose-100 ring-1 ring-rose-400/30"
+              : "bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/25 text-rose-200"
+          }`}
+        >
+          <X size={12} className="text-rose-400" /> Errei
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleChooseOutcome("nao_sei")}
+          disabled={saving}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11.5px] font-normal transition-colors disabled:opacity-50 ${
+            selectedOutcome === "nao_sei"
+              ? "bg-amber-500/25 border-amber-400/60 text-amber-100 ring-1 ring-amber-400/30"
+              : "bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/25 text-amber-200"
+          }`}
+        >
+          <HelpCircle size={12} className="text-amber-400" /> Não sei resolver
+        </button>
+      </div>
+
+      {selectedOutcome && (
+        <div className="rounded-xl border border-white/[0.10] bg-[#161616] p-3 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 text-[11.5px] text-slate-300">
+              <Tag size={12} className="text-indigo-300 shrink-0" />
+              <span>Classificação para este registro:</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedClassification(null)}
+              className={`text-[10.5px] px-2 py-0.5 rounded-md border transition-colors ${
+                selectedClassification === null
+                  ? "border-white/20 bg-white/10 text-slate-100"
+                  : "border-white/[0.06] text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Sem classificação
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {CATEGORIES.map((cat) => {
+              const active = selectedClassification === cat.key;
+              return (
+                <button
+                  key={cat.key}
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setSelectedClassification(active ? null : cat.key)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] border transition-all ${
+                    active
+                      ? "bg-white/[0.14] border-white/35 text-white font-medium shadow-sm"
+                      : "bg-white/[0.03] border-white/[0.07] text-slate-300 hover:bg-white/[0.08]"
+                  }`}
+                  style={active ? { borderColor: `${cat.color}99`, backgroundColor: `${cat.color}26` } : undefined}
+                >
+                  {cat.icon ? (
+                    <span className="text-[11px] leading-none">{cat.icon}</span>
+                  ) : (
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: cat.color }} />
+                  )}
+                  <span style={{ color: active ? "#f8fafc" : cat.textColor }}>{cat.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.06] flex-wrap">
+            <span className="text-[11px] text-slate-400">
+              Registro:{" "}
+              <strong className="text-slate-200 font-medium">{outcomeLabel}</strong>
+              {chosenCatMeta && (
+                <>
+                  {" "}•{" "}
+                  <span style={{ color: chosenCatMeta.textColor }}>
+                    {chosenCatMeta.icon ? `${chosenCatMeta.icon} ` : ""}
+                    {chosenCatMeta.label}
+                  </span>
+                </>
+              )}
+            </span>
+
+            <div className="flex items-center gap-2 ml-auto">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setSelectedOutcome(null)}
+                className="px-2.5 py-1 rounded-lg text-[11px] text-slate-400 hover:text-slate-200 transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleConfirmSave()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11.5px] font-medium transition-colors disabled:opacity-50"
+              >
+                {saving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                <span>{saving ? "Salvando..." : "Salvar Registro"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {feedback && (
+        <div
+          className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-[11.5px] ${
+            feedback.type === "success"
+              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
+              : feedback.type === "warning"
+              ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+              : "bg-rose-500/10 border-rose-500/30 text-rose-200"
+          }`}
+        >
+          {feedback.type === "success" ? (
+            <Check size={13} className="text-emerald-400 shrink-0" />
+          ) : (
+            <AlertTriangle size={13} className={feedback.type === "warning" ? "text-amber-400 shrink-0" : "text-rose-400 shrink-0"} />
+          )}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ImagemLightbox({
   url,
   imageUrls,
@@ -1574,6 +2116,7 @@ function ImagemLightbox({
   respostaImageUrls,
   user,
   questaoId,
+  initialCategoryKey,
   isDuvida = false,
   onToggleDuvida,
   onAnswered,
@@ -1594,6 +2137,7 @@ function ImagemLightbox({
   respostaImageUrls?: string[];
   user?: any;
   questaoId?: string;
+  initialCategoryKey?: CategoryKey;
   isDuvida?: boolean;
   onToggleDuvida?: (questaoId: string, marcar: boolean) => Promise<void>;
   onAnswered?: () => void;
@@ -1612,8 +2156,6 @@ function ImagemLightbox({
     panning: false,
   });
 
-  const [recording, setRecording] = useState(false);
-  const [recorded, setRecorded] = useState<'acerto' | 'erro' | null>(null);
   const [recordingDuvida, setRecordingDuvida] = useState(false);
   const [localDuvida, setLocalDuvida] = useState(isDuvida);
 
@@ -1629,59 +2171,6 @@ function ImagemLightbox({
     setScale(1);
     setPosition({ x: 0, y: 0 });
   }, [questaoId]);
-
-  const handleRecordAnswer = async (isCorrect: boolean) => {
-    if (!questaoId) return;
-    setRecording(true);
-    setRecorded(null);
-
-    let currentUser = user;
-    if (!currentUser) {
-      try {
-        const { data } = await supabase.auth.getUser();
-        currentUser = data?.user;
-      } catch (e) {}
-    }
-
-    if (!currentUser) {
-      setRecording(false);
-      return;
-    }
-
-    const now = new Date();
-    const date = now.toISOString().slice(0, 10);
-    const time = now.toTimeString().slice(0, 8);
-    const payload = {
-      questao_id: questaoId,
-      resposta_usuario: isCorrect ? "Acerto" : "Erro",
-      correto: isCorrect ? "Sim" : "Não",
-      data: date,
-      horario: time,
-      status: isCorrect ? "Acertei" : "Errei",
-      user_id: currentUser.id,
-    };
-
-    try {
-      const { error } = await supabase.from("notion_respostas").insert(payload);
-      if (error) {
-        if (!isMissingSupabaseTableError(error)) throw error;
-        try {
-          const key = `notion_respostas_local_${currentUser.id}`;
-          const prev = JSON.parse(localStorage.getItem(key) || "[]");
-          const list = Array.isArray(prev) ? prev : [];
-          list.unshift(payload);
-          localStorage.setItem(key, JSON.stringify(list));
-        } catch {}
-      }
-      setRecorded(isCorrect ? 'acerto' : 'erro');
-      setTimeout(() => setRecorded(null), 3000);
-      onAnswered?.();
-    } catch (e: any) {
-      console.error("Erro ao salvar resposta:", e?.message || e);
-    } finally {
-      setRecording(false);
-    }
-  };
 
   const handleToggleDuvidaLocal = async () => {
     if (!user || !questaoId || !onToggleDuvida) return;
@@ -2096,43 +2585,16 @@ function ImagemLightbox({
 
             {/* Registro de Tentativas do Usuário no Rodapé do Painel */}
             {questaoId && (
-              <div className="flex items-center gap-2.5 mt-auto pt-4 border-t border-white/[0.08] flex-wrap shrink-0">
-                <span className="text-xs text-slate-400 font-normal mr-auto">Registrar tentativa:</span>
-                
-                {onToggleDuvida && (
-                  <button
-                    onClick={handleToggleDuvidaLocal}
-                    disabled={recordingDuvida}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-normal transition-colors disabled:opacity-50 border ${
-                      localDuvida 
-                        ? 'bg-amber-500/15 text-amber-200 border-amber-400/30' 
-                        : 'bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.08] text-slate-300'
-                    }`}
-                  >
-                    <Flag size={12} className={localDuvida ? "fill-amber-400 text-amber-400" : "text-slate-400"} /> Em dúvida
-                  </button>
-                )}
-
-                <button
-                  onClick={() => handleRecordAnswer(true)}
-                  disabled={recording}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-200 text-xs font-normal transition-colors disabled:opacity-50"
-                >
-                  <Check size={14} className="text-emerald-400" /> Acertei
-                </button>
-                <button
-                  onClick={() => handleRecordAnswer(false)}
-                  disabled={recording}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-200 text-xs font-normal transition-colors disabled:opacity-50"
-                >
-                  <X size={14} className="text-rose-400" /> Errei
-                </button>
-
-                {recorded && (
-                  <span className={`text-xs font-normal ml-1 ${recorded === 'acerto' ? 'text-emerald-300' : 'text-rose-300'}`}>
-                    {recorded === 'acerto' ? 'Salvo' : 'Salvo'}
-                  </span>
-                )}
+              <div className="mt-auto pt-4 border-t border-white/[0.08] shrink-0">
+                <NotionAttemptRecorder
+                  questaoId={questaoId}
+                  user={user}
+                  currentCategory={initialCategoryKey}
+                  isDuvida={localDuvida}
+                  recordingDuvida={recordingDuvida}
+                  onToggleDuvida={onToggleDuvida ? handleToggleDuvidaLocal : undefined}
+                  onSaved={onAnswered}
+                />
               </div>
             )}
           </div>
@@ -2271,6 +2733,7 @@ function ZoomedQuestaoWrapper({
       respostaImageUrls={respostaImageUrls}
       user={user}
       questaoId={questao.id}
+      initialCategoryKey={questao.categoryKey}
       isDuvida={isDuvida ?? duvidasIds?.has(questao.id)}
       onToggleDuvida={onToggleDuvida}
       onAnswered={onAnswered}
@@ -2319,7 +2782,7 @@ const QuestaoRow = memo(function QuestaoRow({
   onAnswered: () => void;
   stats?: QuestaoStats;
   apenasComErros?: boolean;
-  statusFiltro?: "todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros";
+  statusFiltro?: NotionStatusFiltro;
   feitasHojeIds?: string[];
   startOpen?: boolean;
   isAdmin?: boolean;
@@ -2339,7 +2802,8 @@ const QuestaoRow = memo(function QuestaoRow({
   const { overrides, updateClassification, canEdit: canEditClassification, classificacaoFiltro } = useContext(ClassificationContext);
   const builder = useContext(BuilderActionsContext);
   const classification = overrides.get(questao.id) ?? null;
-  const displayedCategory = classification ?? questao.categoryKey;
+  const displayedCategory = stats?.ultimaClassificacao ?? classification ?? questao.categoryKey;
+  const displayedCatMeta = getCategoryMetaByKey(displayedCategory) ?? getCategoryMetaByKey(questao.categoryKey);
   const [antiBrilho] = useAntiBrilhoMode();
   const [open, setOpen] = useState(startOpen);
   const [showResp, setShowResp] = useState(false);
@@ -2353,12 +2817,10 @@ const QuestaoRow = memo(function QuestaoRow({
   const [loading, setLoading] = useState(false);
   const loadingRef = useRef(false);
 
-  const [recording, setRecording] = useState(false);
-  const [recorded, setRecorded] = useState<'acerto' | 'erro' | null>(null);
   const [recordingDuvida, setRecordingDuvida] = useState(false);
 
   const [showHistorico, setShowHistorico] = useState(false);
-  const [historico, setHistorico] = useState<{ data: string; horario: string; correto: string }[] | null>(null);
+  const [historico, setHistorico] = useState<HistoricoTentativa[] | null>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [showRowMenu, setShowRowMenu] = useState(false);
   const [loadingHistorico, setLoadingHistorico] = useState(false);
@@ -2372,39 +2834,94 @@ const QuestaoRow = memo(function QuestaoRow({
   const [adminSaved, setAdminSaved] = useState(false);
 
   const fetchHistorico = useCallback(async () => {
-    if (!user?.id) return;
+    const effectiveUserId: string | null = user?.id ?? (!isSupabaseConfigured ? "local-guest" : null);
+    if (!effectiveUserId) return;
     setLoadingHistorico(true);
-    const readLocalHistorico = () => {
-      try {
-        const raw = localStorage.getItem(`notion_respostas_local_${user.id}`);
-        const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed)
-          ? parsed
-              .filter((r: any) => r.questao_id === questao.id)
-              .map((r: any) => ({ data: r.data, horario: r.horario, correto: r.correto }))
-          : [];
-      } catch {
-        return [];
-      }
-    };
+    const readLocalHistorico = (): HistoricoTentativa[] =>
+      getLocalNotionRespostas(effectiveUserId)
+        .filter((r: any) => r.questao_id === questao.id)
+        .map((r: any) => ({
+          id: r.id,
+          data: r.data,
+          horario: r.horario,
+          correto: r.correto,
+          status: r.status ?? null,
+          resposta_usuario: r.resposta_usuario ?? null,
+          classificacao: normalizeCategoryKey(r.classificacao),
+        }));
+
+    if (!isSupabaseConfigured || !user?.id) {
+      setHistorico(readLocalHistorico());
+      setLoadingHistorico(false);
+      return;
+    }
+
     try {
       const { data, error } = await supabase
         .from("notion_respostas")
-        .select("data, horario, correto")
+        .select("id, data, horario, correto, status, resposta_usuario, classificacao, created_at")
         .eq("questao_id", questao.id)
         .eq("user_id", user.id)
         .order("data", { ascending: false })
-        .order("horario", { ascending: false });
+        .order("horario", { ascending: false })
+        .order("created_at", { ascending: false });
+
       if (error) {
-        if (isMissingSupabaseTableError(error)) {
+        if (isMissingSupabaseColumnError(error)) {
+          const fallbackRes = await supabase
+            .from("notion_respostas")
+            .select("id, data, horario, correto, status, resposta_usuario, created_at")
+            .eq("questao_id", questao.id)
+            .eq("user_id", user.id)
+            .order("data", { ascending: false })
+            .order("horario", { ascending: false })
+            .order("created_at", { ascending: false });
+          if (fallbackRes.error) {
+            if (isMissingSupabaseTableError(fallbackRes.error) || isSupabaseFetchError(fallbackRes.error)) {
+              setHistorico(readLocalHistorico());
+              return;
+            }
+            throw fallbackRes.error;
+          }
+          const localRows = readLocalHistorico();
+          setHistorico(
+            (fallbackRes.data ?? []).map((r: any) => {
+              const matchedLocal = localRows.find(
+                (lr) => lr.data === r.data && lr.horario?.slice(0, 5) === r.horario?.slice(0, 5)
+              );
+              return {
+                id: r.id,
+                data: r.data,
+                horario: r.horario,
+                correto: r.correto,
+                status: r.status ?? null,
+                resposta_usuario: r.resposta_usuario ?? null,
+                classificacao: matchedLocal?.classificacao ?? null,
+              };
+            })
+          );
+          return;
+        }
+        if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
           setHistorico(readLocalHistorico());
           return;
         }
         throw error;
       }
-      setHistorico(data ?? []);
+
+      setHistorico(
+        (data ?? []).map((r: any) => ({
+          id: r.id,
+          data: r.data,
+          horario: r.horario,
+          correto: r.correto,
+          status: r.status ?? null,
+          resposta_usuario: r.resposta_usuario ?? null,
+          classificacao: normalizeCategoryKey(r.classificacao),
+        }))
+      );
     } catch (e) {
-      if (isMissingSupabaseTableError(e)) {
+      if (isMissingSupabaseTableError(e) || isSupabaseFetchError(e)) {
         setHistorico(readLocalHistorico());
         return;
       }
@@ -2417,7 +2934,7 @@ const QuestaoRow = memo(function QuestaoRow({
   const toggleHistorico = () => {
     setShowHistorico(v => {
       const next = !v;
-      if (next && historico === null) fetchHistorico();
+      if (next && historico === null) void fetchHistorico();
       return next;
     });
   };
@@ -2533,48 +3050,8 @@ const QuestaoRow = memo(function QuestaoRow({
     }
   };
 
-  const handleRecordAnswer = async (isCorrect: boolean) => {
-    if (!user) return;
-    setRecording(true);
-    setRecorded(null);
-    const now = new Date();
-    const date = now.toISOString().slice(0, 10);
-    const time = now.toTimeString().slice(0, 8);
-    const payload = {
-      questao_id: questao.id,
-      resposta_usuario: isCorrect ? "Acerto" : "Erro",
-      correto: isCorrect ? "Sim" : "Não",
-      data: date,
-      horario: time,
-      status: isCorrect ? "Acertei" : "Errei",
-      user_id: user.id,
-    };
-
-    try {
-      const { error } = await supabase.from("notion_respostas").insert(payload);
-      if (error) {
-        if (!isMissingSupabaseTableError(error)) throw error;
-        try {
-          const key = `notion_respostas_local_${user.id}`;
-          const prev = JSON.parse(localStorage.getItem(key) || "[]");
-          const list = Array.isArray(prev) ? prev : [];
-          list.unshift(payload);
-          localStorage.setItem(key, JSON.stringify(list));
-        } catch {}
-      }
-      setRecorded(isCorrect ? 'acerto' : 'erro');
-      setTimeout(() => setRecorded(null), 3000);
-      onAnswered();
-      if (historico !== null) fetchHistorico();
-    } catch (e: any) {
-      console.error("Erro ao salvar resposta:", e?.message || e);
-    } finally {
-      setRecording(false);
-    }
-  };
-
   const handleToggleDuvidaLocal = async () => {
-    if (!user) return;
+    if (!user && isSupabaseConfigured) return;
     setRecordingDuvida(true);
     try {
       await onToggleDuvida(questao.id, !isDuvida);
@@ -2582,21 +3059,6 @@ const QuestaoRow = memo(function QuestaoRow({
       setRecordingDuvida(false);
     }
   };
-
-  const emojiMap: Record<CategoryKey, string> = {
-    bonus: "🎉",
-    faceis: "🟢",
-    atencao: "🔵",
-    lacuna: "⛳",
-    media: "🟠",
-    dificil: "🔴",
-    ultrahard: "🟣",
-    dominada: "🏆",
-    treinar: "🧠",
-    revisar: "🔁",
-  };
-
-  const catEmoji = emojiMap[displayedCategory] || "🟢";
 
   const hasInlineData = (q: Questao) =>
     (q.imageUrls?.length ?? 0) > 0 ||
@@ -2686,19 +3148,22 @@ const QuestaoRow = memo(function QuestaoRow({
 
   const isErro = stats?.ultimo === "erro";
   const isAcerto = stats?.ultimo === "acerto";
+  const isNaoSei = stats?.ultimo === "nao_sei";
   const isRespondida = !!stats;
   const isFeitaHoje = feitasHojeIds.includes(questao.id);
 
   const effectiveStatus = statusFiltro !== "todas" ? statusFiltro : (apenasComErros ? "erros" : "todas");
 
   if (effectiveStatus === "erros" && !isErro) return null;
+  if (effectiveStatus === "nao_sei" && !isNaoSei) return null;
   if (effectiveStatus === "mais_erros" && (stats?.totalErros ?? 0) === 0) return null;
   if (effectiveStatus === "nao_feitas" && isRespondida) return null;
   if (effectiveStatus === "feitas_hoje" && !isFeitaHoje) return null;
 
   if (classificacaoFiltro && classificacaoFiltro !== "todas") {
-    if (classificacaoFiltro === "personalizadas" && !overrides.has(questao.id)) return null;
-    if (classificacaoFiltro === "padrao" && overrides.has(questao.id)) return null;
+    const hasCustomOrAttemptClass = overrides.has(questao.id) || Boolean(stats?.ultimaClassificacao);
+    if (classificacaoFiltro === "personalizadas" && !hasCustomOrAttemptClass) return null;
+    if (classificacaoFiltro === "padrao" && hasCustomOrAttemptClass) return null;
     if (classificacaoFiltro !== "personalizadas" && classificacaoFiltro !== "padrao" && displayedCategory !== classificacaoFiltro) return null;
   }
 
@@ -2739,6 +3204,8 @@ const QuestaoRow = memo(function QuestaoRow({
           className={`flex flex-nowrap items-center justify-between gap-2 px-2.5 py-1 min-h-[32px] rounded-lg cursor-pointer transition-colors group min-w-0 ${
             isErro
               ? "bg-rose-500/[0.06] hover:bg-rose-500/[0.11] text-slate-200"
+              : isNaoSei
+              ? "bg-amber-500/[0.06] hover:bg-amber-500/[0.11] text-slate-200"
               : isAcerto
               ? "bg-emerald-500/[0.05] hover:bg-emerald-500/[0.09] text-slate-200"
               : open
@@ -2764,6 +3231,8 @@ const QuestaoRow = memo(function QuestaoRow({
                   ? "text-emerald-400"
                   : isErro
                   ? "text-rose-400"
+                  : isNaoSei
+                  ? "text-amber-300"
                   : "text-slate-400 group-hover:text-slate-200"
               }`}
             >
@@ -2797,26 +3266,56 @@ const QuestaoRow = memo(function QuestaoRow({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-            <select
-              aria-label={`Classificação pessoal da questão ${questao.numero}`}
-              title={canEditClassification ? "Classificar questão para sua conta" : "Entre na conta para salvar sua classificação"}
-              disabled={!canEditClassification}
-              value={classification ?? ""}
-              onClick={(event) => event.stopPropagation()}
-              onChange={(event) => {
-                const value = event.target.value as CategoryKey | "";
-                void updateClassification(questao.id, value || null);
-              }}
-              style={{ backgroundColor: "#262626" }}
-              className={`hidden sm:block h-[22px] max-w-[82px] rounded-full border-0 bg-white/[0.06] hover:bg-white/[0.10] px-2.5 py-0 text-[10.5px] font-normal text-slate-300 outline-none transition-all disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${
-                classification ? "" : "opacity-0 group-hover:opacity-100 focus:opacity-100"
-              }`}
-            >
-              <option value="" style={{ backgroundColor: "#191919" }}>Padrão</option>
-              {CATEGORIES.map(category => (
-                <option key={category.key} value={category.key} style={{ backgroundColor: "#191919" }}>{category.label}</option>
-              ))}
-            </select>
+            {displayedCatMeta && (
+              <div
+                className="relative inline-flex items-center shrink-0"
+                onClick={(event) => event.stopPropagation()}
+                title={
+                  stats?.ultimaClassificacao
+                    ? `Classificação do último registro: ${displayedCatMeta.label}`
+                    : canEditClassification
+                    ? `Classificação: ${displayedCatMeta.label} (clique para alterar)`
+                    : `Classificação: ${displayedCatMeta.label}`
+                }
+              >
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border leading-4 whitespace-nowrap"
+                  style={{
+                    color: displayedCatMeta.textColor,
+                    borderColor: `${displayedCatMeta.color}40`,
+                    backgroundColor: `${displayedCatMeta.color}18`,
+                  }}
+                >
+                  {displayedCatMeta.icon ? (
+                    <span className="text-[10px] leading-none">{displayedCatMeta.icon}</span>
+                  ) : (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: displayedCatMeta.color }}
+                    />
+                  )}
+                  <span className="hidden sm:inline">{displayedCatMeta.label}</span>
+                </span>
+                {canEditClassification && (
+                  <select
+                    aria-label={`Classificação da questão ${questao.numero}`}
+                    value={stats?.ultimaClassificacao ?? classification ?? ""}
+                    onChange={(event) => {
+                      const value = event.target.value as CategoryKey | "";
+                      void updateClassification(questao.id, value || null);
+                    }}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  >
+                    <option value="" style={{ backgroundColor: "#191919" }}>Padrão</option>
+                    {CATEGORIES.map(category => (
+                      <option key={category.key} value={category.key} style={{ backgroundColor: "#191919" }}>
+                        {category.icon ? `${category.icon} ` : ""}{category.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
 
             {isDuvida && (
               <Flag size={10} className="fill-amber-400/90 text-amber-400/90 shrink-0" />
@@ -2841,6 +3340,11 @@ const QuestaoRow = memo(function QuestaoRow({
               <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-rose-300 bg-rose-500/[0.12] px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
                 Errada
+              </span>
+            ) : isNaoSei ? (
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-amber-300 bg-amber-500/[0.12] px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                Não sei resolver
               </span>
             ) : (
               <span title="Pendente" className="inline-flex items-center gap-1.5 shrink-0">
@@ -3032,7 +3536,7 @@ const QuestaoRow = memo(function QuestaoRow({
                   {showResp ? <EyeOff size={13} /> : <Eye size={13} />}
                   {showResp ? "Ocultar Resposta" : "Ver Resposta"}
                 </button>
-                {user && (
+                {(user || !isSupabaseConfigured) && (
                   <button
                     onClick={toggleHistorico}
                     className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-white/[0.07] bg-white/[0.02] text-slate-400 hover:text-slate-200 hover:bg-white/[0.05] text-[12px] font-normal transition-colors"
@@ -3059,25 +3563,66 @@ const QuestaoRow = memo(function QuestaoRow({
                       <p className="text-[11.5px] text-slate-400 font-normal">
                         {historico.length} tentativa{historico.length > 1 ? "s" : ""} registrada{historico.length > 1 ? "s" : ""}
                       </p>
-                      <div className="flex flex-col gap-1.5 max-h-44 overflow-y-auto custom-scrollbar pr-1">
-                        {historico.map((h, i) => (
-                          <div
-                            key={i}
-                            className="flex items-center justify-between text-xs px-3.5 py-2 rounded-xl bg-white/[0.02] border border-white/[0.04]"
-                          >
-                            <span className="text-slate-400 tabular-nums">
-                              {formatDataBR(h.data)} às {h.horario?.slice(0, 5)}
-                            </span>
-                            <span
-                              className={`flex items-center gap-1.5 font-normal text-[11.5px] ${
-                                h.correto === "Sim" ? "text-emerald-300" : "text-rose-300"
-                              }`}
+                      <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto custom-scrollbar pr-1">
+                        {historico.map((h, i) => {
+                          const hOutcome = resolveOutcomeFromRow(h);
+                          const hCatMeta = getCategoryMetaByKey(h.classificacao);
+                          return (
+                            <div
+                              key={h.id ?? `${h.data}-${h.horario}-${i}`}
+                              className="flex items-center justify-between gap-2 text-xs px-3.5 py-2 rounded-xl bg-white/[0.02] border border-white/[0.04] flex-wrap"
                             >
-                              {h.correto === "Sim" ? <Check size={11} /> : <X size={11} />}
-                              {h.correto === "Sim" ? "Acerto" : "Erro"}
-                            </span>
-                          </div>
-                        ))}
+                              <span className="text-slate-400 tabular-nums">
+                                {formatDataBR(h.data)} às {h.horario?.slice(0, 5)}
+                              </span>
+                              <div className="flex items-center gap-2 ml-auto">
+                                {hCatMeta && (
+                                  <span
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] border"
+                                    style={{
+                                      color: hCatMeta.textColor,
+                                      borderColor: `${hCatMeta.color}40`,
+                                      backgroundColor: `${hCatMeta.color}18`,
+                                    }}
+                                  >
+                                    {hCatMeta.icon ? (
+                                      <span className="text-[10px] leading-none">{hCatMeta.icon}</span>
+                                    ) : (
+                                      <span
+                                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                                        style={{ backgroundColor: hCatMeta.color }}
+                                      />
+                                    )}
+                                    <span>{hCatMeta.label}</span>
+                                  </span>
+                                )}
+                                <span
+                                  className={`flex items-center gap-1 font-normal text-[11.5px] ${
+                                    hOutcome === "acerto"
+                                      ? "text-emerald-300"
+                                      : hOutcome === "nao_sei"
+                                      ? "text-amber-300"
+                                      : "text-rose-300"
+                                  }`}
+                                >
+                                  {hOutcome === "acerto" ? (
+                                    <>
+                                      <Check size={11} /> Acerto
+                                    </>
+                                  ) : hOutcome === "nao_sei" ? (
+                                    <>
+                                      <HelpCircle size={11} /> Não sei resolver
+                                    </>
+                                  ) : (
+                                    <>
+                                      <X size={11} /> Erro
+                                    </>
+                                  )}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </>
                   )}
@@ -3129,41 +3674,25 @@ const QuestaoRow = memo(function QuestaoRow({
                     ) : null}
                   </div>
 
-                  {user && (
-                    <div className="flex items-center gap-2 mt-1 pt-3 border-t border-white/[0.06] flex-wrap">
-                      <span className="text-[11.5px] text-slate-400 font-normal mr-auto">Registrar tentativa:</span>
-                      
-                      <button
-                        onClick={handleToggleDuvidaLocal}
-                        disabled={recordingDuvida}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11.5px] font-normal transition-colors disabled:opacity-50 border ${
-                          isDuvida 
-                            ? 'bg-amber-500/15 text-amber-200 border-amber-400/30' 
-                            : 'bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.08] text-slate-300'
-                        }`}
-                      >
-                        <Flag size={11} className={isDuvida ? "fill-amber-400 text-amber-400" : "text-slate-400"} /> Em dúvida
-                      </button>
-
-                      <button
-                        onClick={() => handleRecordAnswer(true)}
-                        disabled={recording}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 text-emerald-200 text-[11.5px] font-normal transition-colors disabled:opacity-50"
-                      >
-                        <Check size={12} className="text-emerald-400" /> Acertei
-                      </button>
-                      <button
-                        onClick={() => handleRecordAnswer(false)}
-                        disabled={recording}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-200 text-[11.5px] font-normal transition-colors disabled:opacity-50"
-                      >
-                        <X size={12} className="text-rose-400" /> Errei
-                      </button>
-                      {recorded && (
-                        <span className={`text-[11.5px] font-normal ml-1 ${recorded === 'acerto' ? 'text-emerald-300' : 'text-rose-300'}`}>
-                          {recorded === 'acerto' ? 'Salvo' : 'Salvo'}
-                        </span>
-                      )}
+                  {(user || !isSupabaseConfigured) ? (
+                    <div className="mt-1 pt-3 border-t border-white/[0.06]">
+                      <NotionAttemptRecorder
+                        questaoId={questao.id}
+                        user={user}
+                        currentCategory={displayedCategory}
+                        isDuvida={isDuvida}
+                        recordingDuvida={recordingDuvida}
+                        onToggleDuvida={handleToggleDuvidaLocal}
+                        onSaved={() => {
+                          onAnswered();
+                          if (historico !== null) void fetchHistorico();
+                        }}
+                        compact
+                      />
+                    </div>
+                  ) : (
+                    <div className="mt-1 pt-3 border-t border-white/[0.06] text-[11.5px] text-amber-200/80">
+                      Entre na sua conta para registrar acertos, erros, &ldquo;Não sei resolver&rdquo; e classificações no Supabase.
                     </div>
                   )}
 
@@ -3306,7 +3835,7 @@ const CasoCard = memo(function CasoCard({
   onAnswered: () => void;
   resultadosMap?: Map<string, QuestaoStats>;
   apenasComErros?: boolean;
-  statusFiltro?: "todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros";
+  statusFiltro?: NotionStatusFiltro;
   feitasHojeIds?: string[];
   isAdmin?: boolean;
   expandSignal?: { mode: "expand" | "collapse"; seq: number } | null;
@@ -3829,7 +4358,7 @@ const CasoCard = memo(function CasoCard({
   const sortedQuestoes = useMemo(() => {
     const classified = questoes.map(question => ({
       ...question,
-      categoryKey: overrides.get(question.id) ?? question.categoryKey,
+      categoryKey: resultadosMap?.get(question.id)?.ultimaClassificacao ?? overrides.get(question.id) ?? question.categoryKey,
     }));
     if (effectiveStatus !== "mais_erros" || !resultadosMap) return classified;
     return classified.sort((a, b) => {
@@ -3842,12 +4371,13 @@ const CasoCard = memo(function CasoCard({
   const filteredQuestoes = useMemo(() => {
     if (classificacaoFiltro === "todas") return sortedQuestoes;
     return sortedQuestoes.filter(q => {
-      const currentCat = overrides.get(q.id) ?? q.categoryKey;
-      if (classificacaoFiltro === "personalizadas") return overrides.has(q.id);
-      if (classificacaoFiltro === "padrao") return !overrides.has(q.id);
+      const hasCustomOrAttemptClass = overrides.has(q.id) || Boolean(resultadosMap?.get(q.id)?.ultimaClassificacao);
+      const currentCat = resultadosMap?.get(q.id)?.ultimaClassificacao ?? overrides.get(q.id) ?? q.categoryKey;
+      if (classificacaoFiltro === "personalizadas") return hasCustomOrAttemptClass;
+      if (classificacaoFiltro === "padrao") return !hasCustomOrAttemptClass;
       return currentCat === classificacaoFiltro;
     });
-  }, [sortedQuestoes, classificacaoFiltro, overrides]);
+  }, [sortedQuestoes, classificacaoFiltro, overrides, resultadosMap]);
 
   type QuestaoRenderEntry =
     | { type: "group"; key: string; emoji: string; items: { q: Questao; flatIdx: number }[] }
@@ -4364,7 +4894,7 @@ function BlockViewer({
   onAnswered: () => void;
   resultadosMap?: Map<string, QuestaoStats>;
   apenasComErros?: boolean;
-  statusFiltro?: "todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros";
+  statusFiltro?: NotionStatusFiltro;
   feitasHojeIds?: string[];
   isAdmin?: boolean;
   refreshKey?: number;
@@ -4434,6 +4964,8 @@ function BlockViewer({
           let filtered: QuestaoResumo[] = [];
           if (effectiveStatus === "erros") {
             filtered = details.itens.filter(i => resultadosMap?.get(i.id)?.ultimo === "erro");
+          } else if (effectiveStatus === "nao_sei") {
+            filtered = details.itens.filter(i => resultadosMap?.get(i.id)?.ultimo === "nao_sei");
           } else if (effectiveStatus === "mais_erros") {
             filtered = details.itens.filter(i => (resultadosMap?.get(i.id)?.totalErros ?? 0) > 0);
           } else if (effectiveStatus === "nao_feitas") {
@@ -4732,9 +5264,10 @@ function BlockViewer({
     const term = casoSearch.trim().toLowerCase();
     return filteredItens.filter(item => {
       if (classificacaoFiltro && classificacaoFiltro !== "todas") {
-        const cat = overrides.get(item.id) ?? item.categoryKey;
-        if (classificacaoFiltro === "personalizadas" && !overrides.has(item.id)) return false;
-        else if (classificacaoFiltro === "padrao" && overrides.has(item.id)) return false;
+        const hasCustomOrAttemptClass = overrides.has(item.id) || Boolean(resultadosMap?.get(item.id)?.ultimaClassificacao);
+        const cat = resultadosMap?.get(item.id)?.ultimaClassificacao ?? overrides.get(item.id) ?? item.categoryKey;
+        if (classificacaoFiltro === "personalizadas" && !hasCustomOrAttemptClass) return false;
+        else if (classificacaoFiltro === "padrao" && hasCustomOrAttemptClass) return false;
         else if (classificacaoFiltro !== "personalizadas" && classificacaoFiltro !== "padrao" && cat !== classificacaoFiltro) return false;
       }
       if (term) {
@@ -4743,7 +5276,7 @@ function BlockViewer({
       }
       return true;
     });
-  }, [filteredItens, classificacaoFiltro, overrides, casoSearch]);
+  }, [filteredItens, classificacaoFiltro, overrides, resultadosMap, casoSearch]);
 
   const displayCasos = useMemo(() => {
     const term = casoSearch.trim().toLowerCase();
@@ -4769,6 +5302,7 @@ function BlockViewer({
     if (!displayFilteredItens || displayFilteredItens.length === 0) {
       const msgMap: Record<string, string> = {
         erros: "Nenhuma questão errada neste caderno.",
+        nao_sei: "Nenhuma questão marcada como 'Não sei resolver' neste caderno.",
         mais_erros: "Nenhuma questão errada neste caderno.",
         nao_feitas: "Todas as questões deste caderno já foram respondidas!",
         feitas_hoje: "Nenhuma questão respondida hoje neste caderno.",
@@ -4953,7 +5487,7 @@ function BlocoStatsBadge({
   blockId?: string;
   resultadosMap?: Map<string, QuestaoStats>;
   duvidasIds: Set<string>;
-  onStatsLoaded?: (stats: { acertos: number; erros: number; duvidas: number; total: number }) => void;
+  onStatsLoaded?: (stats: { acertos: number; erros: number; naoSei: number; duvidas: number; total: number }) => void;
 }) {
   const { builderRefreshSeq } = useContext(BuilderActionsContext);
   const targetId = block?.block_id || blockId || "";
@@ -4969,28 +5503,29 @@ function BlocoStatsBadge({
     return () => { active = false; };
   }, [targetId, builderRefreshSeq]);
 
-  let acertos = 0, erros = 0, duvidas = 0;
+  let acertos = 0, erros = 0, naoSei = 0, duvidas = 0;
   if (ids && resultadosMap) {
     for (const id of ids) {
       const status = resultadosMap.get(id)?.ultimo;
       if (status === "acerto") acertos++;
       else if (status === "erro") erros++;
+      else if (status === "nao_sei") naoSei++;
       if (duvidasIds.has(id)) duvidas++;
     }
   }
 
   useEffect(() => {
     if (ids && onStatsLoaded) {
-      onStatsLoaded({ acertos, erros, duvidas, total: ids.length });
+      onStatsLoaded({ acertos, erros, naoSei, duvidas, total: ids.length });
     }
-  }, [ids, acertos, erros, duvidas, onStatsLoaded]);
+  }, [ids, acertos, erros, naoSei, duvidas, onStatsLoaded]);
 
   if (ids === null) {
     return <Loader2 size={11} className="animate-spin text-slate-600 shrink-0" />;
   }
   if (ids.length === 0) return null;
 
-  const respondidas = acertos + erros;
+  const respondidas = acertos + erros + naoSei;
   const aproveitamento = respondidas > 0 ? Math.round((acertos / respondidas) * 100) : null;
 
   const aproveitamentoColor =
@@ -5008,6 +5543,11 @@ function BlocoStatsBadge({
       {erros > 0 && (
         <span className="text-rose-400 flex items-center gap-0.5" title="Erros">
           <X size={10} />{erros}
+        </span>
+      )}
+      {naoSei > 0 && (
+        <span className="text-amber-300 flex items-center gap-0.5" title="Não sei resolver">
+          <HelpCircle size={9.5} />{naoSei}
         </span>
       )}
       {acertos > 0 && (
@@ -5030,6 +5570,7 @@ function BlocoStatsBadge({
     )}
     <span className="hidden md:flex w-16 h-1.5 rounded-full bg-white/[0.08] overflow-hidden shrink-0">
       <span className="h-full bg-emerald-500" style={{ width: `${(acertos / ids.length) * 100}%` }} />
+      <span className="h-full bg-amber-400" style={{ width: `${(naoSei / ids.length) * 100}%` }} />
       <span className="h-full bg-rose-500" style={{ width: `${(erros / ids.length) * 100}%` }} />
     </span>
   </div>
@@ -5069,12 +5610,13 @@ function MateriaStatsBadge({
     return () => { active = false; };
   }, [blocks, builderRefreshSeq]);
 
-  let acertos = 0, erros = 0, duvidas = 0;
+  let acertos = 0, erros = 0, naoSei = 0, duvidas = 0;
   if (ids && resultadosMap) {
     for (const id of ids) {
       const status = resultadosMap.get(id)?.ultimo;
       if (status === "acerto") acertos++;
       else if (status === "erro") erros++;
+      else if (status === "nao_sei") naoSei++;
       if (duvidasIds.has(id)) duvidas++;
     }
   }
@@ -5084,7 +5626,7 @@ function MateriaStatsBadge({
   }
   if (ids.length === 0) return null;
 
-  const respondidas = acertos + erros;
+  const respondidas = acertos + erros + naoSei;
   const aproveitamento = respondidas > 0 ? Math.round((acertos / respondidas) * 100) : null;
 
   const aproveitamentoColor =
@@ -5102,6 +5644,11 @@ function MateriaStatsBadge({
       {erros > 0 && (
         <span className="text-rose-400 flex items-center gap-0.5" title="Erros">
           <X size={10} />{erros}
+        </span>
+      )}
+      {naoSei > 0 && (
+        <span className="text-amber-300 flex items-center gap-0.5" title="Não sei resolver">
+          <HelpCircle size={9.5} />{naoSei}
         </span>
       )}
       {acertos > 0 && (
@@ -5124,6 +5671,7 @@ function MateriaStatsBadge({
     )}
     <span className="hidden md:flex w-16 h-1.5 rounded-full bg-white/[0.08] overflow-hidden shrink-0">
       <span className="h-full bg-emerald-500" style={{ width: `${(acertos / ids.length) * 100}%` }} />
+      <span className="h-full bg-amber-400" style={{ width: `${(naoSei / ids.length) * 100}%` }} />
       <span className="h-full bg-rose-500" style={{ width: `${(erros / ids.length) * 100}%` }} />
     </span>
   </div>
@@ -5196,7 +5744,7 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
   onAnswered: () => void;
   resultadosMap: Map<string, QuestaoStats>;
   apenasComErros?: boolean;
-  statusFiltro?: "todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros";
+  statusFiltro?: NotionStatusFiltro;
   feitasHojeIds?: string[];
   isAdmin?: boolean;
   onMoveUp?: (id: string) => void;
@@ -5214,7 +5762,7 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
   const [openState, setOpenState] = useState<{ open: boolean; seq: number }>({ open: false, seq: 0 });
   const isOpen = expandSignal && expandSignal.seq > openState.seq ? expandSignal.mode === "expand" : openState.open;
   const [showMenu, setShowMenu] = useState(false);
-  const [blockStats, setBlockStats] = useState<{ acertos: number; erros: number; duvidas: number; total: number } | null>(null);
+  const [blockStats, setBlockStats] = useState<{ acertos: number; erros: number; naoSei: number; duvidas: number; total: number } | null>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [editingOrdem, setEditingOrdem] = useState<string | number | null>(block.ordem ?? null);
 
@@ -5235,6 +5783,9 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
 
   const isFilteringErros = statusFiltro === "erros" || apenasComErros;
   if (isFilteringErros && blockStats !== null && blockStats.erros === 0) {
+    return null;
+  }
+  if (statusFiltro === "nao_sei" && blockStats !== null && blockStats.naoSei === 0) {
     return null;
   }
   const showRedHighlight = isFilteringErros && blockStats !== null && blockStats.erros > 0;
@@ -5494,7 +6045,7 @@ const NotionTreeMateriaNode = memo(function NotionTreeMateriaNode({
   onToggleDuvida: (questaoId: string, marcar: boolean) => Promise<void>;
   onAnswered: () => void;
   resultadosMap: Map<string, QuestaoStats>;
-  statusFiltro?: "todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros";
+  statusFiltro?: NotionStatusFiltro;
   feitasHojeIds?: string[];
   isAdmin?: boolean;
   onMoveUp?: (id: string) => void;
@@ -5590,6 +6141,7 @@ const NotionTreeMateriaNode = memo(function NotionTreeMateriaNode({
 
 
 export default function NotionQuestionTab({ user }: { user: any }) {
+  const effectiveUserId: string | null = user?.id ?? (!isSupabaseConfigured ? "local-guest" : null);
   const [antiBrilho, toggleAntiBrilho] = useAntiBrilhoMode();
   const [blocks, setBlocks] = useState<NotionBlockRow[]>([]);
   const [loadingBlocks, setLoadingBlocks] = useState(true);
@@ -5809,7 +6361,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
     [blocks, cadernoFiltro]
   );
   const [treeExpandSignal, setTreeExpandSignal] = useState<{ mode: "expand" | "collapse"; seq: number } | null>(null);
-  const [statusFiltro, setStatusFiltro] = useState<"todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros">("todas");
+  const [statusFiltro, setStatusFiltro] = useState<NotionStatusFiltro>("todas");
   const [classificacaoFiltro, setClassificacaoFiltro] = useState<string>("todas");
   const [showFiltersPanel, setShowFiltersPanel] = useState(false);
   const [showHeaderActionsMenu, setShowHeaderActionsMenu] = useState(false);
@@ -5931,7 +6483,18 @@ export default function NotionQuestionTab({ user }: { user: any }) {
   }, [handleReorder]);
 
   const fetchDuvidas = useCallback(async () => {
-    if (!user?.id) return;
+    if (!effectiveUserId) return;
+    const loadLocal = () => {
+      try {
+        const raw = localStorage.getItem(`notion_duvidas_local_${effectiveUserId}`);
+        const arr = raw ? JSON.parse(raw) : [];
+        setDuvidasIds(new Set(Array.isArray(arr) ? arr : []));
+      } catch {}
+    };
+    if (!isSupabaseConfigured || !user?.id) {
+      loadLocal();
+      return;
+    }
     try {
       const { data, error } = await supabase
         .from("notion_duvidas")
@@ -5939,25 +6502,30 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         .eq("user_id", user.id);
 
       if (error) {
-        if (isMissingSupabaseTableError(error)) {
-          try {
-            const raw = localStorage.getItem(`notion_duvidas_local_${user.id}`);
-            const arr = raw ? JSON.parse(raw) : [];
-            setDuvidasIds(new Set(Array.isArray(arr) ? arr : []));
-          } catch {}
+        if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
+          loadLocal();
           return;
         }
         throw error;
       }
       setDuvidasIds(new Set((data ?? []).map((item: any) => item.questao_id)));
     } catch (e) {
+      if (isMissingSupabaseTableError(e) || isSupabaseFetchError(e)) {
+        loadLocal();
+        return;
+      }
       console.error("Erro ao buscar duvidas do Notion:", e);
     }
-  }, [user?.id]);
+  }, [effectiveUserId, user?.id]);
 
   const fetchClassifications = useCallback(async () => {
-    if (!user?.id) {
+    if (!effectiveUserId) {
       setClassificationOverrides(new Map());
+      return;
+    }
+    const localMap = getLocalNotionClassifications(effectiveUserId);
+    if (!isSupabaseConfigured || !user?.id) {
+      setClassificationOverrides(localMap);
       return;
     }
     try {
@@ -5966,50 +6534,74 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         .select("questao_id, classificacao")
         .eq("user_id", user.id);
       if (error) {
-        if (isMissingSupabaseTableError(error)) return;
+        if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
+          setClassificationOverrides(localMap);
+          return;
+        }
         throw error;
       }
-      const next = new Map<string, CategoryKey>();
+      const next = new Map<string, CategoryKey>(localMap);
       for (const row of data ?? []) {
-        if (CATEGORIES.some(category => category.key === row.classificacao)) {
-          next.set(row.questao_id, row.classificacao as CategoryKey);
-        }
+        const cat = normalizeCategoryKey(row.classificacao);
+        if (cat) next.set(row.questao_id, cat);
       }
       setClassificationOverrides(next);
     } catch (error) {
+      if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
+        setClassificationOverrides(localMap);
+        return;
+      }
       console.error("Erro ao buscar classificações pessoais:", error);
     }
-  }, [user?.id]);
+  }, [effectiveUserId, user?.id]);
 
   const fetchResultados = useCallback(async () => {
-    if (!user?.id) {
+    if (!effectiveUserId) {
       setResultadosMap(new Map());
       setFeitasHojeIds([]);
       setRespostasHojeMap(new Map());
       return;
     }
+    const localRows = getLocalNotionRespostas(effectiveUserId);
     try {
       let rowsData: any[] | null = null;
-      const { data, error } = await supabase
-        .from("notion_respostas")
-        .select("questao_id, correto, data, horario")
-        .eq("user_id", user.id)
-        .order("data", { ascending: false })
-        .order("horario", { ascending: false });
-      if (error) {
-        if (isMissingSupabaseTableError(error)) {
-          try {
-            const raw = localStorage.getItem(`notion_respostas_local_${user.id}`);
-            const parsed = raw ? JSON.parse(raw) : [];
-            rowsData = Array.isArray(parsed) ? parsed : [];
-          } catch {
-            rowsData = [];
+      if (!isSupabaseConfigured || !user?.id) {
+        rowsData = localRows;
+      } else {
+        const { data, error } = await supabase
+          .from("notion_respostas")
+          .select("id, questao_id, correto, status, resposta_usuario, data, horario, classificacao, created_at")
+          .eq("user_id", user.id)
+          .order("data", { ascending: false })
+          .order("horario", { ascending: false })
+          .order("created_at", { ascending: false });
+
+        if (error) {
+          if (isMissingSupabaseColumnError(error)) {
+            const fallbackRes = await supabase
+              .from("notion_respostas")
+              .select("id, questao_id, correto, status, resposta_usuario, data, horario, created_at")
+              .eq("user_id", user.id)
+              .order("data", { ascending: false })
+              .order("horario", { ascending: false })
+              .order("created_at", { ascending: false });
+            if (fallbackRes.error) {
+              if (isMissingSupabaseTableError(fallbackRes.error) || isSupabaseFetchError(fallbackRes.error)) {
+                rowsData = localRows;
+              } else {
+                throw fallbackRes.error;
+              }
+            } else {
+              rowsData = fallbackRes.data ?? [];
+            }
+          } else if (isMissingSupabaseTableError(error) || isSupabaseFetchError(error)) {
+            rowsData = localRows;
+          } else {
+            throw error;
           }
         } else {
-          throw error;
+          rowsData = data ?? [];
         }
-      } else {
-        rowsData = data ?? [];
       }
 
       const now = new Date();
@@ -6027,19 +6619,33 @@ export default function NotionQuestionTab({ user }: { user: any }) {
           }
         }
 
-        const isCorrect = row.correto === "Sim";
+        const outcome = resolveOutcomeFromRow(row);
+        const matchedLocal = localRows.find(
+          (lr: any) =>
+            lr.questao_id === row.questao_id &&
+            lr.data === row.data &&
+            String(lr.horario ?? "").slice(0, 5) === String(row.horario ?? "").slice(0, 5) &&
+            lr.classificacao
+        );
+        const rowClassification =
+          normalizeCategoryKey(row.classificacao) ??
+          normalizeCategoryKey(matchedLocal?.classificacao);
+
         const existing = stats.get(row.questao_id);
         if (!existing) {
           stats.set(row.questao_id, {
             total: 1,
-            corretas: isCorrect ? 1 : 0,
-            totalErros: isCorrect ? 0 : 1,
-            ultimo: isCorrect ? "acerto" : "erro",
+            corretas: outcome === "acerto" ? 1 : 0,
+            totalErros: outcome === "erro" ? 1 : 0,
+            totalNaoSei: outcome === "nao_sei" ? 1 : 0,
+            ultimo: outcome,
             ultimaData: row.data,
+            ultimaClassificacao: rowClassification,
           });
         } else {
           existing.total += 1;
-          if (isCorrect) existing.corretas += 1;
+          if (outcome === "acerto") existing.corretas += 1;
+          else if (outcome === "nao_sei") existing.totalNaoSei += 1;
           else existing.totalErros += 1;
         }
       }
@@ -6048,9 +6654,13 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       setFeitasHojeIds(Array.from(hojeSet));
       setRespostasHojeMap(hojeMap);
     } catch (e) {
+      if (isMissingSupabaseTableError(e) || isSupabaseFetchError(e)) {
+        // fallback already handled where possible
+        return;
+      }
       console.error("Erro ao buscar resultados do Notion:", e);
     }
-  }, [user?.id]);
+  }, [effectiveUserId, user?.id]);
 
   const fetchIsAdmin = useCallback(async () => {
     if (!user?.email) { setIsAdmin(false); return; }
@@ -6098,7 +6708,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
   }, [fetchIsAdmin]);
 
   useEffect(() => {
-    if (user?.id) {
+    if (effectiveUserId) {
       fetchDuvidas();
       fetchResultados();
       fetchClassifications();
@@ -6109,10 +6719,10 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       setFeitasHojeIds([]);
       setRespostasHojeMap(new Map());
     }
-  }, [user?.id, fetchDuvidas, fetchResultados, fetchClassifications, statsRefreshTrigger]);
+  }, [effectiveUserId, fetchDuvidas, fetchResultados, fetchClassifications, statsRefreshTrigger]);
 
   const handleUpdateClassification = useCallback(async (questionId: string, classification: CategoryKey | null) => {
-    if (!user?.id) return;
+    if (!effectiveUserId) return;
     const previous = classificationOverrides;
     setClassificationOverrides(current => {
       const next = new Map(current);
@@ -6120,6 +6730,10 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       else next.delete(questionId);
       return next;
     });
+    setLocalNotionClassification(effectiveUserId, questionId, classification);
+
+    if (!isSupabaseConfigured || !user?.id) return;
+
     try {
       if (classification) {
         const { error } = await supabase.from("notion_classificacoes").upsert({
@@ -6127,43 +6741,44 @@ export default function NotionQuestionTab({ user }: { user: any }) {
           user_id: user.id,
           classificacao: classification,
         }, { onConflict: "user_id,questao_id" });
-        if (error && !isMissingSupabaseTableError(error)) throw error;
+        if (error && !isMissingSupabaseTableError(error) && !isSupabaseFetchError(error)) throw error;
       } else {
         const { error } = await supabase.from("notion_classificacoes")
           .delete().eq("questao_id", questionId).eq("user_id", user.id);
-        if (error && !isMissingSupabaseTableError(error)) throw error;
+        if (error && !isMissingSupabaseTableError(error) && !isSupabaseFetchError(error)) throw error;
       }
     } catch (error) {
       console.error("Erro ao salvar classificação da questão:", error);
       setClassificationOverrides(previous);
     }
-  }, [user?.id, classificationOverrides]);
+  }, [effectiveUserId, user?.id, classificationOverrides]);
 
   const handleToggleDuvida = async (questaoId: string, marcar: boolean) => {
-    if (!user) return;
+    if (!effectiveUserId) return;
     setDuvidasIds(prev => {
       const next = new Set(prev);
       if (marcar) next.add(questaoId);
       else next.delete(questaoId);
       try {
-        localStorage.setItem(`notion_duvidas_local_${user.id}`, JSON.stringify([...next]));
+        localStorage.setItem(`notion_duvidas_local_${effectiveUserId}`, JSON.stringify([...next]));
       } catch {}
       return next;
     });
+    if (!isSupabaseConfigured || !user?.id) return;
     try {
       if (marcar) {
         const { error } = await supabase.from("notion_duvidas").insert({
           questao_id: questaoId,
           user_id: user.id
         });
-        if (error && !isMissingSupabaseTableError(error)) throw error;
+        if (error && !isMissingSupabaseTableError(error) && !isSupabaseFetchError(error)) throw error;
       } else {
         const { error } = await supabase
           .from("notion_duvidas")
           .delete()
           .eq("questao_id", questaoId)
           .eq("user_id", user.id);
-        if (error && !isMissingSupabaseTableError(error)) throw error;
+        if (error && !isMissingSupabaseTableError(error) && !isSupabaseFetchError(error)) throw error;
       }
     } catch (e) {
       console.error("Erro ao alterar estado de dúvida:", e);
@@ -6393,16 +7008,18 @@ export default function NotionQuestionTab({ user }: { user: any }) {
     return map;
   }, [blocksFiltrados]);
 
-  const { acertadas, erradas } = useMemo(() => {
-    const a: string[] = [], e: string[] = [];
+  const { acertadas, erradas, naoSei } = useMemo(() => {
+    const a: string[] = [], e: string[] = [], n: string[] = [];
     for (const [id, stats] of resultadosMap.entries()) {
-      (stats.ultimo === "acerto" ? a : e).push(id);
+      if (stats.ultimo === "acerto") a.push(id);
+      else if (stats.ultimo === "nao_sei") n.push(id);
+      else e.push(id);
     }
-    return { acertadas: a, erradas: e };
+    return { acertadas: a, erradas: e, naoSei: n };
   }, [resultadosMap]);
 
   const duvidasArr = useMemo(() => [...duvidasIds], [duvidasIds]);
-  const totalRespondidas = acertadas.length + erradas.length;
+  const totalRespondidas = acertadas.length + erradas.length + naoSei.length;
   const taxaAcerto = totalRespondidas > 0 ? Math.round((acertadas.length / totalRespondidas) * 100) : 0;
 
   const [printModalState, setPrintModalState] = useState<{
@@ -6663,7 +7280,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
 
   return (
     <BuilderActionsContext.Provider value={builderContextValue}>
-    <ClassificationContext.Provider value={{ overrides: classificationOverrides, updateClassification: handleUpdateClassification, canEdit: !!user?.id, classificacaoFiltro, setClassificacaoFiltro }}>
+    <ClassificationContext.Provider value={{ overrides: classificationOverrides, updateClassification: handleUpdateClassification, canEdit: Boolean(effectiveUserId), classificacaoFiltro, setClassificacaoFiltro }}>
     <div className="flex flex-col gap-3.5 relative overflow-x-clip">
 
       {/* Header Principal do Workspace */}
@@ -6672,13 +7289,19 @@ export default function NotionQuestionTab({ user }: { user: any }) {
           <h2 className="text-[15px] sm:text-base font-medium text-slate-100 tracking-tight leading-none whitespace-nowrap">
             Notion Question
           </h2>
-          {user && (
+          {effectiveUserId && (
             <div className="flex items-center gap-2 text-[11.5px] text-slate-500 tabular-nums flex-wrap">
               <TotalBancoStatsBadge blocks={blocks} />
               <span aria-hidden="true">·</span>
               <span className="text-emerald-400/85">{acertadas.length} acertos</span>
               <span aria-hidden="true">·</span>
               <span className="text-rose-400/85">{erradas.length} erros</span>
+              {naoSei.length > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-amber-300/85">{naoSei.length} não sei</span>
+                </>
+              )}
               {totalRespondidas > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -7036,13 +7659,14 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                   { id: "todas", label: "Todas" },
                   { id: "erros", label: "Últs. Erros" },
                   { id: "mais_erros", label: "Mais Erros" },
+                  { id: "nao_sei", label: "Não sei resolver" },
                   { id: "nao_feitas", label: "Não Feitas" },
                   { id: "feitas_hoje", label: "Feitas Hoje" },
                 ].map(st => (
                   <button
                     key={st.id}
                     type="button"
-                    onClick={() => setStatusFiltro(st.id as any)}
+                    onClick={() => setStatusFiltro(st.id as NotionStatusFiltro)}
                     className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors whitespace-nowrap shrink-0 ${
                       statusFiltro === st.id
                         ? "bg-white/[0.10] text-white"

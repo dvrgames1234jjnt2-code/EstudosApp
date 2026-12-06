@@ -16,6 +16,17 @@ CREATE TABLE IF NOT EXISTS public.notion_classificacoes (
     UNIQUE (user_id, questao_id)
 );
 
+ALTER TABLE public.notion_classificacoes
+    DROP CONSTRAINT IF EXISTS notion_classificacoes_classificacao_check;
+
+ALTER TABLE public.notion_classificacoes
+    ADD CONSTRAINT notion_classificacoes_classificacao_check CHECK (
+        classificacao IN (
+            'bonus', 'faceis', 'atencao', 'lacuna', 'media', 'dificil',
+            'ultrahard', 'dominada', 'treinar', 'revisar'
+        )
+    );
+
 ALTER TABLE public.notion_classificacoes ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Usuários gerenciam suas classificações" ON public.notion_classificacoes;

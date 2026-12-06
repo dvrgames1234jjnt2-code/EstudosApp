@@ -28,9 +28,11 @@ export interface StudyCornerCasoGroup {
 }
 
 export interface UserAnswerStat {
-  ultimo: "acerto" | "erro";
+  ultimo: "acerto" | "erro" | "nao_sei";
   totalErros: number;
   totalAcertos: number;
+  totalNaoSei?: number;
+  ultimaClassificacao?: string | null;
 }
 
 export type CameraPreset = "desk" | "binder" | "window";

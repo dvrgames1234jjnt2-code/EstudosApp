@@ -1,10 +1,13 @@
 export interface RawAnswerHistoryRow {
+  id?: string;
   questao_id: string | number;
   resposta_usuario: string;
-  correto: string; // 'Sim' | 'Não'
+  correto: string; // 'Sim' | 'Não' | 'Não sei'
   data: string; // YYYY-MM-DD
   horario?: string | null;
-  status?: string | null;
+  status?: string | null; // 'Acertei' | 'Errei' | 'Não sei resolver'
+  classificacao?: string | null;
+  created_at?: string | null;
 }
 
 export interface BibleVerseEntry {
@@ -317,18 +320,26 @@ export function computeStudyMetrics(
   for (const row of rows) {
     const key = normalizeRowDateKey(row.data);
     if (!key) continue;
-    const isRight = String(row.correto ?? '').trim().toLowerCase() === 'sim';
+    const rawCorreto = String(row.correto ?? '').trim().toLowerCase();
+    const rawStatus = String(row.status ?? '').trim().toLowerCase();
+    const isNaoSei =
+      rawCorreto === 'não sei' ||
+      rawCorreto === 'nao sei' ||
+      rawStatus.includes('não sei') ||
+      rawStatus.includes('nao sei');
+    const isRight = rawCorreto === 'sim' || rawStatus === 'acertei';
+    const isWrong = !isRight && !isNaoSei;
 
     totalResolved += 1;
     if (isRight) totalCorrect += 1;
-    else totalWrong += 1;
+    else if (isWrong) totalWrong += 1;
 
     studiedDaysSet.add(key);
 
     const bucket = byDate.get(key) ?? { total: 0, correct: 0, wrong: 0 };
     bucket.total += 1;
     if (isRight) bucket.correct += 1;
-    else bucket.wrong += 1;
+    else if (isWrong) bucket.wrong += 1;
     byDate.set(key, bucket);
   }
 
@@ -397,6 +408,7 @@ export function computeStudyMetrics(
     const key = formatLocalDateKey(d);
     const stats = byDate.get(key) ?? { total: 0, correct: 0, wrong: 0 };
     const wdIdx = getMondayFirstWeekdayIndex(d);
+    const decided = stats.correct + stats.wrong;
     dailySeries.push({
       dateKey: key,
       shortLabel: `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`,
@@ -404,7 +416,7 @@ export function computeStudyMetrics(
       total: stats.total,
       correct: stats.correct,
       wrong: stats.wrong,
-      accuracyPct: stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0,
+      accuracyPct: decided > 0 ? Math.round((stats.correct / decided) * 100) : 0,
       isToday: key === todayKey,
     });
   }
@@ -446,11 +458,13 @@ export function computeStudyMetrics(
   }
 
   for (const b of weekdayBuckets) {
-    b.accuracyPct = b.total > 0 ? Math.round((b.correct / b.total) * 100) : 0;
+    const decided = b.correct + b.wrong;
+    b.accuracyPct = decided > 0 ? Math.round((b.correct / decided) * 100) : 0;
   }
 
+  const totalDecided = totalCorrect + totalWrong;
   const overallAccuracyPct =
-    totalResolved > 0 ? Math.round((totalCorrect / totalResolved) * 100) : 0;
+    totalDecided > 0 ? Math.round((totalCorrect / totalDecided) * 100) : 0;
 
   return {
     totalResolved,

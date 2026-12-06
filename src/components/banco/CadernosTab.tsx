@@ -92,13 +92,26 @@ const FACE_EMOJI: Record<CategoryKey, string> = {
   bonus: "🎉", faceis: "😊", atencao: "🔵", lacuna: "⛳", media: "😐", dificil: "😞", ultrahard: "🟣",
 };
 
+export interface QuestionAttemptRecord {
+  id?: string | number | null;
+  answer: string;
+  outcome: "acerto" | "erro" | "nao_sei";
+  data: string;
+  horario: string;
+  classificacao?: string | null;
+}
+
 export interface QuestionStats {
   lastAnswer: string;
   isCorrect: boolean;
+  outcome?: "acerto" | "erro" | "nao_sei";
   totalAttempts: number;
   errorCount: number;
   correctCount: number;
+  dontKnowCount?: number;
   timestamp: number;
+  lastClassification?: string | null;
+  attempts?: QuestionAttemptRecord[];
 }
 
 export interface OrgNodeDB {
@@ -118,7 +131,17 @@ interface CadernosTabProps {
   initialOrgNodes?: OrgNodeDB[];
   onOrgNodesChanged?: (nodes: OrgNodeDB[]) => void;
   onSelectQuestion: (q: BancoQuestion, queue: BancoQuestion[]) => void;
-  onAnswer?: (questionId: any, answer: string, isCorrect: boolean) => Promise<void>;
+  onAnswer?: (
+    questionId: any,
+    answer: string,
+    isCorrect: boolean,
+    options?: { outcome?: "acerto" | "erro" | "nao_sei"; classificacao?: string | null }
+  ) => Promise<any>;
+  onClassifyAttempt?: (
+    questionId: any,
+    classificacao: string,
+    target?: { rowId?: string | number | null; data?: string; horario?: string }
+  ) => Promise<any>;
   onToggleDuvida?: (questaoId: any) => Promise<void>;
   user: any;
   onShowAuth: () => void;
@@ -323,10 +346,19 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
   onChangeDifficulty?: (q: BancoQuestion, difficulty: string | null) => Promise<void> | void;
 }) {
   const { difficultyOverrides: personalClassifications, onChangeDifficulty: savePersonalClassification } = useContext(QuestionClassificationContext);
-  const questionClassification = personalClassifications.get(String(questao.id));
+  const questionClassification =
+    normalizeDifficultyLabel(stats?.lastClassification) ||
+    personalClassifications.get(String(questao.id));
   const isAnulada = isQuestaoAnulada(questao);
-  const isErro = !isAnulada && stats?.isCorrect === false;
-  const isAcerto = !isAnulada && stats?.isCorrect === true;
+  const isNaoSei =
+    !isAnulada &&
+    Boolean(
+      stats &&
+        (stats.outcome === "nao_sei" ||
+          (!stats.isCorrect && String(stats.lastAnswer || "").toLowerCase().includes("não sei")))
+    );
+  const isErro = !isAnulada && !isNaoSei && stats?.isCorrect === false;
+  const isAcerto = !isAnulada && !isNaoSei && stats?.isCorrect === true;
   const errorCount = stats?.errorCount || 0;
   const ordemVal = questao.Ordem ?? questao.ordem;
   const bancaVal = (questao.Banca || questao.banca || "").trim();
@@ -348,6 +380,8 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
       className={`flex flex-col md:grid md:grid-cols-[54px_minmax(130px,1.2fr)_minmax(115px,1fr)_minmax(90px,0.85fr)_110px_118px_auto] md:items-center gap-1.5 md:gap-2.5 py-1.5 px-2.5 transition-colors duration-150 rounded-lg group cursor-pointer select-none ${
         isErro
           ? "bg-rose-500/[0.06] hover:bg-rose-500/[0.10]"
+          : isNaoSei
+          ? "bg-amber-500/[0.06] hover:bg-amber-500/[0.10]"
           : "bg-white/[0.025] hover:bg-white/[0.055]"
       }`}
     >
@@ -372,6 +406,11 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold text-amber-300 bg-amber-500/15 border border-amber-500/35 shrink-0">
               <Ban size={10} className="text-amber-400 shrink-0" />
               Anulada
+            </span>
+          ) : isNaoSei ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold text-amber-300 bg-amber-500/15 border border-amber-500/35 tabular-nums">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+              Não sei
             </span>
           ) : isErro ? (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold text-rose-300 bg-rose-950/60 border border-rose-500/35 tabular-nums">
@@ -467,6 +506,11 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-semibold text-amber-300 bg-amber-500/15 border border-amber-500/35 shrink-0">
             <Ban size={10} className="text-amber-400 shrink-0" />
             Anulada
+          </span>
+        ) : isNaoSei ? (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-semibold text-amber-300 bg-amber-500/15 border border-amber-500/35 shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+            Não sei
           </span>
         ) : isErro ? (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-semibold text-rose-300 bg-rose-950/60 border border-rose-500/35 shrink-0">
@@ -1902,6 +1946,7 @@ export default function CadernosTab({
   onOrgNodesChanged,
   onSelectQuestion,
   onAnswer,
+  onClassifyAttempt,
   onToggleDuvida,
   user,
   userId,
@@ -1919,7 +1964,7 @@ export default function CadernosTab({
   const [plataformaFiltro, setPlataformaFiltro] = useState<PlataformaFiltro>("todas");
   const [bancaFiltro, setBancaFiltro] = useState<string>("Todas");
   const [dificuldadeFiltro, setDificuldadeFiltro] = useState<string>("Todas");
-  const [statusFiltro, setStatusFiltro] = useState<"todas" | "erros" | "mais_erros" | "nao_feitas" | "duvidas">("todas");
+  const [statusFiltro, setStatusFiltro] = useState<"todas" | "erros" | "mais_erros" | "nao_sei" | "nao_feitas" | "duvidas">("todas");
   const [search, setSearch] = useState("");
   const [showFiltersPanel, setShowFiltersPanel] = useState(false);
   const [showHeaderActionsMenu, setShowHeaderActionsMenu] = useState(false);
@@ -2662,10 +2707,13 @@ export default function CadernosTab({
 
       if (statusFiltro === "erros") {
         const st = userAnswers[String(q.id)];
-        if (!st || st.isCorrect) return false;
+        if (!st || st.isCorrect || st.outcome === "nao_sei") return false;
       } else if (statusFiltro === "mais_erros") {
         const st = userAnswers[String(q.id)];
         if (!st || (st.errorCount || 0) <= 0) return false;
+      } else if (statusFiltro === "nao_sei") {
+        const st = userAnswers[String(q.id)];
+        if (!st || st.outcome !== "nao_sei") return false;
       } else if (statusFiltro === "nao_feitas") {
         if (userAnswers[String(q.id)]) return false;
       } else if (statusFiltro === "duvidas") {
@@ -2673,7 +2721,8 @@ export default function CadernosTab({
       }
 
       if (dificuldadeFiltro !== "Todas") {
-        const personal = effectiveDifficultyOverrides.get(String(q.id));
+        const st = userAnswers[String(q.id)];
+        const personal = normalizeDifficultyLabel(st?.lastClassification) || effectiveDifficultyOverrides.get(String(q.id));
         if (dificuldadeFiltro === "personalizadas") {
           if (!personal) return false;
         } else {
@@ -3261,11 +3310,16 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
     setModalQuestion(personalizedQueue[idx >= 0 ? idx : 0]);
   }, [user, onShowAuth, getQuestionWithCurrentDifficulty]);
 
-  const handleModalAnswer = async (id: any, answer: string, isCorrect: boolean) => {
+  const handleModalAnswer = async (
+    id: any,
+    answer: string,
+    isCorrect: boolean,
+    options?: { outcome?: "acerto" | "erro" | "nao_sei"; classificacao?: string | null }
+  ) => {
     if (onAnswer) {
       setIsSavingAnswer(true);
       try {
-        await onAnswer(id, answer, isCorrect);
+        return await onAnswer(id, answer, isCorrect, options);
       } finally {
         setIsSavingAnswer(false);
       }
@@ -3417,6 +3471,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                 userDifficulty={effectiveDifficultyOverrides.get(String((modalQueue[modalIndex] || modalQuestion).id))}
                 onChangeDifficulty={handleChangeDifficulty}
                 onAnswer={handleModalAnswer}
+                onClassifyAttempt={onClassifyAttempt}
                 onNext={handleModalNext}
                 onPrev={handleModalPrev}
                 onBackToBank={() => setModalQuestion(null)}
@@ -3734,6 +3789,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
               { id: "todas", label: "Todas" },
               { id: "erros", label: "Erros" },
               { id: "mais_erros", label: "Mais Erros" },
+              { id: "nao_sei", label: "Não Sei" },
               { id: "nao_feitas", label: "Não Feitas" },
               { id: "duvidas", label: "Dúvidas" },
             ].map((st) => (
@@ -3972,6 +4028,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
               userDifficulty={effectiveDifficultyOverrides.get(String((modalQueue[modalIndex] || modalQuestion).id))}
               onChangeDifficulty={handleChangeDifficulty}
               onAnswer={handleModalAnswer}
+              onClassifyAttempt={onClassifyAttempt}
               onNext={handleModalNext}
               onPrev={handleModalPrev}
               onBackToBank={() => setModalQuestion(null)}

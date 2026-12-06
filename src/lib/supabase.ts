@@ -26,6 +26,32 @@ export function isSupabaseFetchError(err: unknown): boolean {
   )
 }
 
+export function isMissingSupabaseTableError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const record = err as { code?: unknown; message?: unknown; details?: unknown }
+  const code = String(record.code ?? '').toUpperCase()
+  const msg = String(record.message ?? record.details ?? '').toLowerCase()
+  return (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    msg.includes('could not find the table') ||
+    (msg.includes('relation') && msg.includes('does not exist'))
+  )
+}
+
+export function isMissingSupabaseColumnError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const record = err as { code?: unknown; message?: unknown; details?: unknown }
+  const code = String(record.code ?? '').toUpperCase()
+  const msg = String(record.message ?? record.details ?? '').toLowerCase()
+  return (
+    code === 'PGRST204' ||
+    code === '42703' ||
+    (msg.includes('could not find the') && msg.includes('column')) ||
+    (msg.includes('column') && msg.includes('does not exist'))
+  )
+}
+
 const supabaseUrl = rawUrl || 'https://placeholder.supabase.co'
 const supabaseAnonKey = rawKey || 'placeholder'
 

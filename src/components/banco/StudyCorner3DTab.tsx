@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { BookOpen, ChevronDown, ChevronUp, Compass, LampDesk, Loader2, Sparkles } from "lucide-react";
-import { supabase } from "../../lib/supabase";
+import { isMissingSupabaseColumnError, supabase } from "../../lib/supabase";
 import { buildStudyDeskScene, StudyDeskController } from "./study-corner/deskSceneBuilder";
 import {
   BinderHudAndSheet,
@@ -174,26 +174,41 @@ export default function StudyCorner3DTab({ user, onRequireAuth }: StudyCorner3DT
     let cancelled = false;
     const fetchUserProgress = async () => {
       try {
-        const [respRes, duvRes] = await Promise.all([
-          supabase
+        let respRes = await supabase
+          .from("notion_respostas")
+          .select("questao_id, correto, status, data, horario, classificacao")
+          .eq("user_id", userId);
+        if (respRes.error && isMissingSupabaseColumnError(respRes.error)) {
+          respRes = await supabase
             .from("notion_respostas")
             .select("questao_id, correto, status, data, horario")
-            .eq("user_id", userId),
-          supabase
-            .from("notion_duvidas")
-            .select("questao_id")
-            .eq("user_id", userId),
-        ]);
+            .eq("user_id", userId) as any;
+        }
+        const duvRes = await supabase
+          .from("notion_duvidas")
+          .select("questao_id")
+          .eq("user_id", userId);
         if (cancelled) return;
 
-        const grouped = new Map<string, Array<{ ok: boolean; ts: number }>>();
+        const grouped = new Map<
+          string,
+          Array<{ outcome: "acerto" | "erro" | "nao_sei"; ts: number; classificacao: string | null }>
+        >();
         for (const r of (respRes.data ?? []) as Array<Record<string, unknown>>) {
           const qid = String(r.questao_id ?? "");
-          const ok = r.correto === "Sim" || r.status === "Acertei";
+          const rawCorr = String(r.correto ?? "").trim().toLowerCase();
+          const rawStatus = String(r.status ?? "").trim().toLowerCase();
+          const outcome: "acerto" | "erro" | "nao_sei" =
+            rawCorr === "não sei" || rawCorr === "nao sei" || rawStatus.includes("não sei") || rawStatus.includes("nao sei")
+              ? "nao_sei"
+              : rawCorr === "sim" || rawStatus === "acertei"
+              ? "acerto"
+              : "erro";
           const dStr = r.data ? `${r.data}T${r.horario || "00:00:00"}` : "";
           const ts = dStr ? new Date(dStr).getTime() : 0;
+          const classificacao = r.classificacao ? String(r.classificacao) : null;
           const arr = grouped.get(qid) ?? [];
-          arr.push({ ok, ts });
+          arr.push({ outcome, ts, classificacao });
           grouped.set(qid, arr);
         }
 
@@ -202,9 +217,11 @@ export default function StudyCorner3DTab({ user, onRequireAuth }: StudyCorner3DT
           list.sort((a, b) => a.ts - b.ts);
           const last = list[list.length - 1];
           nextMap.set(qid, {
-            ultimo: last?.ok ? "acerto" : "erro",
-            totalAcertos: list.filter((x) => x.ok).length,
-            totalErros: list.filter((x) => !x.ok).length,
+            ultimo: last?.outcome ?? "erro",
+            totalAcertos: list.filter((x) => x.outcome === "acerto").length,
+            totalErros: list.filter((x) => x.outcome === "erro").length,
+            totalNaoSei: list.filter((x) => x.outcome === "nao_sei").length,
+            ultimaClassificacao: last?.classificacao ?? null,
           });
         }
 
@@ -629,24 +646,41 @@ export default function StudyCorner3DTab({ user, onRequireAuth }: StudyCorner3DT
 
   // ── Persist Answers & Dúvidas to Supabase ─────────────────────────────────
   const handleRecordAnswer = useCallback(
-    async (questaoId: string, isCorrect: boolean) => {
+    async (questaoId: string, outcomeOrBool: "acerto" | "erro" | "nao_sei" | boolean, classificacao?: string | null) => {
       if (!userId) {
         onRequireAuth?.();
         return;
       }
+      const outcome: "acerto" | "erro" | "nao_sei" =
+        typeof outcomeOrBool === "boolean" ? (outcomeOrBool ? "acerto" : "erro") : outcomeOrBool;
       const now = new Date();
       const date = now.toISOString().slice(0, 10);
       const time = now.toTimeString().slice(0, 8);
+      const respostaUsuario =
+        outcome === "acerto" ? "Acerto" : outcome === "erro" ? "Erro" : "Não sei resolver";
+      const correto =
+        outcome === "acerto" ? "Sim" : outcome === "erro" ? "Não" : "Não sei";
+      const status =
+        outcome === "acerto" ? "Acertei" : outcome === "erro" ? "Errei" : "Não sei resolver";
 
-      const { error } = await supabase.from("notion_respostas").insert({
+      const basePayload = {
         questao_id: questaoId,
-        resposta_usuario: isCorrect ? "Acerto" : "Erro",
-        correto: isCorrect ? "Sim" : "Não",
+        resposta_usuario: respostaUsuario,
+        correto,
         data: date,
         horario: time,
-        status: isCorrect ? "Acertei" : "Errei",
+        status,
         user_id: userId,
-      });
+      };
+      const payloadWithClass = classificacao
+        ? { ...basePayload, classificacao }
+        : basePayload;
+
+      let { error } = await supabase.from("notion_respostas").insert(payloadWithClass);
+      if (error && classificacao && isMissingSupabaseColumnError(error)) {
+        const retry = await supabase.from("notion_respostas").insert(basePayload);
+        error = retry.error;
+      }
       if (error) {
         console.error("Erro ao salvar resposta:", error.message);
         return;
@@ -658,9 +692,11 @@ export default function StudyCorner3DTab({ user, onRequireAuth }: StudyCorner3DT
         const nextMap = new Map(baseMap);
         const curr = nextMap.get(questaoId);
         nextMap.set(questaoId, {
-          ultimo: isCorrect ? "acerto" : "erro",
-          totalAcertos: (curr?.totalAcertos ?? 0) + (isCorrect ? 1 : 0),
-          totalErros: (curr?.totalErros ?? 0) + (isCorrect ? 0 : 1),
+          ultimo: outcome,
+          totalAcertos: (curr?.totalAcertos ?? 0) + (outcome === "acerto" ? 1 : 0),
+          totalErros: (curr?.totalErros ?? 0) + (outcome === "erro" ? 1 : 0),
+          totalNaoSei: (curr?.totalNaoSei ?? 0) + (outcome === "nao_sei" ? 1 : 0),
+          ultimaClassificacao: classificacao ?? curr?.ultimaClassificacao ?? null,
         });
         return {
           ownerId: userId,

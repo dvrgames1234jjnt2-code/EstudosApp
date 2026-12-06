@@ -6,12 +6,20 @@ CREATE TABLE IF NOT EXISTS public.questao_classificacoes (
     user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     questao_id TEXT NOT NULL,
     classificacao TEXT NOT NULL CHECK (
-        classificacao IN ('Fácil', 'Média', 'Difícil', 'Atenção', 'Lacuna', 'Treinar', 'Dominada', 'Ultrahard', 'Bônus')
+        classificacao IN ('Fácil', 'Média', 'Difícil', 'Atenção', 'Lacuna', 'Treinar', 'Dominada', 'Ultrahard', 'Bônus', 'Revisar')
     ),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (user_id, questao_id)
 );
+
+ALTER TABLE public.questao_classificacoes
+    DROP CONSTRAINT IF EXISTS questao_classificacoes_classificacao_check;
+
+ALTER TABLE public.questao_classificacoes
+    ADD CONSTRAINT questao_classificacoes_classificacao_check CHECK (
+        classificacao IN ('Fácil', 'Média', 'Difícil', 'Atenção', 'Lacuna', 'Treinar', 'Dominada', 'Ultrahard', 'Bônus', 'Revisar')
+    );
 
 ALTER TABLE public.questao_classificacoes ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Usuários gerenciam suas classificações de questões" ON public.questao_classificacoes;

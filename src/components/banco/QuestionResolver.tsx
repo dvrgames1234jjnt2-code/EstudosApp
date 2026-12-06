@@ -31,12 +31,38 @@ import {
   Columns2,
   X,
   Ban,
-  Check
+  Check,
+  HelpCircle,
+  Tag
 } from "lucide-react";
 import { PrintSimuladoModal } from "./PrintSimuladoModal";
 import type { BancoQuestion } from "./QuestionsTable";
 import { UserDifficultyPicker } from "./DifficultyPicker";
-import { getQuestionIds, isQuestaoAnulada } from "../../lib/questionService";
+import {
+  getDifficultyMeta,
+  getQuestionIds,
+  isQuestaoAnulada,
+  normalizeDifficultyLabel,
+  USER_DIFFICULTY_LEVELS,
+} from "../../lib/questionService";
+
+export interface AnswerSaveResult {
+  ok: boolean;
+  savedTo?: "supabase" | "supabase_partial" | "local" | "none";
+  message?: string;
+  rowId?: string | number | null;
+  data?: string;
+  horario?: string;
+}
+
+export interface QuestionAttemptRecord {
+  id?: string | number | null;
+  answer: string;
+  outcome: "acerto" | "erro" | "nao_sei";
+  data: string;
+  horario: string;
+  classificacao?: string | null;
+}
 
 interface QuestionResolverProps {
   question: BancoQuestion;
@@ -47,7 +73,17 @@ interface QuestionResolverProps {
   userAnswers: Record<string, QuestionStats>;
   isDuvida?: boolean;
   onSelectQuestion: (index: number) => void;
-  onAnswer: (id: any, answer: string, isCorrect: boolean) => Promise<void>;
+  onAnswer: (
+    id: any,
+    answer: string,
+    isCorrect: boolean,
+    options?: { outcome?: "acerto" | "erro" | "nao_sei"; classificacao?: string | null }
+  ) => Promise<AnswerSaveResult | void>;
+  onClassifyAttempt?: (
+    questionId: any,
+    classificacao: string,
+    target?: { rowId?: string | number | null; data?: string; horario?: string }
+  ) => Promise<AnswerSaveResult | void>;
   onToggleDuvida?: (id: any) => void;
   onNext: () => void;
   onPrev: () => void;
@@ -65,10 +101,14 @@ interface QuestionResolverProps {
 export interface QuestionStats {
   lastAnswer: string;
   isCorrect: boolean;
+  outcome?: "acerto" | "erro" | "nao_sei";
   totalAttempts: number;
   errorCount: number;
   correctCount: number;
+  dontKnowCount?: number;
   timestamp: number;
+  lastClassification?: string | null;
+  attempts?: QuestionAttemptRecord[];
 }
 
 const LETTERS = ["A", "B", "C", "D", "E"] as const;
@@ -255,6 +295,7 @@ export default function QuestionResolver({
   questionIndex,
   totalQuestions,
   onAnswer,
+  onClassifyAttempt,
   onNext,
   onPrev,
   onBackToBank,
@@ -281,6 +322,18 @@ export default function QuestionResolver({
   const [showHistory, setShowHistory] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [splitView, setSplitView] = useState(false);
+  const [resolutionOutcome, setResolutionOutcome] = useState<"acerto" | "erro" | "nao_sei" | null>(null);
+  const [attemptClassification, setAttemptClassification] = useState<string>("");
+  const [lastSavedTarget, setLastSavedTarget] = useState<{
+    rowId?: string | number | null;
+    data?: string;
+    horario?: string;
+  } | null>(null);
+  const [saveFeedback, setSaveFeedback] = useState<{
+    text: string;
+    tone: "success" | "warning" | "error";
+  } | null>(null);
+  const [savingClassification, setSavingClassification] = useState(false);
 
   // URL para exibição integrada do Qconcursos
   const targetQconcursosUrl =
@@ -296,6 +349,10 @@ export default function QuestionResolver({
     setShowComment(false);
     setShowTextoApoio(false);
     setStrikethroughs({});
+    setResolutionOutcome(null);
+    setAttemptClassification("");
+    setLastSavedTarget(null);
+    setSaveFeedback(null);
   }, [question.id]);
 
   const gabarito = question.respostaCorreta || question.Gabarito || "";
@@ -330,12 +387,36 @@ export default function QuestionResolver({
     setSelectedOption(letter);
   };
 
+  const applySaveResultBanner = (res: AnswerSaveResult | void) => {
+    if (!res) return;
+    if (res.rowId !== undefined || res.data || res.horario) {
+      setLastSavedTarget({ rowId: res.rowId, data: res.data, horario: res.horario });
+    }
+    if (res.message) {
+      setSaveFeedback({
+        text: res.message,
+        tone: !res.ok
+          ? "error"
+          : res.savedTo === "supabase"
+          ? "success"
+          : "warning",
+      });
+    }
+  };
+
   const handleConfirm = async () => {
     if (isAnulada || !selectedOption) return;
     const isCorrect = selectedOption === gabarito;
-    await onAnswer(question.id, selectedOption, isCorrect);
+    const outcome: "acerto" | "erro" = isCorrect ? "acerto" : "erro";
+    setResolutionOutcome(outcome);
     setShowFeedback(true);
     setShowComment(true); // Exibe o comentário automaticamente ao responder
+
+    const res = await onAnswer(question.id, selectedOption, isCorrect, {
+      outcome,
+      classificacao: attemptClassification || null,
+    });
+    applySaveResultBanner(res);
 
     if (isCorrect) {
       playSuccessSound();
@@ -355,6 +436,58 @@ export default function QuestionResolver({
     }
   };
 
+  const handleDontKnow = async () => {
+    if (isAnulada || isSaving) return;
+    setSelectedOption(null);
+    setResolutionOutcome("nao_sei");
+    setShowFeedback(true);
+    setShowComment(true);
+
+    const res = await onAnswer(question.id, "Não sei resolver", false, {
+      outcome: "nao_sei",
+      classificacao: attemptClassification || null,
+    });
+    applySaveResultBanner(res);
+  };
+
+  const handleClassifyThisAttempt = async (levelLabel: string) => {
+    if (savingClassification) return;
+    setAttemptClassification(levelLabel);
+    setSavingClassification(true);
+    try {
+      if (onClassifyAttempt) {
+        const res = await onClassifyAttempt(
+          question.id,
+          levelLabel,
+          lastSavedTarget ?? undefined
+        );
+        if (res && res.message) {
+          setSaveFeedback({
+            text: res.message,
+            tone: !res.ok
+              ? "error"
+              : res.savedTo === "supabase"
+              ? "success"
+              : "warning",
+          });
+        } else {
+          setSaveFeedback({
+            text: `Classificação "${levelLabel}" aplicada a esta resolução.`,
+            tone: "success",
+          });
+        }
+      } else if (onChangeDifficulty) {
+        await onChangeDifficulty(question, levelLabel);
+        setSaveFeedback({
+          text: `Classificação "${levelLabel}" salva nesta questão.`,
+          tone: "success",
+        });
+      }
+    } finally {
+      setSavingClassification(false);
+    }
+  };
+
   const toggleStrikethrough = (letter: string) => {
     if (isAnulada || showFeedback) return;
     setStrikethroughs(prev => ({ ...prev, [letter]: !prev[letter] }));
@@ -366,6 +499,10 @@ export default function QuestionResolver({
     setShowComment(false);
     setShowTextoApoio(false);
     setStrikethroughs({});
+    setResolutionOutcome(null);
+    setAttemptClassification("");
+    setLastSavedTarget(null);
+    setSaveFeedback(null);
     onNext();
   };
 
@@ -375,11 +512,24 @@ export default function QuestionResolver({
     setShowComment(false);
     setShowTextoApoio(false);
     setStrikethroughs({});
+    setResolutionOutcome(null);
+    setAttemptClassification("");
+    setLastSavedTarget(null);
+    setSaveFeedback(null);
     onPrev();
   };
 
-  const isCorrect = showFeedback && selectedOption === gabarito;
-  const isWrong = showFeedback && selectedOption !== gabarito;
+  const isCorrect =
+    showFeedback &&
+    resolutionOutcome !== "nao_sei" &&
+    selectedOption !== null &&
+    selectedOption === gabarito;
+  const isWrong =
+    showFeedback &&
+    resolutionOutcome !== "nao_sei" &&
+    selectedOption !== null &&
+    selectedOption !== gabarito;
+  const isDontKnow = showFeedback && resolutionOutcome === "nao_sei";
 
   return (
     <div className="flex flex-col w-full min-w-0 overflow-x-clip bg-[#191919] rounded-xl border border-white/[0.08] p-2.5 sm:p-5 relative">
@@ -446,31 +596,97 @@ export default function QuestionResolver({
               </button>
               {showHistory && (
                 <div
-                  className="absolute top-full right-0 mt-2 w-60 max-w-[calc(100vw-2rem)] bg-[#242424] border border-white/[0.08] rounded-xl z-50 overflow-hidden"
+                  className="absolute top-full right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-[#242424] border border-white/[0.08] rounded-xl z-50 overflow-hidden shadow-2xl"
                 >
-                  <div className="px-4 py-2.5 border-b border-white/[0.06]">
+                  <div className="px-4 py-2.5 border-b border-white/[0.06] flex items-center justify-between">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Histórico desta questão</p>
+                    {stats?.lastClassification && (
+                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+                        {normalizeDifficultyLabel(stats.lastClassification) || stats.lastClassification}
+                      </span>
+                    )}
                   </div>
                   {stats ? (
                     <div className="p-3 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] text-slate-400">Tentativas</span>
-                        <span className="text-[11px] font-semibold text-white">{stats.totalAttempts}×</span>
+                        <span className="text-[11px] font-semibold text-white tabular-nums">{stats.totalAttempts}×</span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] text-slate-400">Acertos</span>
-                        <span className="text-[11px] font-semibold text-emerald-400">{stats.correctCount}</span>
+                        <span className="text-[11px] font-semibold text-emerald-400 tabular-nums">{stats.correctCount}</span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] text-slate-400">Erros</span>
-                        <span className="text-[11px] font-semibold text-rose-400">{stats.errorCount}</span>
+                        <span className="text-[11px] font-semibold text-rose-400 tabular-nums">{stats.errorCount}</span>
                       </div>
+                      {(stats.dontKnowCount ?? 0) > 0 && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] text-slate-400">Não sei resolver</span>
+                          <span className="text-[11px] font-semibold text-amber-300 tabular-nums">{stats.dontKnowCount}</span>
+                        </div>
+                      )}
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-slate-400">Última resposta</span>
-                        <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
-                          stats.isCorrect ? "bg-emerald-500/10 text-emerald-400" : "bg-rose-500/10 text-rose-400"
-                        }`}>{stats.lastAnswer} – {stats.isCorrect ? "Certo" : "Errado"}</span>
+                        <span className="text-[11px] text-slate-400">Último registro</span>
+                        <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
+                            stats.outcome === "nao_sei"
+                              ? "bg-amber-500/15 text-amber-300"
+                              : stats.isCorrect
+                              ? "bg-emerald-500/10 text-emerald-400"
+                              : "bg-rose-500/10 text-rose-400"
+                          }`}
+                        >
+                          {stats.outcome === "nao_sei"
+                            ? "Não sei resolver"
+                            : `${stats.lastAnswer} – ${stats.isCorrect ? "Certo" : "Errado"}`}
+                        </span>
                       </div>
+
+                      {stats.attempts && stats.attempts.length > 0 && (
+                        <div className="pt-2 mt-1 border-t border-white/[0.06] space-y-1.5 max-h-44 overflow-y-auto custom-scrollbar">
+                          <p className="text-[9.5px] uppercase tracking-wider text-slate-500 font-semibold">
+                            Registros recentes
+                          </p>
+                          {stats.attempts.slice(0, 6).map((att, idx) => {
+                            const attClass = normalizeDifficultyLabel(att.classificacao) || att.classificacao;
+                            return (
+                              <div
+                                key={`${att.data}-${att.horario}-${idx}`}
+                                className="flex items-center justify-between gap-2 text-[10.5px] bg-white/[0.03] border border-white/[0.05] rounded-lg px-2 py-1"
+                              >
+                                <div className="min-w-0">
+                                  <span
+                                    className={`font-medium ${
+                                      att.outcome === "acerto"
+                                        ? "text-emerald-300"
+                                        : att.outcome === "nao_sei"
+                                        ? "text-amber-300"
+                                        : "text-rose-300"
+                                    }`}
+                                  >
+                                    {att.outcome === "acerto"
+                                      ? `✓ ${att.answer || "Acerto"}`
+                                      : att.outcome === "nao_sei"
+                                      ? "? Não sei"
+                                      : `✕ ${att.answer || "Erro"}`}
+                                  </span>
+                                  {(att.data || att.horario) && (
+                                    <span className="block text-[9.5px] text-slate-500 tabular-nums">
+                                      {att.data} {att.horario?.slice(0, 5)}
+                                    </span>
+                                  )}
+                                </div>
+                                {attClass && (
+                                  <span className="shrink-0 text-[9.5px] px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-200 border border-white/[0.08]">
+                                    {attClass}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="p-4 text-center">
@@ -658,22 +874,31 @@ export default function QuestionResolver({
             )}
 
             {/* Banner de Feedback */}
-            {showFeedback && selectedOption && !isAnulada && (
+            {showFeedback && !isAnulada && (selectedOption || isDontKnow) && (
               <div
                 className={`flex items-center gap-3 px-4 py-3 rounded-xl border mb-5 text-[13px] font-medium ${
-                  isCorrect
+                  isDontKnow
+                    ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                    : isCorrect
                     ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
                     : "bg-rose-500/10 border-rose-500/30 text-rose-300"
                 }`}
               >
-                {isCorrect
-                  ? <CheckCircle2 size={17} className="shrink-0" />
-                  : <XCircle size={17} className="shrink-0" />
-                }
+                {isDontKnow ? (
+                  <HelpCircle size={17} className="shrink-0 text-amber-300" />
+                ) : isCorrect ? (
+                  <CheckCircle2 size={17} className="shrink-0" />
+                ) : (
+                  <XCircle size={17} className="shrink-0" />
+                )}
                 <span>
-                  {isCorrect
-                    ? "Resposta correta!"
-                    : `Incorreto. O gabarito é a alternativa ${gabarito}.`}
+                  {isDontKnow
+                    ? `Marcado como "Não sei resolver".${
+                        gabarito ? ` O gabarito é a alternativa ${gabarito}.` : ""
+                      } Classifique esta resolução abaixo.`
+                    : isCorrect
+                    ? "Resposta correta! Classifique esta resolução abaixo se desejar."
+                    : `Incorreto. O gabarito é a alternativa ${gabarito}. Classifique esta resolução abaixo.`}
                 </span>
               </div>
             )}
@@ -793,17 +1018,29 @@ export default function QuestionResolver({
                     Questão Anulada
                   </span>
                 ) : !showFeedback && (
-                  <button
-                    onClick={handleConfirm}
-                    disabled={isSaving || !selectedOption}
-                    className={`min-h-[44px] sm:min-h-0 px-4 py-2 rounded-lg text-[13px] sm:text-xs font-medium transition-colors flex-1 sm:flex-initial justify-center flex items-center ${
-                      selectedOption
-                        ? "bg-blue-600 hover:bg-blue-500 text-white"
-                        : "bg-white/[0.04] text-slate-600 border border-white/[0.05] cursor-not-allowed"
-                    }`}
-                  >
-                    {isSaving ? "Salvando..." : "Responder"}
-                  </button>
+                  <>
+                    <button
+                      onClick={handleConfirm}
+                      disabled={isSaving || !selectedOption}
+                      className={`min-h-[44px] sm:min-h-0 px-4 py-2 rounded-lg text-[13px] sm:text-xs font-medium transition-colors flex-1 sm:flex-initial justify-center flex items-center ${
+                        selectedOption
+                          ? "bg-blue-600 hover:bg-blue-500 text-white"
+                          : "bg-white/[0.04] text-slate-600 border border-white/[0.05] cursor-not-allowed"
+                      }`}
+                    >
+                      {isSaving ? "Salvando..." : "Responder"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDontKnow}
+                      disabled={isSaving}
+                      className="min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-lg border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 text-[13px] sm:text-xs font-medium transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      title="Registrar no histórico que ainda não sabe resolver e ver o gabarito"
+                    >
+                      <HelpCircle size={13} />
+                      Não sei resolver
+                    </button>
+                  </>
                 )}
 
                 <button
@@ -829,6 +1066,69 @@ export default function QuestionResolver({
                 </button>
               </div>
             </div>
+
+            {/* ── Classificação desta resolução (aparece após responder / Não sei resolver / abrir gabarito) ── */}
+            {showFeedback && !isAnulada && (
+              <div className="mt-3 p-3.5 rounded-xl bg-[#191919] border border-white/[0.08] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Tag size={13} className="text-indigo-400 shrink-0" />
+                    <span className="text-xs font-medium text-slate-200">
+                      Classificar esta resolução
+                    </span>
+                    <span className="text-[10.5px] text-slate-500">
+                      · entra no registro e aparece na árvore
+                    </span>
+                  </div>
+                  {savingClassification && (
+                    <span className="inline-flex items-center gap-1 text-[10.5px] text-indigo-300">
+                      <Loader2 size={11} className="animate-spin" /> Salvando...
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {USER_DIFFICULTY_LEVELS.map((lvl) => {
+                    const effectiveCurrent =
+                      normalizeDifficultyLabel(attemptClassification) ||
+                      (resolutionOutcome ? normalizeDifficultyLabel(stats?.lastClassification) : null);
+                    const isSelectedCls = effectiveCurrent === lvl.value;
+                    const meta = getDifficultyMeta(lvl.value);
+                    return (
+                      <button
+                        key={lvl.value}
+                        type="button"
+                        disabled={savingClassification}
+                        onClick={() => void handleClassifyThisAttempt(lvl.value)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                          isSelectedCls
+                            ? "bg-white/[0.12] border-white/25 text-white"
+                            : "bg-white/[0.03] border-white/[0.07] text-slate-300 hover:bg-white/[0.07]"
+                        }`}
+                        style={isSelectedCls && meta ? { borderColor: meta.dotColor, color: meta.textColor } : undefined}
+                      >
+                        <span className="text-xs leading-none">{lvl.emoji}</span>
+                        <span>{lvl.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {saveFeedback && (
+                  <p
+                    className={`text-[11px] leading-relaxed ${
+                      saveFeedback.tone === "success"
+                        ? "text-emerald-300"
+                        : saveFeedback.tone === "warning"
+                        ? "text-amber-300"
+                        : "text-rose-300"
+                    }`}
+                  >
+                    {saveFeedback.text}
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* ── Comentário ── */}
             {showComment && (
