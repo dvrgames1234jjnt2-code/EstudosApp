@@ -37,7 +37,7 @@ import StudyTimerVisualStage, {
   type TimerAccentTheme,
   type TimerVisualStyle,
 } from './StudyTimerVisualStage';
-import { ACTION_GAME_META } from './studyPlannerGameUi';
+import { ACTION_GAME_META, MOOD_GAME_META } from './studyPlannerGameUi';
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
   actionTypeToBlockType,
@@ -531,6 +531,37 @@ export function PendingCompletionDialog({
           </div>
         </div>
 
+        {/* 1. Humor ao concluir (vem antes de todos os campos no registro) */}
+        <div className="rounded-xl border border-white/[0.08] bg-[#181a1f] p-3.5 space-y-2">
+          <label className="block text-xs font-medium text-slate-200">
+            1. Humor ao concluir *
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {STUDY_MOOD_OPTIONS.map((m) => {
+              const active = moodAfter === m.id;
+              const MIcon = MOOD_GAME_META[m.id].Icon;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setMoodAfter(m.id)}
+                  className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                    active
+                      ? 'border-blue-500 bg-blue-500/20 text-white'
+                      : 'border-white/[0.08] bg-[#12151c] text-slate-300 hover:border-white/[0.18]'
+                  }`}
+                >
+                  <MIcon
+                    size={12}
+                    className={active ? 'text-white' : m.textCls}
+                  />
+                  <span>{m.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Destino do vínculo: Nova Atividade (só tempo + disciplina) ou Atividade Existente */}
         <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#16181d] border border-white/[0.08]">
           <button
@@ -563,23 +594,7 @@ export function PendingCompletionDialog({
         {(linkMode === 'existing_activity' || showExtraDetails) && (
           <div className="space-y-3 rounded-xl border border-white/[0.07] bg-[#181a1f] p-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-5">
-                <label className="block text-[11px] text-slate-400 mb-1">
-                  Humor ao concluir
-                </label>
-                <select
-                  value={moodAfter}
-                  onChange={(e) => setMoodAfter(e.target.value as StudyMoodType)}
-                  className="w-full h-9 px-2.5 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs text-white"
-                >
-                  {STUDY_MOOD_OPTIONS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-3">
+              <div className="sm:col-span-6">
                 <label className="block text-[11px] text-slate-400 mb-1">
                   Foco (1–5)
                 </label>
@@ -601,7 +616,7 @@ export function PendingCompletionDialog({
                   ))}
                 </div>
               </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <label className="block text-[11px] text-slate-400 mb-1">
                   Questões (opc.)
                 </label>
@@ -614,7 +629,7 @@ export function PendingCompletionDialog({
                   className="w-full h-9 px-2.5 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs font-mono text-white"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <label className="block text-[11px] text-slate-400 mb-1">
                   Acertos (opc.)
                 </label>
@@ -905,8 +920,8 @@ export function PendingCompletionDialog({
                 className="text-[11px] text-slate-400 hover:text-sky-300 transition-colors"
               >
                 {showExtraDetails
-                  ? 'Ocultar detalhes extras (humor, foco, questões)'
-                  : '+ Adicionar humor, foco, questões ou anotações (opcional)'}
+                  ? 'Ocultar detalhes extras (foco, questões, objetivo)'
+                  : '+ Adicionar foco, questões, objetivo ou anotações (opcional)'}
               </button>
             </div>
 

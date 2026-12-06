@@ -397,11 +397,75 @@ function StudyActivityFormContent({
             </div>
           </div>
 
-          {/* 1. Disciplina (Pills clicáveis) */}
+          {/* 1. Humor & Foco (vem antes de todos os campos no registro) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 rounded-xl bg-[#090f1d] border border-white/[0.08] p-4">
+            <div className="lg:col-span-7 space-y-2">
+              <label className="block text-xs font-medium text-slate-200">
+                1. Humor / Estado Mental *
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {STUDY_MOOD_OPTIONS.map((m) => {
+                  const active = mood === m.id;
+                  const MIcon = MOOD_GAME_META[m.id].Icon;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setMood(m.id)}
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                        active
+                          ? 'border-blue-500 bg-blue-500/20 text-white'
+                          : 'border-white/[0.08] bg-[#111726] text-slate-300 hover:border-white/[0.18]'
+                      }`}
+                    >
+                      <MIcon
+                        size={12}
+                        className={active ? 'text-white' : m.textCls}
+                      />
+                      <span>{m.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 space-y-2">
+              <label className="block text-xs font-medium text-slate-200">
+                Nível de Foco
+              </label>
+              <div className="grid grid-cols-5 gap-1.5">
+                {STUDY_FOCUS_OPTIONS.map((f) => {
+                  const active = focus === f.level;
+                  return (
+                    <button
+                      key={f.level}
+                      type="button"
+                      onClick={() => setFocus(f.level)}
+                      title={f.label}
+                      className={`py-1.5 px-1 rounded-lg border text-center transition-all ${
+                        active
+                          ? `${f.badgeCls} ring-1 ring-white/30 font-semibold`
+                          : 'border-white/[0.08] bg-[#111726] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <span className="block text-xs font-mono">
+                        {f.shortLabel}
+                      </span>
+                      <span className="block text-[9px] truncate">
+                        {f.label.split(' ')[0]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Disciplina (Pills clicáveis) */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-medium text-slate-200">
-                1. Disciplina *
+                2. Disciplina *
               </label>
               {selectedDiscipline && (
                 <span className="text-[11px] text-slate-400">
@@ -454,11 +518,11 @@ function StudyActivityFormContent({
             )}
           </div>
 
-          {/* 2. Assunto com sugestões inteligentes */}
+          {/* 3. Assunto com sugestões inteligentes */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-medium text-slate-200">
-                2. Assunto / Tópico *
+                3. Assunto / Tópico *
               </label>
               {subject.trim() &&
                 !isSubjectAlreadySavedInDisc &&
@@ -483,7 +547,6 @@ function StudyActivityFormContent({
               onChange={(e) => setSubject(e.target.value)}
               placeholder="Ex: Sistema Financeiro Nacional, Crase, Juros Compostos..."
               className="w-full rounded-xl bg-[#090f1d] border border-white/[0.12] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              autoFocus
             />
 
             {subjectSuggestions.length > 0 && (
@@ -513,10 +576,10 @@ function StudyActivityFormContent({
             )}
           </div>
 
-          {/* 3. Tipo de Bloco (4 cards visuais) */}
+          {/* 4. Tipo de Bloco (4 cards visuais) */}
           <div className="space-y-2">
             <label className="block text-xs font-medium text-slate-200">
-              3. Tipo de Bloco
+              4. Tipo de Bloco
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {STUDY_BLOCK_OPTIONS.map((b) => {
@@ -764,71 +827,7 @@ function StudyActivityFormContent({
             </div>
           </div>
 
-          {/* 5. Humor & Foco (botões visuais) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-7 space-y-2">
-              <label className="block text-xs font-medium text-slate-200">
-                4. Humor / Estado Mental
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {STUDY_MOOD_OPTIONS.map((m) => {
-                  const active = mood === m.id;
-                  const MIcon = MOOD_GAME_META[m.id].Icon;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setMood(m.id)}
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
-                        active
-                          ? 'border-blue-500 bg-blue-500/20 text-white'
-                          : 'border-white/[0.08] bg-[#090f1d] text-slate-300 hover:border-white/[0.18]'
-                      }`}
-                    >
-                      <MIcon
-                        size={12}
-                        className={active ? 'text-white' : m.textCls}
-                      />
-                      <span>{m.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="lg:col-span-5 space-y-2">
-              <label className="block text-xs font-medium text-slate-200">
-                Nível de Foco
-              </label>
-              <div className="grid grid-cols-5 gap-1.5">
-                {STUDY_FOCUS_OPTIONS.map((f) => {
-                  const active = focus === f.level;
-                  return (
-                    <button
-                      key={f.level}
-                      type="button"
-                      onClick={() => setFocus(f.level)}
-                      title={f.label}
-                      className={`py-1.5 px-1 rounded-lg border text-center transition-all ${
-                        active
-                          ? `${f.badgeCls} ring-1 ring-white/30 font-semibold`
-                          : 'border-white/[0.08] bg-[#090f1d] text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      <span className="block text-xs font-mono">
-                        {f.shortLabel}
-                      </span>
-                      <span className="block text-[9px] truncate">
-                        {f.label.split(' ')[0]}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* 6. Objetivo & Observações */}
+          {/* 5. Objetivo & Observações */}
           <div className="space-y-3">
             <div className="space-y-2">
               <label className="text-xs font-medium text-slate-200 inline-flex items-center gap-1.5">

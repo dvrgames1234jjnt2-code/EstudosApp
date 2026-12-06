@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  CalendarClock,
+  Check,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -44,6 +46,7 @@ import penguinEstudoImg from '@/assets/images/penguin_block_estudo_1796570794845
 import penguinQuestoesImg from '@/assets/images/penguin_block_questoes_1796570795926.jpg';
 import penguinRetomadaImg from '@/assets/images/penguin_block_retomada_1796570796340.jpg';
 import StudyActivityFormModal from './StudyActivityFormModal';
+import { MOOD_GAME_META } from './studyPlannerGameUi';
 
 const BLOCK_CARD_VISUALS: Record<
   StudyBlockType,
@@ -212,13 +215,15 @@ export default function StudyExecutionAndHistoryView({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Filtros do histórico
+  // Filtros do histórico e separação de programadas
   const [historySearch, setHistorySearch] = useState('');
   const [historyDiscFilter, setHistoryDiscFilter] = useState<string>('all');
   const [historyBlockFilter, setHistoryBlockFilter] = useState<StudyBlockType | 'all'>('all');
+  const [historyScope, setHistoryScope] = useState<'all' | 'planned' | 'completed'>('all');
 
   // Modal melhorado de registro/edição no histórico
   const [activityModalOpen, setActivityModalOpen] = useState(false);
+  const [activityModalMode, setActivityModalMode] = useState<'completed' | 'planned'>('completed');
   const [editingActivity, setEditingActivity] = useState<StudyActivityRecord | null>(null);
 
   const activeDisciplines = useMemo(
@@ -502,8 +507,17 @@ export default function StudyExecutionAndHistoryView({
     }
   };
 
+  const todayKey = useMemo(() => formatLocalDateKey(new Date()), []);
+
   const openEditRecord = (act: StudyActivityRecord) => {
     setEditingActivity(act);
+    setActivityModalMode(act.actualDate ? 'completed' : 'planned');
+    setActivityModalOpen(true);
+  };
+
+  const openNewRecord = (mode: 'completed' | 'planned') => {
+    setEditingActivity(null);
+    setActivityModalMode(mode);
     setActivityModalOpen(true);
   };
 
@@ -523,6 +537,28 @@ export default function StudyExecutionAndHistoryView({
     });
   }, [activities, historySearch, historyDiscFilter, historyBlockFilter]);
 
+  const plannedActivities = useMemo(() => {
+    return filteredActivities
+      .filter((act) => !act.actualDate)
+      .sort((a, b) => {
+        const da = a.plannedDate || '9999-12-31';
+        const db = b.plannedDate || '9999-12-31';
+        if (da !== db) return da.localeCompare(db);
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+  }, [filteredActivities]);
+
+  const completedActivities = useMemo(() => {
+    return filteredActivities
+      .filter((act) => Boolean(act.actualDate))
+      .sort((a, b) => {
+        const da = a.actualDate || '';
+        const db = b.actualDate || '';
+        if (da !== db) return db.localeCompare(da);
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+  }, [filteredActivities]);
+
   const historySummary = useMemo(() => {
     let totalSeconds = 0;
     const byBlock: Record<StudyBlockType, number> = {
@@ -531,12 +567,18 @@ export default function StudyExecutionAndHistoryView({
       questoes: 0,
       retomada: 0,
     };
-    for (const act of filteredActivities) {
+    for (const act of completedActivities) {
       totalSeconds += act.durationSeconds || 0;
       byBlock[act.blockType] = (byBlock[act.blockType] || 0) + 1;
     }
-    return { totalSeconds, byBlock, count: filteredActivities.length };
-  }, [filteredActivities]);
+    return {
+      totalSeconds,
+      byBlock,
+      completedCount: completedActivities.length,
+      plannedCount: plannedActivities.length,
+      count: filteredActivities.length,
+    };
+  }, [filteredActivities, completedActivities, plannedActivities]);
 
   return (
     <div className="space-y-6">
@@ -865,23 +907,36 @@ export default function StudyExecutionAndHistoryView({
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-              <div className="md:col-span-3">
-                <label className="block text-[11px] text-slate-400 mb-1">Humor</label>
-                <select
-                  value={mood}
-                  onChange={(e) => setMood(e.target.value as StudyMoodType)}
-                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-3 py-2 text-xs text-white focus:outline-none"
-                >
-                  {STUDY_MOOD_OPTIONS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
+            {/* Humor vem antes de todos no registro */}
+            <div className="space-y-2 rounded-lg bg-[#11151d] border border-white/[0.07] p-3">
+              <label className="block text-[11px] font-medium text-slate-200">
+                Humor *
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {STUDY_MOOD_OPTIONS.map((m) => {
+                  const active = mood === m.id;
+                  const MIcon = MOOD_GAME_META[m.id].Icon;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setMood(m.id)}
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                        active
+                          ? 'border-blue-500 bg-blue-500/20 text-white'
+                          : 'border-white/[0.08] bg-[#202020] text-slate-300 hover:border-white/[0.18]'
+                      }`}
+                    >
+                      <MIcon size={12} className={active ? 'text-white' : m.textCls} />
+                      <span>{m.label}</span>
+                    </button>
+                  );
+                })}
               </div>
+            </div>
 
-              <div className="md:col-span-3">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <div className="md:col-span-4">
                 <label className="block text-[11px] text-slate-400 mb-1">Foco (1–5)</label>
                 <div className="grid grid-cols-5 gap-1">
                   {STUDY_FOCUS_OPTIONS.map((f) => (
@@ -902,7 +957,7 @@ export default function StudyExecutionAndHistoryView({
                 </div>
               </div>
 
-              <div className="md:col-span-3">
+              <div className="md:col-span-5">
                 <label className="block text-[11px] text-slate-400 mb-1">Objetivo</label>
                 <input
                   type="text"
@@ -1007,209 +1062,393 @@ export default function StudyExecutionAndHistoryView({
         )}
       </section>
 
-      {/* ── HISTÓRICO INDEPENDENTE DE ATIVIDADES ── */}
-      <section className="rounded-xl bg-[#202020] border border-white/[0.07] p-5 space-y-4">
+      {/* ── ATIVIDADES PROGRAMADAS + HISTÓRICO DE REALIZADAS (SEPARADOS) ── */}
+      <section className="rounded-xl bg-[#202020] border border-white/[0.07] p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
               <History size={15} className="text-amber-400" />
-              Histórico de Atividades
+              Atividades Programadas &amp; Histórico
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Registro independente de tudo que foi efetivamente executado.
+              Veja suas atividades programadas separadamente do histórico realizado.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {activeDisciplines.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingActivity(null);
-                  setActivityModalOpen(true);
-                }}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Plus size={13} />
-                <span>Registrar / Programar</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => openNewRecord('planned')}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-200 text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <CalendarClock size={13} />
+                  <span>Programar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openNewRecord('completed')}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <Plus size={13} />
+                  <span>Registrar Realizada</span>
+                </button>
+              </>
             )}
             <span className="px-2.5 py-1 rounded-md bg-[#16181d] border border-white/[0.07] text-slate-300">
-              {historySummary.count} registros ·{' '}
+              {historySummary.completedCount} realizadas ·{' '}
               <strong className="text-white">
                 {formatDurationSeconds(historySummary.totalSeconds)}
               </strong>
             </span>
-            {STUDY_BLOCK_OPTIONS.map((b) => (
-              <span
-                key={b.id}
-                className={`px-2 py-0.5 rounded-md border text-[11px] ${b.badgeCls}`}
-              >
-                {b.label}: {historySummary.byBlock[b.id] || 0}
-              </span>
-            ))}
           </div>
         </div>
 
-        {/* Filtros */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <div className="relative">
-            <Search
-              size={13}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
-            />
-            <input
-              type="text"
-              value={historySearch}
-              onChange={(e) => setHistorySearch(e.target.value)}
-              placeholder="Buscar por assunto ou disciplina..."
-              className="w-full rounded-lg bg-[#16181d] border border-white/[0.09] pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none"
-            />
+        {/* Barra de visão separada + filtros */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="inline-flex rounded-xl bg-[#16181d] border border-white/[0.08] p-1 text-xs shrink-0 self-start">
+            <button
+              type="button"
+              onClick={() => setHistoryScope('all')}
+              className={`px-3 py-1 rounded-lg font-medium transition-colors ${
+                historyScope === 'all'
+                  ? 'bg-white/[0.12] text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Separadas ({historySummary.count})
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryScope('planned')}
+              className={`px-3 py-1 rounded-lg font-medium inline-flex items-center gap-1.5 transition-colors ${
+                historyScope === 'planned'
+                  ? 'bg-amber-500/25 text-amber-200 border border-amber-400/35'
+                  : 'text-slate-400 hover:text-amber-200'
+              }`}
+            >
+              <CalendarClock size={12} />
+              <span>Programadas ({historySummary.plannedCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryScope('completed')}
+              className={`px-3 py-1 rounded-lg font-medium inline-flex items-center gap-1.5 transition-colors ${
+                historyScope === 'completed'
+                  ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/35'
+                  : 'text-slate-400 hover:text-emerald-200'
+              }`}
+            >
+              <CheckCircle2 size={12} />
+              <span>Realizadas ({historySummary.completedCount})</span>
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Filter size={13} className="text-slate-500 shrink-0" />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-1">
+            <div className="relative">
+              <Search
+                size={13}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+              />
+              <input
+                type="text"
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder="Buscar por assunto ou disciplina..."
+                className="w-full rounded-lg bg-[#16181d] border border-white/[0.09] pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Filter size={13} className="text-slate-500 shrink-0" />
+              <select
+                value={historyDiscFilter}
+                onChange={(e) => setHistoryDiscFilter(e.target.value)}
+                className="w-full rounded-lg bg-[#16181d] border border-white/[0.09] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
+              >
+                <option value="all">Todas as disciplinas</option>
+                {disciplines.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <select
-              value={historyDiscFilter}
-              onChange={(e) => setHistoryDiscFilter(e.target.value)}
+              value={historyBlockFilter}
+              onChange={(e) => setHistoryBlockFilter(e.target.value as StudyBlockType | 'all')}
               className="w-full rounded-lg bg-[#16181d] border border-white/[0.09] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
             >
-              <option value="all">Todas as disciplinas</option>
-              {disciplines.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
+              <option value="all">Todos os blocos</option>
+              {STUDY_BLOCK_OPTIONS.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label}
                 </option>
               ))}
             </select>
           </div>
-
-          <select
-            value={historyBlockFilter}
-            onChange={(e) => setHistoryBlockFilter(e.target.value as StudyBlockType | 'all')}
-            className="w-full rounded-lg bg-[#16181d] border border-white/[0.09] px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none"
-          >
-            <option value="all">Todos os blocos</option>
-            {STUDY_BLOCK_OPTIONS.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.label}
-              </option>
-            ))}
-          </select>
         </div>
 
-        {filteredActivities.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/[0.1] p-8 text-center text-xs text-slate-400">
-            Nenhuma atividade registrada ainda. Inicie o cronômetro acima para gerar seu primeiro
-            registro no histórico.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-white/[0.08] text-slate-400">
-                  <th className="py-2 pr-3 font-medium">Disciplina</th>
-                  <th className="py-2 pr-3 font-medium">Assunto</th>
-                  <th className="py-2 pr-3 font-medium">Bloco</th>
-                  <th className="py-2 pr-3 font-medium">Tempo</th>
-                  <th className="py-2 pr-3 font-medium">Humor</th>
-                  <th className="py-2 pr-3 font-medium">Objetivo</th>
-                  <th className="py-2 pr-3 font-medium">Planejada</th>
-                  <th className="py-2 pr-3 font-medium">Realizada</th>
-                  <th className="py-2 text-right font-medium">Ações</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.05]">
-                {filteredActivities.map((act) => {
+        {/* ── BLOCO SEPARADO: ATIVIDADES PROGRAMADAS ── */}
+        {(historyScope === 'all' || historyScope === 'planned') && (
+          <div className="rounded-xl bg-[#161a24] border border-amber-500/25 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CalendarClock size={15} className="text-amber-300" />
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-amber-200">
+                  Atividades Programadas ({plannedActivities.length})
+                </h4>
+              </div>
+              {activeDisciplines.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openNewRecord('planned')}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[11px] font-medium text-amber-200 inline-flex items-center gap-1"
+                >
+                  <Plus size={12} />
+                  <span>Nova Programada</span>
+                </button>
+              )}
+            </div>
+
+            {plannedActivities.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-amber-400/20 px-4 py-4 text-center text-xs text-slate-400">
+                Nenhuma atividade programada encontrada.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {plannedActivities.map((act) => {
                   const disc = disciplineById.get(act.disciplineId);
                   const colorMeta = getDisciplineColorMeta(disc?.color);
                   const blockMeta = getStudyBlockMeta(act.blockType);
                   const moodMeta = getMoodMeta(act.mood);
                   return (
-                    <tr key={act.id} className="hover:bg-white/[0.02]">
-                      <td className="py-2.5 pr-3">
-                        <div className="flex items-center gap-2">
-                          <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`} />
-                          <span className="font-medium text-white">
-                            {disc?.name ?? act.disciplineName}
+                    <div
+                      key={act.id}
+                      className="rounded-xl bg-[#121620] border border-white/[0.07] hover:border-amber-400/35 p-3.5 flex flex-col justify-between gap-3 transition-colors"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`} />
+                            <span className="text-xs font-semibold text-white truncate">
+                              {disc?.name ?? act.disciplineName}
+                            </span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-md border border-amber-400/35 bg-amber-500/10 text-[10px] text-amber-200 shrink-0 tabular-nums">
+                            {act.plannedDate
+                              ? `Prog. ${formatDateBrShort(act.plannedDate)}`
+                              : 'Sem data'}
                           </span>
                         </div>
-                      </td>
-                      <td className="py-2.5 pr-3 text-slate-200">
-                        <div>{act.subject}</div>
-                        {act.notes && (
-                          <div className="text-[11px] text-slate-500 truncate max-w-[220px]">
-                            {act.notes}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <span className={`px-2 py-0.5 rounded-full border text-[11px] ${blockMeta.badgeCls}`}>
-                          {blockMeta.label}
-                        </span>
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono text-white">
-                        {act.durationSeconds > 0 ? (
-                          formatDurationSeconds(act.durationSeconds)
-                        ) : (
-                          <span className="font-sans text-xs text-slate-500">Não iniciado</span>
-                        )}
-                      </td>
-                      <td className={`py-2.5 pr-3 ${moodMeta.textCls}`}>{moodMeta.label}</td>
-                      <td className="py-2.5 pr-3 text-slate-300 max-w-[200px] truncate">
-                        {act.objective || '—'}
-                      </td>
-                      <td className="py-2.5 pr-3 text-slate-400">
-                        {formatDateBrShort(act.plannedDate)}
-                      </td>
-                      <td className="py-2.5 pr-3 text-slate-200">
-                        {act.actualDate ? (
-                          formatDateBrShort(act.actualDate)
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-md border border-amber-400/35 bg-amber-500/10 text-[10px] font-light text-amber-200">
-                            Programada
+
+                        <div className="text-xs font-medium text-slate-200 truncate">
+                          {act.subject}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                          <span className={`px-2 py-0.5 rounded-full border text-[10px] ${blockMeta.badgeCls}`}>
+                            {blockMeta.label}
                           </span>
+                          <span>
+                            {act.durationSeconds > 0
+                              ? `Meta: ${formatDurationSeconds(act.durationSeconds)}`
+                              : 'Tempo livre'}
+                          </span>
+                          <span className={moodMeta.textCls}>· {moodMeta.label}</span>
+                        </div>
+
+                        {act.objective && (
+                          <p className="text-[11px] text-slate-400 truncate">
+                            Obj: {act.objective}
+                          </p>
                         )}
-                      </td>
-                      <td className="py-2.5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          {onStartTimerForActivity && (
-                            <button
-                              type="button"
-                              onClick={() => onStartTimerForActivity(act)}
-                              className={`p-1.5 rounded transition-colors ${
-                                activeTimerActivityId === act.id
-                                  ? 'text-sky-300 bg-sky-500/20'
-                                  : 'text-emerald-300 hover:bg-emerald-500/15'
-                              }`}
-                              title="Vincular e iniciar cronômetro"
-                            >
-                              <Timer size={13} />
-                            </button>
-                          )}
-                          {onUpdateActivity && (
-                            <button
-                              type="button"
-                              onClick={() => openEditRecord(act)}
-                              className="p-1.5 rounded text-slate-400 hover:text-sky-300 hover:bg-sky-500/10"
-                              title="Editar registro"
-                            >
-                              <Pencil size={13} />
-                            </button>
-                          )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-white/[0.06]">
+                        {onStartTimerForActivity && (
                           <button
                             type="button"
-                            onClick={() => onDeleteActivity(act.id)}
-                            className="p-1.5 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"
-                            title="Excluir registro"
+                            onClick={() => onStartTimerForActivity(act)}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 transition-colors ${
+                              activeTimerActivityId === act.id
+                                ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                                : 'border-sky-500/30 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200'
+                            }`}
                           >
-                            <Trash2 size={13} />
+                            <Timer size={12} />
+                            <span>Iniciar</span>
                           </button>
-                        </div>
-                      </td>
-                    </tr>
+                        )}
+                        {onUpdateActivity && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdateActivity(act.id, { actualDate: todayKey })}
+                            className="px-2.5 py-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-[11px] font-medium text-emerald-200 inline-flex items-center gap-1"
+                          >
+                            <Check size={12} />
+                            <span>Concluir hoje</span>
+                          </button>
+                        )}
+                        {onUpdateActivity && (
+                          <button
+                            type="button"
+                            onClick={() => openEditRecord(act)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-sky-300 hover:bg-sky-500/10"
+                            title="Editar atividade programada"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onDeleteActivity(act.id)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"
+                          title="Excluir atividade"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── BLOCO SEPARADO: HISTÓRICO DE ATIVIDADES REALIZADAS ── */}
+        {(historyScope === 'all' || historyScope === 'completed') && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 size={15} className="text-emerald-400" />
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-emerald-200">
+                  Histórico de Realizadas ({completedActivities.length})
+                </h4>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {STUDY_BLOCK_OPTIONS.map((b) => (
+                  <span
+                    key={b.id}
+                    className={`px-2 py-0.5 rounded-md border text-[11px] ${b.badgeCls}`}
+                  >
+                    {b.label}: {historySummary.byBlock[b.id] || 0}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {completedActivities.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-white/[0.1] p-8 text-center text-xs text-slate-400">
+                Nenhuma atividade realizada encontrada. Inicie o cronômetro acima ou conclua uma atividade programada.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-white/[0.08] text-slate-400">
+                      <th className="py-2 pr-3 font-medium">Disciplina</th>
+                      <th className="py-2 pr-3 font-medium">Assunto</th>
+                      <th className="py-2 pr-3 font-medium">Bloco</th>
+                      <th className="py-2 pr-3 font-medium">Tempo</th>
+                      <th className="py-2 pr-3 font-medium">Humor</th>
+                      <th className="py-2 pr-3 font-medium">Objetivo</th>
+                      <th className="py-2 pr-3 font-medium">Planejada</th>
+                      <th className="py-2 pr-3 font-medium">Realizada</th>
+                      <th className="py-2 text-right font-medium">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.05]">
+                    {completedActivities.map((act) => {
+                      const disc = disciplineById.get(act.disciplineId);
+                      const colorMeta = getDisciplineColorMeta(disc?.color);
+                      const blockMeta = getStudyBlockMeta(act.blockType);
+                      const moodMeta = getMoodMeta(act.mood);
+                      return (
+                        <tr key={act.id} className="hover:bg-white/[0.02]">
+                          <td className="py-2.5 pr-3">
+                            <div className="flex items-center gap-2">
+                              <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`} />
+                              <span className="font-medium text-white">
+                                {disc?.name ?? act.disciplineName}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 pr-3 text-slate-200">
+                            <div>{act.subject}</div>
+                            {act.notes && (
+                              <div className="text-[11px] text-slate-500 truncate max-w-[220px]">
+                                {act.notes}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <span className={`px-2 py-0.5 rounded-full border text-[11px] ${blockMeta.badgeCls}`}>
+                              {blockMeta.label}
+                            </span>
+                          </td>
+                          <td className="py-2.5 pr-3 font-mono text-white">
+                            {act.durationSeconds > 0 ? (
+                              formatDurationSeconds(act.durationSeconds)
+                            ) : (
+                              <span className="font-sans text-xs text-slate-500">Não iniciado</span>
+                            )}
+                          </td>
+                          <td className={`py-2.5 pr-3 ${moodMeta.textCls}`}>{moodMeta.label}</td>
+                          <td className="py-2.5 pr-3 text-slate-300 max-w-[200px] truncate">
+                            {act.objective || '—'}
+                          </td>
+                          <td className="py-2.5 pr-3 text-slate-400">
+                            {formatDateBrShort(act.plannedDate)}
+                          </td>
+                          <td className="py-2.5 pr-3 text-slate-200">
+                            {formatDateBrShort(act.actualDate)}
+                          </td>
+                          <td className="py-2.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              {onStartTimerForActivity && (
+                                <button
+                                  type="button"
+                                  onClick={() => onStartTimerForActivity(act)}
+                                  className={`p-1.5 rounded transition-colors ${
+                                    activeTimerActivityId === act.id
+                                      ? 'text-sky-300 bg-sky-500/20'
+                                      : 'text-emerald-300 hover:bg-emerald-500/15'
+                                  }`}
+                                  title="Vincular e iniciar cronômetro"
+                                >
+                                  <Timer size={13} />
+                                </button>
+                              )}
+                              {onUpdateActivity && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditRecord(act)}
+                                  className="p-1.5 rounded text-slate-400 hover:text-sky-300 hover:bg-sky-500/10"
+                                  title="Editar registro"
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onDeleteActivity(act.id)}
+                                className="p-1.5 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"
+                                title="Excluir registro"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -1219,6 +1458,7 @@ export default function StudyExecutionAndHistoryView({
         disciplines={disciplines}
         activities={activities}
         initialDisciplineId={selectedDiscId || undefined}
+        initialMode={activityModalMode}
         editingActivity={editingActivity}
         onClose={() => {
           setActivityModalOpen(false);

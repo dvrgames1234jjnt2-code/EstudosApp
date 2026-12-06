@@ -4,7 +4,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   BarChart3,
+  CalendarClock,
   Check,
+  CheckCircle2,
   Edit3,
   History,
   ImagePlus,
@@ -121,6 +123,7 @@ export default function StudyBenchWorkspace({
 
   // Filtros do histórico (por padrão filtra pela matéria selecionada no carrossel)
   const [onlySelectedDiscipline, setOnlySelectedDiscipline] = useState(true);
+  const [benchListFilter, setBenchListFilter] = useState<'all' | 'planned' | 'completed'>('all');
 
   const resizeImageFileToDataUrl = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -301,6 +304,28 @@ export default function StudyBenchWorkspace({
       return true;
     });
   }, [activities, onlySelectedDiscipline, selectedDiscipline]);
+
+  const plannedBenchActivities = useMemo(
+    () =>
+      filteredActivities
+        .filter((a) => !a.actualDate)
+        .sort((a, b) => (a.plannedDate || '9999-12-31').localeCompare(b.plannedDate || '9999-12-31')),
+    [filteredActivities]
+  );
+
+  const completedBenchActivities = useMemo(
+    () =>
+      filteredActivities
+        .filter((a) => Boolean(a.actualDate))
+        .sort((a, b) => (b.actualDate || '').localeCompare(a.actualDate || '')),
+    [filteredActivities]
+  );
+
+  const displayedBenchActivities = useMemo(() => {
+    if (benchListFilter === 'planned') return plannedBenchActivities;
+    if (benchListFilter === 'completed') return completedBenchActivities;
+    return filteredActivities;
+  }, [benchListFilter, filteredActivities, plannedBenchActivities, completedBenchActivities]);
 
   const comparativeRows = useMemo(() => {
     const map = new Map<
@@ -1147,13 +1172,19 @@ export default function StudyBenchWorkspace({
         }
       />
 
-      {/* ── LINHA INFERIOR: HISTÓRICO RECENTE LIMPO (7 COLS) + RESUMO GERAL (5 COLS) ── */}
+      {/* ── LINHA INFERIOR: HISTÓRICO & PROGRAMADAS (7 COLS) + RESUMO GERAL (5 COLS) ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <section className="lg:col-span-7 card-editorial p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 flex-wrap">
               <History size={15} className="text-amber-300/90" />
-              <h3 className="text-sm font-light tracking-tight text-white">Histórico Recente</h3>
+              <h3 className="text-sm font-light tracking-tight text-white">
+                {benchListFilter === 'planned'
+                  ? 'Atividades Programadas'
+                  : benchListFilter === 'completed'
+                  ? 'Atividades Realizadas'
+                  : 'Histórico Recente'}
+              </h3>
               <button
                 type="button"
                 onClick={() => setOnlySelectedDiscipline((v) => !v)}
@@ -1165,16 +1196,26 @@ export default function StudyBenchWorkspace({
               </button>
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 flex-wrap">
               {activeDisciplines.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => openNewActivityForm('completed')}
-                  className="btn-carton px-3 py-1 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-xs font-light text-emerald-200 inline-flex items-center gap-1.5"
-                >
-                  <Plus size={12} />
-                  Registrar / Programar
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => openNewActivityForm('planned')}
+                    className="btn-carton px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/40 text-xs font-light text-amber-200 inline-flex items-center gap-1"
+                  >
+                    <CalendarClock size={12} />
+                    Programar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openNewActivityForm('completed')}
+                    className="btn-carton px-2.5 py-1 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-xs font-light text-emerald-200 inline-flex items-center gap-1"
+                  >
+                    <Plus size={12} />
+                    Registrar
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -1186,9 +1227,52 @@ export default function StudyBenchWorkspace({
             </div>
           </div>
 
-        {filteredActivities.length === 0 ? (
+          {/* Separador: Todas / Programadas / Realizadas */}
+          <div className="inline-flex rounded-xl bg-[#090e1a] border border-white/[0.08] p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setBenchListFilter('all')}
+              className={`px-2.5 py-1 rounded-lg transition-colors ${
+                benchListFilter === 'all'
+                  ? 'bg-white/[0.12] text-white font-medium'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Todas ({filteredActivities.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setBenchListFilter('planned')}
+              className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 transition-colors ${
+                benchListFilter === 'planned'
+                  ? 'bg-amber-500/25 text-amber-200 font-medium'
+                  : 'text-slate-400 hover:text-amber-200'
+              }`}
+            >
+              <CalendarClock size={11} />
+              <span>Programadas ({plannedBenchActivities.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBenchListFilter('completed')}
+              className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 transition-colors ${
+                benchListFilter === 'completed'
+                  ? 'bg-emerald-500/25 text-emerald-200 font-medium'
+                  : 'text-slate-400 hover:text-emerald-200'
+              }`}
+            >
+              <CheckCircle2 size={11} />
+              <span>Realizadas ({completedBenchActivities.length})</span>
+            </button>
+          </div>
+
+        {displayedBenchActivities.length === 0 ? (
           <p className="text-xs font-light text-slate-500 py-8 text-center">
-            Nenhuma atividade registrada ainda.
+            {benchListFilter === 'planned'
+              ? 'Nenhuma atividade programada ainda.'
+              : benchListFilter === 'completed'
+              ? 'Nenhuma atividade realizada ainda.'
+              : 'Nenhuma atividade registrada ainda.'}
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -1205,7 +1289,7 @@ export default function StudyBenchWorkspace({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
-                {filteredActivities.slice(0, 6).map((act) => {
+                {displayedBenchActivities.slice(0, benchListFilter === 'all' ? 6 : 12).map((act) => {
                   const disc = disciplines.find((d) => d.id === act.disciplineId);
                   const blockMeta = getStudyBlockMeta(act.blockType);
                   const durationSec = act.durationSeconds || 0;
@@ -1334,14 +1418,32 @@ export default function StudyBenchWorkspace({
               <span className="block text-xl font-extralight tracking-tight text-white">{activeDisciplines.length}</span>
               <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Disciplinas</span>
             </div>
-            <div className="card-carton bg-[#0b1222] p-3 text-center">
+            <button
+              type="button"
+              onClick={() =>
+                setBenchListFilter((cur) => (cur === 'completed' ? 'all' : 'completed'))
+              }
+              className={`card-carton bg-[#0b1222] p-3 text-center transition-all ${
+                benchListFilter === 'completed' ? 'ring-1 ring-emerald-400/70' : 'hover:border-white/[0.15]'
+              }`}
+              title="Filtrar atividades realizadas"
+            >
               <span className="block text-xl font-extralight tracking-tight text-emerald-300">{metrics.completedCount}</span>
               <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Realizadas</span>
-            </div>
-            <div className="card-carton bg-[#0b1222] p-3 text-center">
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setBenchListFilter((cur) => (cur === 'planned' ? 'all' : 'planned'))
+              }
+              className={`card-carton bg-[#0b1222] p-3 text-center transition-all ${
+                benchListFilter === 'planned' ? 'ring-1 ring-amber-400/70' : 'hover:border-white/[0.15]'
+              }`}
+              title="Filtrar atividades programadas"
+            >
               <span className="block text-xl font-extralight tracking-tight text-amber-300">{metrics.plannedCount}</span>
               <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Programadas</span>
-            </div>
+            </button>
             <div className="card-carton bg-[#0b1222] p-3 text-center">
               <span className="block text-xl font-extralight tracking-tight text-sky-300">
                 {formatDurationSeconds(weeklySummary.totalAllSec)}
