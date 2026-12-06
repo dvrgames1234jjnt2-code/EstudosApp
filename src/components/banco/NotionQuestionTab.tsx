@@ -173,6 +173,67 @@ const KNOWN_CADERNO_CATALOG: Record<string, { nome: string; materia: string; ord
 };
 
 const LOCAL_NOTION_BLOCKS_KEY = "notion_blocks_local_fallback_v1";
+const LOCAL_CADERNO_OVERRIDES_KEY = "notion_caderno_overrides_v1";
+
+type CadernoOverride = {
+  nome: string;
+  materia?: string;
+  descricao?: string;
+  updatedAt: number;
+};
+
+function readCadernoOverrides(): Record<string, CadernoOverride> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(LOCAL_CADERNO_OVERRIDES_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeCadernoOverride(cleanBlockId: string, patch: Omit<CadernoOverride, "updatedAt">) {
+  if (typeof window === "undefined" || !cleanBlockId) return;
+  try {
+    const current = readCadernoOverrides();
+    current[cleanBlockId] = { ...patch, updatedAt: Date.now() };
+    window.localStorage.setItem(LOCAL_CADERNO_OVERRIDES_KEY, JSON.stringify(current));
+  } catch {}
+}
+
+function clearCadernoOverride(cleanBlockId: string) {
+  if (typeof window === "undefined" || !cleanBlockId) return;
+  try {
+    const current = readCadernoOverrides();
+    if (cleanBlockId in current) {
+      delete current[cleanBlockId];
+      window.localStorage.setItem(LOCAL_CADERNO_OVERRIDES_KEY, JSON.stringify(current));
+    }
+  } catch {}
+}
+
+function applyCadernoOverrides(
+  list: NotionBlockRow[],
+  remoteMeta?: Map<string, { nome?: string; materia?: string | null; descricao?: string | null }>
+): NotionBlockRow[] {
+  const localOverrides = readCadernoOverrides();
+  if ((!remoteMeta || remoteMeta.size === 0) && Object.keys(localOverrides).length === 0) {
+    return list;
+  }
+  return list.map((b) => {
+    const clean = extractNotionBlockId(String(b.block_id || b.id || "")).replace(/-/g, "").toLowerCase();
+    const rMeta = remoteMeta?.get(clean);
+    const lMeta = localOverrides[clean];
+    if (!rMeta && !lMeta) return b;
+    return {
+      ...b,
+      nome: lMeta?.nome ?? rMeta?.nome ?? b.nome,
+      materia: lMeta ? lMeta.materia : rMeta ? (rMeta.materia ?? undefined) : b.materia,
+      descricao: lMeta ? lMeta.descricao : rMeta ? (rMeta.descricao ?? undefined) : b.descricao,
+    };
+  });
+}
 
 function readLocalBlocksFallback(): NotionBlockRow[] {
   if (typeof window === "undefined") return [];
@@ -923,16 +984,25 @@ function setLocalNotionCache(key: string, data: any) {
   } catch (e) {}
 }
 
-function clearLocalNotionCache() {
+function clearLocalNotionCache(clearStructural = true) {
   try {
     if (typeof window !== "undefined") {
+      const shouldDelete = (k: string | null) => {
+        if (!k || !k.startsWith("notion_c_")) return false;
+        if (clearStructural) return true;
+        return (
+          k.startsWith("notion_c_ids_") ||
+          k.startsWith("notion_c_det_") ||
+          k.startsWith("notion_c_qfull_")
+        );
+      };
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const k = localStorage.key(i);
-        if (k && k.startsWith("notion_c_")) localStorage.removeItem(k);
+        if (shouldDelete(k)) localStorage.removeItem(k!);
       }
       for (let i = sessionStorage.length - 1; i >= 0; i--) {
         const k = sessionStorage.key(i);
-        if (k && k.startsWith("notion_c_")) sessionStorage.removeItem(k);
+        if (shouldDelete(k)) sessionStorage.removeItem(k!);
       }
     }
   } catch (e) {}
@@ -968,7 +1038,7 @@ async function setSupabaseNotionCache(key: string, data: any) {
   } catch (e) {}
 }
 
-export function clearNotionClientCache() {
+export function clearNotionClientCache(clearLocalStructural = true) {
   childrenCache.clear();
   childrenInFlight.clear();
   fullQuestaoCache.clear();
@@ -980,7 +1050,7 @@ export function clearNotionClientCache() {
   bancoIdsLoadedPromise = null;
   bancoIdsByRootCache.clear();
   bancoIdsByCasoCache.clear();
-  clearLocalNotionCache();
+  clearLocalNotionCache(clearLocalStructural);
 }
 
 function emitNotionIdChangeAlert(alert: NotionIdChangeAlert) {
@@ -5239,37 +5309,37 @@ function BlockViewer({
                 });
               }
 
-              // Reconcilia em background: remove casos/questões no Supabase que deixaram de existir neste bloco do Notion
-              const validCasoCleanIds = new Set(casosList.map(c => c.id.replace(/-/g, "")));
-              const validDirectQCleanIds = new Set(directRootQuestions.map(q => q.id.replace(/-/g, "")));
-              supabase
-                .from("notion_questoes_banco")
-                .select("id, caso_id, notion_last_edited_time")
-                .or(`bloco_raiz_id.eq.${block.block_id},bloco_raiz_id.eq.${blockUuid},bloco_raiz_id.eq.${clean}`)
-                .then(({ data: existingRows }) => {
-                  if (!existingRows || existingRows.length === 0) return;
-                  const staleIds = existingRows
-                    .filter((r: any) => {
-                      if (r.notion_last_edited_time === "local") return false;
-                      const rClean = String(r.id).replace(/-/g, "");
-                      const cClean = r.caso_id ? String(r.caso_id).replace(/-/g, "") : "";
-                      if (cClean && cClean !== clean && validCasoCleanIds.has(cClean)) return false;
-                      if ((!cClean || cClean === clean) && validDirectQCleanIds.has(rClean)) return false;
-                      return true;
-                    })
-                    .map((r: any) => r.id);
-                  if (staleIds.length > 0) {
-                    supabase.from("notion_questoes_banco").delete().in("id", staleIds).then(() => {
-                      bancoIdsLoadedPromise = null;
-                      questoesDoBlocoCache.delete(clean);
-                      questoesDetalhesCache.delete(clean);
-                      try {
-                        localStorage.removeItem(`notion_c_ids_${clean}`);
-                        localStorage.removeItem(`notion_c_det_${clean}`);
-                      } catch {}
-                    }, () => {});
-                  }
-                }, () => {});
+              // Reconcilia em background apenas questões diretas da raiz quando sincronizado forçadamente
+              if (forceFetch) {
+                const validDirectQCleanIds = new Set(directRootQuestions.map(q => q.id.replace(/-/g, "")));
+                supabase
+                  .from("notion_questoes_banco")
+                  .select("id, caso_id, notion_last_edited_time")
+                  .or(`bloco_raiz_id.eq.${block.block_id},bloco_raiz_id.eq.${blockUuid},bloco_raiz_id.eq.${clean}`)
+                  .then(({ data: existingRows }) => {
+                    if (!existingRows || existingRows.length === 0) return;
+                    const staleIds = existingRows
+                      .filter((r: any) => {
+                        if (r.notion_last_edited_time === "local") return false;
+                        const rClean = String(r.id).replace(/-/g, "");
+                        const cClean = r.caso_id ? String(r.caso_id).replace(/-/g, "") : "";
+                        if (cClean && cClean !== clean) return false;
+                        return !validDirectQCleanIds.has(rClean);
+                      })
+                      .map((r: any) => r.id);
+                    if (staleIds.length > 0) {
+                      supabase.from("notion_questoes_banco").delete().in("id", staleIds).then(() => {
+                        bancoIdsLoadedPromise = null;
+                        questoesDoBlocoCache.delete(clean);
+                        questoesDetalhesCache.delete(clean);
+                        try {
+                          localStorage.removeItem(`notion_c_ids_${clean}`);
+                          localStorage.removeItem(`notion_c_det_${clean}`);
+                        } catch {}
+                      }, () => {});
+                    }
+                  }, () => {});
+              }
 
               return casosList;
             })().catch((err: any) => {
@@ -6627,6 +6697,25 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
   const fetchBlocks = useCallback(async () => {
     setLoadingBlocks(true);
     try {
+      const remoteMetaMap = new Map<string, { nome?: string; materia?: string | null; descricao?: string | null }>();
+      if (isSupabaseConfigured) {
+        try {
+          const { data: metaRows } = await supabase
+            .from("notion_cache_blocos")
+            .select("block_id, data_json")
+            .like("block_id", "caderno_meta_%");
+          for (const row of metaRows ?? []) {
+            const clean = String((row as any).block_id || "").replace(/^caderno_meta_/, "").replace(/-/g, "").toLowerCase();
+            const payload = typeof (row as any).data_json === "string"
+              ? JSON.parse((row as any).data_json)
+              : (row as any).data_json;
+            if (clean && payload && typeof payload === "object") {
+              remoteMetaMap.set(clean, payload);
+            }
+          }
+        } catch {}
+      }
+
       const { data, error } = await supabase
         .from("notion_blocks")
         .select("*")
@@ -6635,7 +6724,7 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
 
       if (error) {
         if (isMissingSupabaseTableError(error)) {
-          const recovered = await recoverNotionBlocksFromCache();
+          const recovered = applyCadernoOverrides(await recoverNotionBlocksFromCache(), remoteMetaMap);
           writeLocalBlocksFallback(recovered);
           setBlocks(recovered);
           return;
@@ -6644,13 +6733,15 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
       }
 
       if (data && data.length > 0) {
-        setBlocks(data);
+        const merged = applyCadernoOverrides(data, remoteMetaMap);
+        writeLocalBlocksFallback(merged);
+        setBlocks(merged);
       } else {
-        const recovered = await recoverNotionBlocksFromCache();
+        const recovered = applyCadernoOverrides(await recoverNotionBlocksFromCache(), remoteMetaMap);
         setBlocks(recovered.length > 0 ? recovered : []);
       }
     } catch (e: any) {
-      const recovered = await recoverNotionBlocksFromCache().catch(() => []);
+      const recovered = applyCadernoOverrides(await recoverNotionBlocksFromCache().catch(() => []));
       if (recovered.length > 0) {
         setBlocks(recovered);
       } else {
@@ -7168,7 +7259,7 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
   };
 
   const triggerBuilderRefresh = useCallback(() => {
-    clearNotionClientCache();
+    clearNotionClientCache(false);
     setBuilderRefreshSeq(v => v + 1);
     setStatsRefreshTrigger(v => v + 1);
   }, []);
@@ -7181,44 +7272,128 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
     descricao?: string;
   }) => {
     if (!isAdmin) return;
-    const cleanTarget = data.block_id.replace(/-/g, "").toLowerCase();
+    const cleanTarget = extractNotionBlockId(data.block_id || data.id).replace(/-/g, "").toLowerCase();
+    const canonicalTarget = canonicalNotionId(cleanTarget || data.block_id);
+    const trimmedNome = data.nome.trim();
+    const trimmedMateria = data.materia?.trim() || undefined;
+    const trimmedDescricao = data.descricao?.trim() || undefined;
+
+    writeCadernoOverride(cleanTarget, {
+      nome: trimmedNome,
+      materia: trimmedMateria,
+      descricao: trimmedDescricao,
+    });
+
     setBlocks(prev => {
       const next = prev.map(b =>
-        b.id === data.id || b.block_id.replace(/-/g, "").toLowerCase() === cleanTarget
+        b.id === data.id ||
+        extractNotionBlockId(b.block_id || b.id).replace(/-/g, "").toLowerCase() === cleanTarget
           ? {
               ...b,
-              nome: data.nome,
-              materia: data.materia,
-              descricao: data.descricao,
+              nome: trimmedNome,
+              materia: trimmedMateria,
+              descricao: trimmedDescricao,
             }
           : b
       );
       writeLocalBlocksFallback(next);
       return next;
     });
+
+    if (!isSupabaseConfigured) {
+      clearNotionClientCache(false);
+      return;
+    }
+
+    const dbPayload = {
+      nome: trimmedNome,
+      materia: trimmedMateria ?? null,
+      descricao: trimmedDescricao ?? null,
+    };
+
+    let savedInNotionBlocks = false;
+    let savedInMetaCache = false;
+
     try {
-      const { error } = await supabase
+      const { data: allRows, error: listErr } = await supabase
         .from("notion_blocks")
-        .update({
-          nome: data.nome,
-          materia: data.materia ?? null,
-          descricao: data.descricao ?? null,
-        })
-        .eq("id", data.id);
-      if (error && !isMissingSupabaseTableError(error)) {
-        await supabase
-          .from("notion_blocks")
-          .update({
-            nome: data.nome,
-            materia: data.materia ?? null,
-            descricao: data.descricao ?? null,
-          })
-          .eq("block_id", data.block_id);
+        .select("id, block_id");
+
+      if (!listErr && Array.isArray(allRows)) {
+        const matched = allRows.find(
+          (r: any) =>
+            String(r.id) === String(data.id) ||
+            extractNotionBlockId(String(r.block_id || "")).replace(/-/g, "").toLowerCase() === cleanTarget
+        );
+
+        if (matched) {
+          const { data: updatedRows, error: updErr } = await supabase
+            .from("notion_blocks")
+            .update(dbPayload)
+            .eq("id", matched.id)
+            .select("id");
+          if (!updErr && Array.isArray(updatedRows) && updatedRows.length > 0) {
+            savedInNotionBlocks = true;
+          }
+        } else {
+          const { data: insertedRows, error: insErr } = await supabase
+            .from("notion_blocks")
+            .insert({
+              block_id: canonicalTarget || data.block_id,
+              ...dbPayload,
+            })
+            .select("id");
+          if (!insErr && Array.isArray(insertedRows) && insertedRows.length > 0) {
+            savedInNotionBlocks = true;
+          }
+        }
       }
-      clearNotionClientCache();
+    } catch {}
+
+    if (!savedInNotionBlocks) {
+      try {
+        const res = await fetch("/api/notion/builder", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "update_caderno",
+            id: data.id,
+            block_id: data.block_id,
+            ...dbPayload,
+          }),
+        });
+        const apiRes = await res.json().catch(() => ({}));
+        if (apiRes?.saved) {
+          if (apiRes.mode === "notion_blocks") savedInNotionBlocks = true;
+          if (apiRes.mode === "cache_meta") savedInMetaCache = true;
+        }
+      } catch {}
+    }
+
+    if (savedInNotionBlocks) {
+      clearCadernoOverride(cleanTarget);
+      await supabase
+        .from("notion_cache_blocos")
+        .delete()
+        .eq("block_id", `caderno_meta_${cleanTarget}`)
+        .then(() => {}, () => {});
+    } else if (!savedInMetaCache && cleanTarget) {
+      try {
+        const { error: metaErr } = await supabase.from("notion_cache_blocos").upsert(
+          {
+            block_id: `caderno_meta_${cleanTarget}`,
+            data_json: dbPayload,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "block_id" }
+        );
+        if (!metaErr) savedInMetaCache = true;
+      } catch {}
+    }
+
+    clearNotionClientCache(false);
+    if (savedInNotionBlocks || savedInMetaCache) {
       await fetchBlocks();
-    } catch {
-      // fallback local já aplicado
     }
   }, [isAdmin, fetchBlocks]);
 

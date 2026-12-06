@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+import { isSupabaseConfigured, supabase } from "./supabase";
 
 export type BuilderCategoryKey =
   | "bonus"
@@ -64,7 +64,34 @@ const CATEGORIES_EMOJIS: Record<string, string[]> = {
 };
 
 export function cleanBlockId(id: string): string {
-  return (id || "").replace(/-/g, "").trim();
+  const trimmed = String(id || "").trim();
+  if (!trimmed) return "";
+  const hashMatch = trimmed.match(
+    /#([0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/
+  );
+  const candidate = hashMatch ? hashMatch[1] : trimmed;
+  const uuidMatches = candidate.match(
+    /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g
+  );
+  if (uuidMatches && uuidMatches.length > 0) {
+    return uuidMatches[uuidMatches.length - 1].replace(/-/g, "").toLowerCase();
+  }
+  const hexMatches = candidate.match(/[0-9a-fA-F]{32}/g);
+  if (hexMatches && hexMatches.length > 0) {
+    return hexMatches[hexMatches.length - 1].toLowerCase();
+  }
+  return trimmed.replace(/-/g, "").toLowerCase();
+}
+
+function getNotionHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  if (typeof window !== "undefined") {
+    try {
+      const token = localStorage.getItem("notion_user_token")?.trim();
+      if (token) headers["x-notion-token"] = token;
+    } catch {}
+  }
+  return headers;
 }
 
 function generateUuid(): string {
@@ -82,9 +109,46 @@ function richTextPlain(rt: Array<{ plain_text?: string; text?: { content?: strin
   return rt.map((r) => r.plain_text ?? r.text?.content ?? "").join("");
 }
 
+function getBlockTitle(block: any): string {
+  if (!block) return "";
+  return (
+    richTextPlain(block.toggle?.rich_text) ||
+    richTextPlain(block.heading_1?.rich_text) ||
+    richTextPlain(block.heading_2?.rich_text) ||
+    richTextPlain(block.heading_3?.rich_text) ||
+    richTextPlain(block.callout?.rich_text) ||
+    richTextPlain(block.bulleted_list_item?.rich_text) ||
+    richTextPlain(block.numbered_list_item?.rich_text) ||
+    richTextPlain(block.paragraph?.rich_text) ||
+    block.child_page?.title ||
+    ""
+  );
+}
+
+function isNavigableContainerBlock(block: any): boolean {
+  if (!block) return false;
+  if (block.type === "toggle" || block.type === "child_page") return true;
+  return Boolean(
+    block.has_children &&
+      (block.type === "heading_1" ||
+        block.type === "heading_2" ||
+        block.type === "heading_3" ||
+        block.type === "callout" ||
+        block.type === "bulleted_list_item" ||
+        block.type === "numbered_list_item")
+  );
+}
+
+function isWrapperContainer(block: any): boolean {
+  return Boolean(
+    block &&
+      (block.type === "column_list" || block.type === "column" || block.type === "synced_block")
+  );
+}
+
 function isQuestionBlock(block: any): boolean {
-  if (!block || block.type !== "toggle") return false;
-  const rawTitle = richTextPlain(block.toggle?.rich_text ?? []);
+  if (!isNavigableContainerBlock(block)) return false;
+  const rawTitle = getBlockTitle(block);
   const emojis = [...rawTitle.matchAll(new RegExp(ALL_EMOJI_RE.source, "gu"))].map((m) => m[0]);
   if (block.icon?.type === "emoji" && block.icon.emoji) {
     emojis.unshift(block.icon.emoji);
@@ -120,6 +184,20 @@ function buildToggleBlock(id: string, parentId: string, title: string, iconEmoji
   };
 }
 
+function readLocalCache(key: string): any[] | null {
+  try {
+    if (typeof window !== "undefined") {
+      const raw =
+        localStorage.getItem(`notion_c_${key}`) || sessionStorage.getItem(`notion_c_${key}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.data)) return parsed.data;
+      }
+    }
+  } catch {}
+  return null;
+}
+
 function writeLocalCache(key: string, data: any) {
   try {
     if (typeof window !== "undefined") {
@@ -142,24 +220,30 @@ function removeLocalCache(key: string) {
 export async function readSupabaseCacheBlocks(blockId: string): Promise<any[] | null> {
   const clean = cleanBlockId(blockId);
   if (!clean) return null;
-  try {
-    const { data, error } = await supabase
-      .from("notion_cache_blocos")
-      .select("data_json")
-      .eq("block_id", clean)
-      .maybeSingle();
-    if (!error && data?.data_json) {
-      const parsed = typeof data.data_json === "string" ? JSON.parse(data.data_json) : data.data_json;
-      return Array.isArray(parsed) ? parsed : null;
-    }
-  } catch {}
-  return null;
+  if (isSupabaseConfigured) {
+    try {
+      const { data, error } = await supabase
+        .from("notion_cache_blocos")
+        .select("data_json")
+        .eq("block_id", clean)
+        .maybeSingle();
+      if (!error && data?.data_json) {
+        const parsed = typeof data.data_json === "string" ? JSON.parse(data.data_json) : data.data_json;
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+  }
+  return readLocalCache(clean);
 }
 
 export async function writeSupabaseCacheBlocks(blockId: string, blocks: any[]): Promise<void> {
   const clean = cleanBlockId(blockId);
   if (!clean) return;
-  await supabase.from("notion_cache_blocos").upsert(
+  writeLocalCache(clean, blocks);
+
+  if (!isSupabaseConfigured) return;
+
+  const { error } = await supabase.from("notion_cache_blocos").upsert(
     {
       block_id: clean,
       data_json: blocks,
@@ -167,7 +251,20 @@ export async function writeSupabaseCacheBlocks(blockId: string, blocks: any[]): 
     },
     { onConflict: "block_id" }
   );
-  writeLocalCache(clean, blocks);
+
+  if (error) {
+    try {
+      await fetch("/api/notion/builder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "upsert_cache_blocks",
+          blockId: clean,
+          blocks,
+        }),
+      });
+    } catch {}
+  }
 }
 
 export async function invalidateDerivedCaches(rootBlockId: string, questaoId?: string): Promise<void> {
@@ -179,14 +276,15 @@ export async function invalidateDerivedCaches(rootBlockId: string, questaoId?: s
   for (const k of keysToDelete) {
     removeLocalCache(k);
   }
+  if (!isSupabaseConfigured) return;
   try {
     await supabase.from("notion_cache_blocos").delete().in("block_id", keysToDelete);
   } catch {}
 }
 
 /**
- * Garante que o cache do bloco raiz exista antes de acrescentar novos casos,
- * preservando quaisquer casos já existentes em notion_questoes_banco.
+ * Garante que o cache do bloco raiz exista antes de acrescentar/editar/mover casos,
+ * buscando do Notion quando necessário ou preservando casos já existentes em notion_questoes_banco.
  */
 async function ensureRootCacheSeeded(
   rootBlockId: string,
@@ -194,6 +292,9 @@ async function ensureRootCacheSeeded(
 ): Promise<any[]> {
   const existing = await readSupabaseCacheBlocks(rootBlockId);
   if (existing !== null) return existing;
+
+  const fromNotion = await ensureSubtreeCacheSeeded(rootBlockId);
+  if (fromNotion.length > 0) return fromNotion;
 
   const cleanRoot = cleanBlockId(rootBlockId);
   const seeded: any[] = [];
@@ -207,7 +308,7 @@ async function ensureRootCacheSeeded(
         seeded.push(buildToggleBlock(c.id, rootBlockId, c.nome));
       }
     }
-  } else {
+  } else if (isSupabaseConfigured) {
     const { data: rows } = await supabase
       .from("notion_questoes_banco")
       .select("caso_id, caso_nome")
@@ -272,7 +373,7 @@ export async function createCasoOrSubcaso(params: {
   try {
     const res = await fetch("/api/notion/builder", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getNotionHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         action: "create_caso",
         parentBlockId: params.parentBlockId,
@@ -291,7 +392,7 @@ export async function createCasoOrSubcaso(params: {
 
   const parentBlocks = params.isRootCaso
     ? await ensureRootCacheSeeded(params.rootBlockId, params.existingCasos)
-    : (await readSupabaseCacheBlocks(params.parentBlockId)) ?? [];
+    : await ensureSubtreeCacheSeeded(params.parentBlockId);
 
   const alreadyExists = parentBlocks.some(
     (b: any) => cleanBlockId(b.id) === cleanBlockId(finalId)
@@ -306,6 +407,56 @@ export async function createCasoOrSubcaso(params: {
 }
 
 /**
+ * Localiza o cacheKey real onde `targetBlockId` está armazenado (inclusive dentro de `column_list` / `column` / `synced_block`).
+ */
+async function findContainerCacheEntry(
+  startParentId: string,
+  targetBlockId: string,
+  isRootStart: boolean,
+  existingSiblings?: { id: string; nome: string }[]
+): Promise<{ containerId: string; blocks: any[] }> {
+  const targetClean = cleanBlockId(targetBlockId);
+  const visited = new Set<string>();
+
+  async function search(parentId: string, depth: number): Promise<{ containerId: string; blocks: any[] } | null> {
+    const pClean = cleanBlockId(parentId);
+    if (!pClean || visited.has(pClean) || depth > 3) return null;
+    visited.add(pClean);
+
+    const blocks =
+      depth === 0 && isRootStart
+        ? await ensureRootCacheSeeded(parentId, existingSiblings)
+        : await ensureSubtreeCacheSeeded(parentId);
+
+    if (blocks.some((b: any) => cleanBlockId(b.id) === targetClean)) {
+      return { containerId: parentId, blocks };
+    }
+
+    for (const b of blocks) {
+      if (isWrapperContainer(b) && b.has_children) {
+        const found = await search(b.id, depth + 1);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  const found = await search(startParentId, 0);
+  if (found) return found;
+
+  let fallbackBlocks = isRootStart
+    ? await ensureRootCacheSeeded(startParentId, existingSiblings)
+    : await readSupabaseCacheBlocks(startParentId);
+
+  if (fallbackBlocks === null) {
+    fallbackBlocks = (existingSiblings ?? []).map((s) =>
+      buildToggleBlock(s.id, startParentId, s.nome)
+    );
+  }
+  return { containerId: startParentId, blocks: fallbackBlocks };
+}
+
+/**
  * Remove um Caso ou Subcaso do cache estrutural (e suas questões em notion_questoes_banco, se solicitado).
  */
 export async function deleteCasoOrSubcaso(params: {
@@ -315,11 +466,16 @@ export async function deleteCasoOrSubcaso(params: {
   deleteQuestionsInside?: boolean;
 }): Promise<void> {
   const targetClean = cleanBlockId(params.casoId);
-  const parentBlocks = (await readSupabaseCacheBlocks(params.parentBlockId)) ?? [];
-  const filtered = parentBlocks.filter((b: any) => cleanBlockId(b.id) !== targetClean);
-  await writeSupabaseCacheBlocks(params.parentBlockId, filtered);
+  const isRoot = cleanBlockId(params.parentBlockId) === cleanBlockId(params.rootBlockId);
+  const { containerId, blocks } = await findContainerCacheEntry(
+    params.parentBlockId,
+    params.casoId,
+    isRoot
+  );
+  const filtered = blocks.filter((b: any) => cleanBlockId(b.id) !== targetClean);
+  await writeSupabaseCacheBlocks(containerId, filtered);
 
-  if (params.deleteQuestionsInside) {
+  if (params.deleteQuestionsInside && isSupabaseConfigured) {
     await supabase
       .from("notion_questoes_banco")
       .delete()
@@ -331,6 +487,15 @@ export async function deleteCasoOrSubcaso(params: {
 
 function setContainerBlockTitle(block: any, newName: string) {
   const blockType = typeof block?.type === "string" ? block.type : "toggle";
+  if (blockType === "child_page") {
+    return {
+      ...block,
+      child_page: {
+        ...(block.child_page ?? {}),
+        title: newName,
+      },
+    };
+  }
   const rt = [
     {
       type: "text",
@@ -354,7 +519,9 @@ async function ensureSubtreeCacheSeeded(blockId: string): Promise<any[]> {
   const clean = cleanBlockId(blockId);
   if (!clean) return [];
   try {
-    const res = await fetch(`/api/notion/blocks/${clean}/children?page_size=100`);
+    const res = await fetch(`/api/notion/blocks/${clean}/children?page_size=100`, {
+      headers: getNotionHeaders(),
+    });
     if (res.ok) {
       const payload = await res.json().catch(() => ({}));
       if (Array.isArray(payload?.results)) {
@@ -366,6 +533,21 @@ async function ensureSubtreeCacheSeeded(blockId: string): Promise<any[]> {
   return [];
 }
 
+async function unwrapCacheContainers(blocks: any[], depth = 0): Promise<any[]> {
+  if (depth > 2) return blocks;
+  const out: any[] = [];
+  for (const b of blocks) {
+    if (isWrapperContainer(b) && b.has_children) {
+      const inner = await ensureSubtreeCacheSeeded(b.id);
+      const unwrapped = await unwrapCacheContainers(inner, depth + 1);
+      out.push(...unwrapped);
+    } else {
+      out.push(b);
+    }
+  }
+  return out;
+}
+
 async function collectSubtreeWithPaths(
   startId: string,
   startName: string
@@ -375,13 +557,14 @@ async function collectSubtreeWithPaths(
 
   async function walk(parentId: string, prefixPath: string, depth: number) {
     if (depth > 5) return;
-    const children = await ensureSubtreeCacheSeeded(parentId);
+    const rawChildren = await ensureSubtreeCacheSeeded(parentId);
+    const children = await unwrapCacheContainers(rawChildren);
     for (const b of children) {
-      if (!b || b.type !== "toggle" || isQuestionBlock(b)) continue;
+      if (!isNavigableContainerBlock(b) || isQuestionBlock(b)) continue;
       const bClean = cleanBlockId(b.id);
       if (!bClean || visited.has(bClean)) continue;
       visited.add(bClean);
-      const childName = richTextPlain(b.toggle?.rich_text ?? []) || "Sem nome";
+      const childName = getBlockTitle(b) || "Sem nome";
       const childPath = prefixPath ? `${prefixPath} › ${childName}` : childName;
       result.push({ id: b.id, relPath: childPath });
       await walk(b.id, childPath, depth + 1);
@@ -390,6 +573,31 @@ async function collectSubtreeWithPaths(
 
   await walk(startId, startName, 0);
   return result;
+}
+
+async function updateQuestoesBancoByCasoIds(
+  casoIds: string[],
+  patch: Record<string, any>
+): Promise<void> {
+  if (!isSupabaseConfigured || casoIds.length === 0) return;
+  const { error } = await supabase
+    .from("notion_questoes_banco")
+    .update(patch)
+    .in("caso_id", casoIds);
+
+  if (error) {
+    try {
+      await fetch("/api/notion/builder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_questoes_banco",
+          casoIds,
+          patch,
+        }),
+      });
+    } catch {}
+  }
 }
 
 /**
@@ -411,7 +619,7 @@ export async function renameCasoOrSubcaso(params: {
   try {
     const res = await fetch("/api/notion/builder", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getNotionHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         action: "rename_block",
         blockId: params.casoId,
@@ -425,33 +633,31 @@ export async function renameCasoOrSubcaso(params: {
   const targetClean = cleanBlockId(params.casoId);
   const isRootCaso = cleanBlockId(params.parentBlockId) === cleanBlockId(params.rootBlockId);
 
-  let parentBlocks = isRootCaso
-    ? await ensureRootCacheSeeded(params.rootBlockId, params.existingSiblings)
-    : await readSupabaseCacheBlocks(params.parentBlockId);
-
-  if (parentBlocks === null) {
-    parentBlocks = (params.existingSiblings ?? []).map((s) =>
-      buildToggleBlock(s.id, params.parentBlockId, s.nome)
-    );
-  }
+  const { containerId, blocks: parentBlocks } = await findContainerCacheEntry(
+    params.parentBlockId,
+    params.casoId,
+    isRootCaso,
+    params.existingSiblings
+  );
 
   const foundIdx = parentBlocks.findIndex((b: any) => cleanBlockId(b.id) === targetClean);
   const nextParentBlocks =
     foundIdx >= 0
       ? parentBlocks.map((b: any, i: number) => (i === foundIdx ? setContainerBlockTitle(b, novoNome) : b))
-      : [...parentBlocks, buildToggleBlock(params.casoId, params.parentBlockId, novoNome)];
+      : [...parentBlocks, buildToggleBlock(params.casoId, containerId, novoNome)];
 
-  await writeSupabaseCacheBlocks(params.parentBlockId, nextParentBlocks);
+  await writeSupabaseCacheBlocks(containerId, nextParentBlocks);
 
   const subtree = await collectSubtreeWithPaths(params.casoId, novoNome);
   const prefix = params.parentPathPrefix?.trim();
+  const nowIso = new Date().toISOString();
   for (const node of subtree) {
     const nodeClean = cleanBlockId(node.id);
     const fullCasoNome = prefix ? `${prefix} › ${node.relPath}` : node.relPath;
-    await supabase
-      .from("notion_questoes_banco")
-      .update({ caso_nome: fullCasoNome, updated_at: new Date().toISOString() })
-      .or(`caso_id.eq.${node.id},caso_id.eq.${nodeClean}`);
+    await updateQuestoesBancoByCasoIds([node.id, nodeClean], {
+      caso_nome: fullCasoNome,
+      updated_at: nowIso,
+    });
   }
 
   await invalidateDerivedCaches(params.rootBlockId);
@@ -501,29 +707,26 @@ export async function moveCasoOrSubcaso(params: {
   }
 
   const fromIsRoot = fromParentClean === cleanBlockId(fromRootBlockId);
-  let fromBlocks = fromIsRoot
-    ? await ensureRootCacheSeeded(fromRootBlockId, fromExistingSiblings)
-    : await readSupabaseCacheBlocks(fromParentBlockId);
-
-  if (fromBlocks === null) {
-    fromBlocks = (fromExistingSiblings ?? []).map((s) =>
-      buildToggleBlock(s.id, fromParentBlockId, s.nome)
-    );
-  }
+  const { containerId: actualFromContainerId, blocks: fromBlocks } = await findContainerCacheEntry(
+    fromParentBlockId,
+    casoId,
+    fromIsRoot,
+    fromExistingSiblings
+  );
 
   const movedBlock =
     fromBlocks.find((b: any) => cleanBlockId(b.id) === targetClean) ??
     buildToggleBlock(casoId, toParentId, casoNome);
 
   await writeSupabaseCacheBlocks(
-    fromParentBlockId,
+    actualFromContainerId,
     fromBlocks.filter((b: any) => cleanBlockId(b.id) !== targetClean)
   );
 
   const toIsRoot = toParentClean === cleanBlockId(toRootBlockId);
   const toBlocks = toIsRoot
     ? await ensureRootCacheSeeded(toRootBlockId, toExistingCasos)
-    : (await readSupabaseCacheBlocks(toParentId)) ?? [];
+    : await ensureSubtreeCacheSeeded(toParentId);
 
   const updatedMovedBlock = {
     ...movedBlock,
@@ -540,14 +743,11 @@ export async function moveCasoOrSubcaso(params: {
   for (const node of subtree) {
     const nodeClean = cleanBlockId(node.id);
     const fullCasoNome = prefix ? `${prefix} › ${node.relPath}` : node.relPath;
-    await supabase
-      .from("notion_questoes_banco")
-      .update({
-        bloco_raiz_id: toRootBlockId,
-        caso_nome: fullCasoNome,
-        updated_at: nowIso,
-      })
-      .or(`caso_id.eq.${node.id},caso_id.eq.${nodeClean}`);
+    await updateQuestoesBancoByCasoIds([node.id, nodeClean], {
+      bloco_raiz_id: toRootBlockId,
+      caso_nome: fullCasoNome,
+      updated_at: nowIso,
+    });
   }
 
   try {
@@ -555,6 +755,8 @@ export async function moveCasoOrSubcaso(params: {
       for (const orderKey of [
         `notion_casos_order_${fromParentBlockId}`,
         `notion_subcasos_order_${fromParentBlockId}`,
+        `notion_casos_order_${actualFromContainerId}`,
+        `notion_subcasos_order_${actualFromContainerId}`,
       ]) {
         const raw = localStorage.getItem(orderKey);
         if (raw) {
@@ -596,7 +798,7 @@ export async function saveQuestaoToCaso(input: SaveQuestaoInput): Promise<{
     try {
       const res = await fetch("/api/notion/builder", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getNotionHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           action: "create_questao",
           parentBlockId: input.targetCasoId,
@@ -622,27 +824,29 @@ export async function saveQuestaoToCaso(input: SaveQuestaoInput): Promise<{
   const nowIso = new Date().toISOString();
 
   // 1. Upsert completo na tabela estruturada notion_questoes_banco
-  const { error } = await supabase.from("notion_questoes_banco").upsert(
-    {
-      id: finalId,
-      bloco_raiz_id: input.rootBlockId,
-      caso_id: input.targetCasoId,
-      caso_nome: input.targetCasoNome,
-      numero: numeroClean || "1",
-      topico: topicoClean,
-      categoria: input.categoria,
-      enunciado_texto: input.enunciadoTexto.trim() || null,
-      imagens_urls: input.imagensUrls.filter((u) => u && u.trim() !== ""),
-      gabarito_texto: input.gabaritoTexto.trim() || null,
-      gabarito_imagens_urls: input.gabaritoImagensUrls.filter((u) => u && u.trim() !== ""),
-      notion_last_edited_time: syncedToNotion ? nowIso : "local",
-      updated_at: nowIso,
-    },
-    { onConflict: "id" }
-  );
+  if (isSupabaseConfigured) {
+    const { error } = await supabase.from("notion_questoes_banco").upsert(
+      {
+        id: finalId,
+        bloco_raiz_id: input.rootBlockId,
+        caso_id: input.targetCasoId,
+        caso_nome: input.targetCasoNome,
+        numero: numeroClean || "1",
+        topico: topicoClean,
+        categoria: input.categoria,
+        enunciado_texto: input.enunciadoTexto.trim() || null,
+        imagens_urls: input.imagensUrls.filter((u) => u && u.trim() !== ""),
+        gabarito_texto: input.gabaritoTexto.trim() || null,
+        gabarito_imagens_urls: input.gabaritoImagensUrls.filter((u) => u && u.trim() !== ""),
+        notion_last_edited_time: syncedToNotion ? nowIso : "local",
+        updated_at: nowIso,
+      },
+      { onConflict: "id" }
+    );
 
-  if (error) {
-    throw new Error(`Erro ao salvar questão: ${error.message}`);
+    if (error) {
+      throw new Error(`Erro ao salvar questão: ${error.message}`);
+    }
   }
 
   // 2. Se moveu de outro caso durante edição, remove do cache do caso antigo
@@ -657,7 +861,7 @@ export async function saveQuestaoToCaso(input: SaveQuestaoInput): Promise<{
   }
 
   // 3. Atualiza/adiciona no cache do caso destino (para manter consistência caso cache exista)
-  const targetParentBlocks = (await readSupabaseCacheBlocks(input.targetCasoId)) ?? [];
+  const targetParentBlocks = await ensureSubtreeCacheSeeded(input.targetCasoId);
   const qBlock = buildToggleBlock(finalId, input.targetCasoId, toggleTitle, emoji);
   const idx = targetParentBlocks.findIndex((b: any) => cleanBlockId(b.id) === cleanBlockId(finalId));
   const nextParentBlocks =
@@ -696,77 +900,79 @@ export async function moveQuestaoToCaso(params: {
 
   const qClean = cleanBlockId(questao.id);
 
-  // Tenta recuperar dados completos da tabela caso imageUrls/resposta ainda não tenham sido carregados
   let enunciadoTexto = questao.enunciadoTexto || "";
   let imagensUrls = questao.imageUrls || [];
   let gabaritoTexto = questao.resposta || "";
   let gabaritoImagensUrls = questao.respostaImageUrls || [];
   let existingEditTime = "local";
+  let existingRow: any = null;
 
-  const { data: existingRow } = await supabase
-    .from("notion_questoes_banco")
-    .select("*")
-    .or(`id.eq.${questao.id},id.eq.${qClean}`)
-    .maybeSingle();
-
-  if (existingRow) {
-    enunciadoTexto = existingRow.enunciado_texto || enunciadoTexto;
-    imagensUrls = Array.isArray(existingRow.imagens_urls) && existingRow.imagens_urls.length > 0
-      ? existingRow.imagens_urls
-      : imagensUrls;
-    gabaritoTexto = existingRow.gabarito_texto || gabaritoTexto;
-    gabaritoImagensUrls = Array.isArray(existingRow.gabarito_imagens_urls) && existingRow.gabarito_imagens_urls.length > 0
-      ? existingRow.gabarito_imagens_urls
-      : gabaritoImagensUrls;
-    if (existingRow.notion_last_edited_time) {
-      existingEditTime = existingRow.notion_last_edited_time;
-    }
-  } else {
-    // Tenta buscar do cache qfull_ se ainda não estiver na tabela estruturada
-    const qfull = await supabase
-      .from("notion_cache_blocos")
-      .select("data_json")
-      .eq("block_id", `qfull_${qClean}`)
+  if (isSupabaseConfigured) {
+    const { data } = await supabase
+      .from("notion_questoes_banco")
+      .select("*")
+      .or(`id.eq.${questao.id},id.eq.${qClean}`)
       .maybeSingle();
-    if (qfull.data?.data_json) {
-      const parsed = typeof qfull.data.data_json === "string"
-        ? JSON.parse(qfull.data.data_json)
-        : qfull.data.data_json;
-      if (Array.isArray(parsed?.imgs) && imagensUrls.length === 0) imagensUrls = parsed.imgs;
-      if (Array.isArray(parsed?.rImgs) && gabaritoImagensUrls.length === 0) gabaritoImagensUrls = parsed.rImgs;
-      if (parsed?.textResp && !gabaritoTexto) gabaritoTexto = parsed.textResp;
-      if (parsed?.textEnunciado && !enunciadoTexto) enunciadoTexto = parsed.textEnunciado;
+    existingRow = data;
+
+    if (existingRow) {
+      enunciadoTexto = existingRow.enunciado_texto || enunciadoTexto;
+      imagensUrls = Array.isArray(existingRow.imagens_urls) && existingRow.imagens_urls.length > 0
+        ? existingRow.imagens_urls
+        : imagensUrls;
+      gabaritoTexto = existingRow.gabarito_texto || gabaritoTexto;
+      gabaritoImagensUrls = Array.isArray(existingRow.gabarito_imagens_urls) && existingRow.gabarito_imagens_urls.length > 0
+        ? existingRow.gabarito_imagens_urls
+        : gabaritoImagensUrls;
+      if (existingRow.notion_last_edited_time) {
+        existingEditTime = existingRow.notion_last_edited_time;
+      }
+    } else {
+      const qfull = await supabase
+        .from("notion_cache_blocos")
+        .select("data_json")
+        .eq("block_id", `qfull_${qClean}`)
+        .maybeSingle();
+      if (qfull.data?.data_json) {
+        const parsed = typeof qfull.data.data_json === "string"
+          ? JSON.parse(qfull.data.data_json)
+          : qfull.data.data_json;
+        if (Array.isArray(parsed?.imgs) && imagensUrls.length === 0) imagensUrls = parsed.imgs;
+        if (Array.isArray(parsed?.rImgs) && gabaritoImagensUrls.length === 0) gabaritoImagensUrls = parsed.rImgs;
+        if (parsed?.textResp && !gabaritoTexto) gabaritoTexto = parsed.textResp;
+        if (parsed?.textEnunciado && !enunciadoTexto) enunciadoTexto = parsed.textEnunciado;
+      }
     }
-  }
 
-  const nowIso = new Date().toISOString();
-  const { error } = await supabase.from("notion_questoes_banco").upsert(
-    {
-      id: existingRow?.id || questao.id,
-      bloco_raiz_id: rootBlockId,
-      caso_id: toCasoId,
-      caso_nome: toCasoNome,
-      numero: questao.numero || existingRow?.numero || "1",
-      topico: questao.topic ?? existingRow?.topico ?? "",
-      categoria: questao.categoryKey || existingRow?.categoria || "media",
-      enunciado_texto: enunciadoTexto || null,
-      imagens_urls: imagensUrls,
-      gabarito_texto: gabaritoTexto || null,
-      gabarito_imagens_urls: gabaritoImagensUrls,
-      notion_last_edited_time: existingEditTime,
-      updated_at: nowIso,
-    },
-    { onConflict: "id" }
-  );
+    const nowIso = new Date().toISOString();
+    const { error } = await supabase.from("notion_questoes_banco").upsert(
+      {
+        id: existingRow?.id || questao.id,
+        bloco_raiz_id: rootBlockId,
+        caso_id: toCasoId,
+        caso_nome: toCasoNome,
+        numero: questao.numero || existingRow?.numero || "1",
+        topico: questao.topic ?? existingRow?.topico ?? "",
+        categoria: questao.categoryKey || existingRow?.categoria || "media",
+        enunciado_texto: enunciadoTexto || null,
+        imagens_urls: imagensUrls,
+        gabarito_texto: gabaritoTexto || null,
+        gabarito_imagens_urls: gabaritoImagensUrls,
+        notion_last_edited_time: existingEditTime,
+        updated_at: nowIso,
+      },
+      { onConflict: "id" }
+    );
 
-  if (error) {
-    throw new Error(`Erro ao mover questão: ${error.message}`);
+    if (error) {
+      throw new Error(`Erro ao mover questão: ${error.message}`);
+    }
   }
 
   // Atualiza cache do caso de origem e destino
-  const fromBlocks = await readSupabaseCacheBlocks(fromCasoId);
+  const fromBlocks = await ensureSubtreeCacheSeeded(fromCasoId);
   let movedBlock: any = null;
-  if (fromBlocks) {
+  if (fromBlocks.length > 0) {
     movedBlock = fromBlocks.find((b: any) => cleanBlockId(b.id) === qClean) ?? null;
     await writeSupabaseCacheBlocks(
       fromCasoId,
@@ -774,7 +980,7 @@ export async function moveQuestaoToCaso(params: {
     );
   }
 
-  const toBlocks = (await readSupabaseCacheBlocks(toCasoId)) ?? [];
+  const toBlocks = await ensureSubtreeCacheSeeded(toCasoId);
   const emoji = CATEGORY_EMOJI_MAP[questao.categoryKey] || "🟢";
   const title = [emoji, questao.numero, questao.topic].filter(Boolean).join(" ");
   const blockToInsert = movedBlock
@@ -800,10 +1006,12 @@ export async function deleteQuestaoFromCaso(params: {
   questaoId: string;
 }): Promise<void> {
   const qClean = cleanBlockId(params.questaoId);
-  await supabase
-    .from("notion_questoes_banco")
-    .delete()
-    .or(`id.eq.${params.questaoId},id.eq.${qClean}`);
+  if (isSupabaseConfigured) {
+    await supabase
+      .from("notion_questoes_banco")
+      .delete()
+      .or(`id.eq.${params.questaoId},id.eq.${qClean}`);
+  }
 
   const parentBlocks = await readSupabaseCacheBlocks(params.parentCasoId);
   if (parentBlocks) {
@@ -838,20 +1046,21 @@ export async function fetchCadernoCasoTree(rootBlockId: string): Promise<CasoTre
 
   async function walk(parentId: string, depth: number): Promise<CasoTreeNode[]> {
     if (depth > 3) return [];
-    let blocks = await readSupabaseCacheBlocks(parentId);
-    if (blocks === null && depth === 0) {
-      blocks = await ensureSubtreeCacheSeeded(parentId);
+    let rawBlocks = await readSupabaseCacheBlocks(parentId);
+    if (rawBlocks === null && depth === 0) {
+      rawBlocks = await ensureSubtreeCacheSeeded(parentId);
     }
-    if (!blocks) return [];
+    if (!rawBlocks) return [];
 
+    const blocks = await unwrapCacheContainers(rawBlocks);
     const nodes: CasoTreeNode[] = [];
     for (const b of blocks) {
-      if (b.type !== "toggle") continue;
+      if (!isNavigableContainerBlock(b)) continue;
       if (isQuestionBlock(b)) continue;
       const bClean = cleanBlockId(b.id);
-      if (visited.has(bClean)) continue;
+      if (!bClean || visited.has(bClean)) continue;
       visited.add(bClean);
-      const nome = richTextPlain(b.toggle?.rich_text ?? []) || "Sem nome";
+      const nome = getBlockTitle(b) || "Sem nome";
       const subcasos = await walk(b.id, depth + 1);
       nodes.push({
         id: b.id,
@@ -865,6 +1074,8 @@ export async function fetchCadernoCasoTree(rootBlockId: string): Promise<CasoTre
   }
 
   const tree = await walk(rootBlockId, 0);
+
+  if (!isSupabaseConfigured) return tree;
 
   // Mescla quaisquer casos que existam apenas em notion_questoes_banco e não estejam na árvore
   const knownIds = new Set<string>();
