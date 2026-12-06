@@ -1208,7 +1208,9 @@ export default function StudyBenchWorkspace({
                 {filteredActivities.slice(0, 6).map((act) => {
                   const disc = disciplines.find((d) => d.id === act.disciplineId);
                   const blockMeta = getStudyBlockMeta(act.blockType);
-                  const mins = Math.max(1, Math.round((act.durationSeconds || 0) / 60));
+                  const durationSec = act.durationSeconds || 0;
+                  const hasDuration = durationSec > 0;
+                  const mins = Math.round(durationSec / 60);
                   const isPlannedOnly = !act.actualDate;
                   const moodEmoji =
                     act.mood === 'feliz' || act.mood === 'motivado'
@@ -1259,7 +1261,15 @@ export default function StudyBenchWorkspace({
                         {act.subject}
                       </td>
                       <td className="py-2.5 pr-3 font-light text-slate-300">{blockMeta.label}</td>
-                      <td className="py-2.5 pr-3 font-light text-slate-300 tabular-nums">{mins} min</td>
+                      <td className="py-2.5 pr-3 font-light tabular-nums">
+                        {hasDuration ? (
+                          <span className="text-slate-300">
+                            {durationSec < 60 ? `${durationSec}s` : `${mins} min`}
+                          </span>
+                        ) : (
+                          <span className="text-slate-500">Não iniciado</span>
+                        )}
+                      </td>
                       <td
                         className="py-2.5 pr-3 text-center text-sm"
                         title={getMoodMeta(act.mood).label}

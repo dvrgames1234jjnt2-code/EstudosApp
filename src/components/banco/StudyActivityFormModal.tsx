@@ -112,13 +112,14 @@ function StudyActivityFormContent({
   const [blockType, setBlockType] = useState<StudyBlockType>(
     () => editingActivity?.blockType || 'estudo'
   );
-  const [minutes, setMinutes] = useState(() =>
-    editingActivity
-      ? String(
-          Math.max(1, Math.round((editingActivity.durationSeconds || 0) / 60) || 45)
-        )
-      : '45'
-  );
+  const [minutes, setMinutes] = useState(() => {
+    if (editingActivity) {
+      return editingActivity.durationSeconds && editingActivity.durationSeconds > 0
+        ? String(Math.max(1, Math.round(editingActivity.durationSeconds / 60)))
+        : '';
+    }
+    return initialMode === 'planned' ? '' : '45';
+  });
   const [questionsDone, setQuestionsDone] = useState(() =>
     editingActivity?.questionsDone !== undefined
       ? String(editingActivity.questionsDone)
@@ -218,7 +219,9 @@ function StudyActivityFormContent({
       return;
     }
 
-    const mins = Math.max(1, Math.round(Number(minutes) || 0));
+    const trimmedMinutes = minutes.trim();
+    const mins = trimmedMinutes ? Math.max(0, Math.round(Number(trimmedMinutes) || 0)) : 0;
+    const durationSeconds = mins * 60;
     if (
       parsedQDone !== undefined &&
       parsedQCorrect !== undefined &&
@@ -230,7 +233,7 @@ function StudyActivityFormContent({
 
     const cleanSubject = subject.trim() || 'Estudo geral';
     const nowIso = new Date().toISOString();
-    const startIso = new Date(Date.now() - mins * 60000).toISOString();
+    const startIso = new Date(Date.now() - durationSeconds * 1000).toISOString();
     const cleanPlannedDate = plannedDate.trim() || null;
     const cleanActualDate =
       mode === 'planned'
@@ -261,7 +264,7 @@ function StudyActivityFormContent({
           disciplineName: targetDisc.name,
           subject: cleanSubject,
           blockType,
-          durationSeconds: mins * 60,
+          durationSeconds,
           mood,
           focus,
           objective: objective.trim() || undefined,
@@ -282,7 +285,7 @@ function StudyActivityFormContent({
           disciplineName: targetDisc.name,
           subject: cleanSubject,
           blockType,
-          durationSeconds: mins * 60,
+          durationSeconds,
           pausedSeconds: 0,
           mood,
           focus,
@@ -380,6 +383,7 @@ function StudyActivityFormContent({
                   setMode('planned');
                   setActualDate('');
                   if (!plannedDate) setPlannedDate(todayKey);
+                  if (!editingActivity && minutes === '45') setMinutes('');
                 }}
                 className={`px-3.5 py-1.5 rounded-lg font-medium inline-flex items-center gap-1.5 transition-colors ${
                   mode === 'planned'
@@ -554,16 +558,27 @@ function StudyActivityFormContent({
                   <label className="text-xs font-medium text-slate-200 inline-flex items-center gap-1.5">
                     <Clock size={13} className="text-sky-400" />
                     {mode === 'planned'
-                      ? 'Duração estimada (min)'
-                      : 'Tempo estudado (min)'}
+                      ? 'Duração estimada (opcional)'
+                      : 'Tempo estudado (opcional)'}
                   </label>
                   <span className="text-[11px] font-mono text-sky-300">
-                    {formatDurationSeconds(
-                      Math.max(1, Number(minutes) || 0) * 60
-                    )}
+                    {minutes.trim() && Number(minutes) > 0
+                      ? formatDurationSeconds(Math.round(Number(minutes)) * 60)
+                      : 'Não iniciado'}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setMinutes('')}
+                    className={`px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
+                      !minutes.trim() || Number(minutes) <= 0
+                        ? 'border-sky-500 bg-sky-500/20 text-white'
+                        : 'border-white/[0.08] bg-[#111726] text-slate-300 hover:border-white/[0.2]'
+                    }`}
+                  >
+                    Sem tempo
+                  </button>
                   {DURATION_PRESETS.map((preset) => {
                     const active = Number(minutes) === preset;
                     return (
@@ -583,12 +598,13 @@ function StudyActivityFormContent({
                   })}
                   <input
                     type="number"
-                    min={1}
+                    min={0}
                     max={600}
                     value={minutes}
                     onChange={(e) => setMinutes(e.target.value)}
+                    placeholder="Opcional"
                     aria-label="Minutos customizados"
-                    className="w-20 h-8 px-2.5 rounded-lg bg-[#111726] border border-white/[0.12] text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                    className="w-20 h-8 px-2.5 rounded-lg bg-[#111726] border border-white/[0.12] text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
                   />
                 </div>
               </div>

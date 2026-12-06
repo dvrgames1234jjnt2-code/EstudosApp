@@ -732,7 +732,9 @@ export function PendingCompletionDialog({
                           </div>
                           <div className="text-[11px] text-slate-400 truncate">
                             {item.disciplineName} · {blockMeta.label} ·{' '}
-                            {formatDurationSeconds(item.durationSeconds)}
+                            {item.durationSeconds > 0
+                              ? formatDurationSeconds(item.durationSeconds)
+                              : 'Não iniciado'}
                           </div>
                         </div>
                         {selected && <Check size={14} className="text-sky-400 shrink-0" />}
@@ -2157,7 +2159,9 @@ export default function StudyIntelligentTimer({
                                 </div>
                                 <div className="text-[10.5px] text-slate-400 truncate pl-3.5">
                                   {item.disciplineName} · {blockMeta.label} ·{' '}
-                                  {formatDurationSeconds(item.durationSeconds)}
+                                  {item.durationSeconds > 0
+                                    ? formatDurationSeconds(item.durationSeconds)
+                                    : 'Não iniciado'}
                                 </div>
                               </div>
                               {selected && (
