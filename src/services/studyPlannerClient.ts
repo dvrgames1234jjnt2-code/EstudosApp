@@ -156,6 +156,7 @@ export interface StudyPlannerBundle {
   activities?: StudyActivityRecord[];
   discipline?: StudyDiscipline;
   plan?: StudyPlan;
+  activity?: StudyActivityRecord;
 }
 
 export function readDisciplinesCache(userId?: string | null): StudyDiscipline[] {
@@ -380,6 +381,7 @@ async function postPlannerAction(
     entry?: StudyPlanEntry;
     discipline?: StudyDiscipline;
     plan?: StudyPlan;
+    activity?: StudyActivityRecord;
   };
   const entries = Array.isArray(data.entries) ? data.entries : readStudyPlannerCache(uid);
   const cycleConfig = data.cycleConfig ?? readStudyCycleCache(uid);
@@ -402,6 +404,7 @@ async function postPlannerAction(
     activities,
     discipline: data.discipline,
     plan: data.plan,
+    activity: data.activity,
   };
   persistBundleCaches(uid, bundle);
   return bundle;

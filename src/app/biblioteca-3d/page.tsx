@@ -16,7 +16,12 @@ import {
   Award,
   Compass,
 } from "lucide-react";
-import { supabase, supabasePublic } from "../../lib/supabase";
+import {
+  isSupabaseConfigured,
+  isSupabaseFetchError,
+  supabase,
+  supabasePublic,
+} from "../../lib/supabase";
 import type { BancoQuestion } from "../../components/banco/QuestionsTable";
 import type { QuestionStats } from "../../components/banco/CadernosTab";
 import Book3DScene from "../../components/biblioteca/Book3DScene";
@@ -48,27 +53,6 @@ export default function Biblioteca3DPage() {
   // ─────────────────────────────────────────────────────────────────────────────
   // 1. Autenticação e Verificação de Admin
   // ─────────────────────────────────────────────────────────────────────────────
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      setUser(user ?? null);
-      if (user?.id) {
-        fetchUserAnswers(user.id);
-        fetchDuvidas(user.id);
-      }
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_e, session) => {
-      setUser(session?.user ?? null);
-      if (session?.user?.id) {
-        fetchUserAnswers(session.user.id);
-        fetchDuvidas(session.user.id);
-      }
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
 
   // ─────────────────────────────────────────────────────────────────────────────
   // 2. Carregamento de Questões e Organização
@@ -76,16 +60,29 @@ export default function Biblioteca3DPage() {
   const fetchQuestionsAndNodes = useCallback(async () => {
     setLoading(true);
     try {
-      // 1. Busca questões
-      const { data: qData, error: qErr } = await supabasePublic
-        .from("questoes")
-        .select("*")
-        .order("id", { ascending: true });
+      let rawRows: any[] = [];
+      if (isSupabaseConfigured) {
+        const { data: qData, error: qErr } = await supabasePublic
+          .from("questoes")
+          .select("*")
+          .order("id", { ascending: true });
 
-      if (qErr) throw qErr;
+        if (!qErr && Array.isArray(qData) && qData.length > 0) {
+          rawRows = qData;
+        } else if (qErr && !isSupabaseFetchError(qErr)) {
+          throw qErr;
+        }
+      }
 
-      const normalized: BancoQuestion[] = (qData || []).map(normalizarQuestao);
+      if (rawRows.length === 0) {
+        const res = await fetch("/api/questoes", { cache: "no-store" });
+        if (res.ok) {
+          const payload = (await res.json()) as { questions?: any[] };
+          rawRows = Array.isArray(payload.questions) ? payload.questions : [];
+        }
+      }
 
+      const normalized: BancoQuestion[] = rawRows.map(normalizarQuestao);
       setQuestions(normalized);
     } catch (err: any) {
       console.error("Erro ao carregar dados da biblioteca:", err);
@@ -129,6 +126,11 @@ export default function Biblioteca3DPage() {
       setUserAnswers(map);
     };
 
+    if (!isSupabaseConfigured || userId === "local-guest") {
+      buildFromRows(readLocal());
+      return;
+    }
+
     try {
       const { data, error } = await supabase
         .from("historico_respostas")
@@ -155,6 +157,10 @@ export default function Biblioteca3DPage() {
         return new Set<string>();
       }
     };
+    if (!isSupabaseConfigured || userId === "local-guest") {
+      setDuvidas(readLocal());
+      return;
+    }
     try {
       const { data, error } = await supabase.from("duvidas").select("questao_id").eq("user_id", userId);
       if (error) {
@@ -170,8 +176,34 @@ export default function Biblioteca3DPage() {
   }, []);
 
   useEffect(() => {
+    if (!isSupabaseConfigured) {
+      fetchUserAnswers("local-guest");
+      fetchDuvidas("local-guest");
+    } else {
+      supabase.auth.getUser().then(({ data: { user } }) => {
+        setUser(user ?? null);
+        if (user?.id) {
+          fetchUserAnswers(user.id);
+          fetchDuvidas(user.id);
+        }
+      });
+
+      const {
+        data: { subscription },
+      } = supabase.auth.onAuthStateChange((_e, session) => {
+        setUser(session?.user ?? null);
+        if (session?.user?.id) {
+          fetchUserAnswers(session.user.id);
+          fetchDuvidas(session.user.id);
+        }
+      });
+
+      fetchQuestionsAndNodes();
+      return () => subscription.unsubscribe();
+    }
+
     fetchQuestionsAndNodes();
-  }, [fetchQuestionsAndNodes]);
+  }, [fetchDuvidas, fetchQuestionsAndNodes, fetchUserAnswers]);
 
   // ─────────────────────────────────────────────────────────────────────────────
   // 3. Estruturação dos Cadernos no Espaço 3D

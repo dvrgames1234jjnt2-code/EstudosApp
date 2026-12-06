@@ -7,28 +7,28 @@ import {
   BarChart2,
   Bell,
   BellOff,
+  CalendarClock,
   Check,
   Clock,
   Coffee,
   Compass,
   Flame,
   Hourglass,
+  Layers,
   Link2,
   Maximize2,
   Minimize2,
   MoreVertical,
-  NotebookPen,
   Pause,
   Play,
   Plus,
-  Repeat,
-  Rocket,
   RotateCcw,
   Search,
   SkipForward,
   Square,
   Timer,
   Trash2,
+  Unlink,
   X,
   Zap,
 } from 'lucide-react';
@@ -37,29 +37,32 @@ import StudyTimerVisualStage, {
   type TimerAccentTheme,
   type TimerVisualStyle,
 } from './StudyTimerVisualStage';
-import { ACTION_GAME_META, DisciplineBadgeIcon } from './studyPlannerGameUi';
+import { ACTION_GAME_META } from './studyPlannerGameUi';
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
-  addDaysToDateKey,
+  actionTypeToBlockType,
+  blockTypeToActionType,
   computeLiveTimerMetrics,
   formatClockHms,
   formatDateBrShort,
   formatDurationSeconds,
-  getDifficultyMetaPlan,
-  getStatusMeta,
+  getDisciplineColorMeta,
+  getStudyBlockMeta,
   OBJECTIVE_SUGGESTIONS,
-  STUDY_DIFFICULTY_OPTIONS,
+  STUDY_BLOCK_OPTIONS,
+  STUDY_FOCUS_OPTIONS,
   STUDY_MOOD_OPTIONS,
-  STUDY_STATUS_OPTIONS,
   type ActiveTimerState,
   type CompletedPendingSession,
   type PomodoroPhase,
+  type StudyActivityRecord,
+  type StudyBlockType,
   type StudyCycleConfig,
-  type StudyCycleItem,
-  type StudyDifficultyType,
+  type StudyDiscipline,
+  type StudyFocusLevel,
   type StudyMoodType,
+  type StudyPlan,
   type StudyPlanEntry,
-  type StudyPlanStatus,
   type StudySessionActionType,
   type StudyTimeSession,
   type TimerMode,
@@ -69,6 +72,10 @@ import type { CreateStudyEntryInput } from '@/services/studyPlannerClient';
 export interface StartIntelligentTimerOptions {
   entryId?: string | null;
   cycleItemId?: string | null;
+  activityId?: string | null;
+  disciplineId?: string | null;
+  planId?: string | null;
+  blockType?: StudyBlockType;
   discipline?: string;
   subjectTitle?: string;
   actionType: StudySessionActionType;
@@ -82,9 +89,23 @@ export interface StartIntelligentTimerOptions {
   autoStartBreaks: boolean;
 }
 
+export interface ActiveTimerLinkUpdate {
+  activityId: string | null;
+  disciplineId?: string | null;
+  planId?: string | null;
+  blockType?: StudyBlockType;
+  discipline?: string;
+  subjectTitle?: string;
+  actionType?: StudySessionActionType;
+}
+
 interface PendingCompletionDialogProps {
   pendingCompletion: CompletedPendingSession;
   entries: StudyPlanEntry[];
+  activities?: StudyActivityRecord[];
+  disciplines?: StudyDiscipline[];
+  plans?: StudyPlan[];
+  activePlanId?: string | null;
   todayKey: string;
   onLinkPendingToExistingEntry: (
     entryId: string,
@@ -95,15 +116,27 @@ interface PendingCompletionDialogProps {
     input: CreateStudyEntryInput,
     advanceCycle: boolean
   ) => Promise<void>;
+  onSaveActivity?: (
+    activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>
+  ) => Promise<StudyActivityRecord | void>;
+  onUpdateActivity?: (
+    activityId: string,
+    patch: Partial<StudyActivityRecord>
+  ) => Promise<void>;
   onDismiss: () => void;
 }
 
 interface StudyIntelligentTimerProps {
   entries: StudyPlanEntry[];
   cycleConfig: StudyCycleConfig;
+  disciplines?: StudyDiscipline[];
+  plans?: StudyPlan[];
+  activePlanId?: string | null;
+  activities?: StudyActivityRecord[];
   activeTimer: ActiveTimerState | null;
   pendingCompletion: CompletedPendingSession | null;
   onStartTimer: (opts: StartIntelligentTimerOptions) => void;
+  onLinkActiveTimer?: (link: ActiveTimerLinkUpdate) => void;
   onPauseTimer: (reason?: string) => void;
   onResumeTimer: () => void;
   onAdvancePomodoroPhase: () => void;
@@ -119,6 +152,13 @@ interface StudyIntelligentTimerProps {
   onCreateEntryFromPendingSession: (
     input: CreateStudyEntryInput,
     advanceCycle: boolean
+  ) => Promise<void>;
+  onSaveActivity?: (
+    activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>
+  ) => Promise<StudyActivityRecord | void>;
+  onUpdateActivity?: (
+    activityId: string,
+    patch: Partial<StudyActivityRecord>
   ) => Promise<void>;
   onDismissPendingCompletion: () => void;
 }
@@ -163,153 +203,291 @@ function phaseLabel(phase: PomodoroPhase): string {
 
 export function PendingCompletionDialog({
   pendingCompletion,
-  entries,
+  activities = [],
+  disciplines = [],
   todayKey,
-  onLinkPendingToExistingEntry,
-  onCreateEntryFromPendingSession,
+  onSaveActivity,
+  onUpdateActivity,
   onDismiss,
 }: PendingCompletionDialogProps) {
+  const activeDisciplines = useMemo(
+    () => disciplines.filter((d) => !d.archived),
+    [disciplines]
+  );
+
   const initialSuggested = useMemo(() => {
     if (
-      pendingCompletion.suggestedEntryId &&
-      entries.some((e) => e.id === pendingCompletion.suggestedEntryId)
+      pendingCompletion.activityId &&
+      activities.some((a) => a.id === pendingCompletion.activityId)
     ) {
-      return { mode: 'existing' as const, entryId: pendingCompletion.suggestedEntryId };
+      return {
+        mode: 'existing_activity' as const,
+        activityId: pendingCompletion.activityId,
+      };
     }
+
     const targetDisc = (pendingCompletion.discipline || '').trim().toLowerCase();
-    if (entries.length > 0 && targetDisc) {
-      const sameDisc = entries.find(
-        (e) => e.discipline.toLowerCase() === targetDisc
-      );
-      if (sameDisc) return { mode: 'existing' as const, entryId: sameDisc.id };
+    const targetDiscId = pendingCompletion.disciplineId || '';
+
+    const plannedMatch = activities.find(
+      (a) =>
+        !a.actualDate &&
+        ((targetDiscId && a.disciplineId === targetDiscId) ||
+          (targetDisc && a.disciplineName.toLowerCase() === targetDisc))
+    );
+    if (plannedMatch) {
+      return {
+        mode: 'existing_activity' as const,
+        activityId: plannedMatch.id,
+      };
     }
+
     return {
-      mode: entries.length > 0 ? ('existing' as const) : ('create' as const),
-      entryId: entries[0]?.id ?? '',
+      mode:
+        activities.length > 0 && activeDisciplines.length === 0
+          ? ('existing_activity' as const)
+          : ('create_activity' as const),
+      activityId: activities[0]?.id ?? '',
     };
-  }, [entries, pendingCompletion.discipline, pendingCompletion.suggestedEntryId]);
+  }, [
+    activities,
+    activeDisciplines.length,
+    pendingCompletion.activityId,
+    pendingCompletion.discipline,
+    pendingCompletion.disciplineId,
+  ]);
 
   const act = pendingCompletion.session.actionType;
-  const defaultNewStatus: StudyPlanStatus =
-    act === 'revisao'
-      ? 'revisado'
-      : act === 'pratica'
-      ? 'praticado'
-      : act === 'retomada'
-      ? 'retomado'
-      : 'estudado';
 
-  const [linkMode, setLinkMode] = useState<'existing' | 'create'>(initialSuggested.mode);
+  const [linkMode, setLinkMode] = useState<'existing_activity' | 'create_activity'>(
+    initialSuggested.mode
+  );
   const [linkSearch, setLinkSearch] = useState('');
-  const [chosenEntryId, setChosenEntryId] = useState<string>(initialSuggested.entryId);
+  const [chosenActivityId, setChosenActivityId] = useState<string>(
+    initialSuggested.activityId
+  );
+  const [activityTimeStrategy, setActivityTimeStrategy] = useState<'replace' | 'add'>(
+    () => {
+      const matched = activities.find((a) => a.id === initialSuggested.activityId);
+      return matched && matched.actualDate ? 'add' : 'replace';
+    }
+  );
   const [moodAfter, setMoodAfter] = useState<StudyMoodType>('disciplinado');
+  const [focusAfter, setFocusAfter] = useState<StudyFocusLevel>(4);
   const [questionsDone, setQuestionsDone] = useState('');
   const [questionsCorrect, setQuestionsCorrect] = useState('');
   const [sessionNotes, setSessionNotes] = useState('');
-  const [advanceCycleOnFinish, setAdvanceCycleOnFinish] = useState<boolean>(
-    Boolean(pendingCompletion.cycleItemId)
-  );
   const [savingFinish, setSavingFinish] = useState(false);
   const [finishError, setFinishError] = useState<string | null>(null);
 
-  const [newDiscipline, setNewDiscipline] = useState(pendingCompletion.discipline || '');
-  const [newTitle, setNewTitle] = useState(pendingCompletion.subjectTitle || '');
-  const [newObjective, setNewObjective] = useState('');
-  const [newStatus, setNewStatus] = useState<StudyPlanStatus>(defaultNewStatus);
-  const [newDifficulty, setNewDifficulty] = useState<StudyDifficultyType>('moderada');
-  const [newNextReviewDate, setNewNextReviewDate] = useState(() =>
-    addDaysToDateKey(todayKey, 4)
+  const [actDiscId, setActDiscId] = useState<string>(() => {
+    if (
+      pendingCompletion.disciplineId &&
+      activeDisciplines.some((d) => d.id === pendingCompletion.disciplineId)
+    ) {
+      return pendingCompletion.disciplineId;
+    }
+    const targetDisc = (pendingCompletion.discipline || '').trim().toLowerCase();
+    const byName = activeDisciplines.find(
+      (d) => d.name.toLowerCase() === targetDisc
+    );
+    return byName?.id ?? activeDisciplines[0]?.id ?? '';
+  });
+  const [actBlockType, setActBlockType] = useState<StudyBlockType>(
+    () => pendingCompletion.blockType ?? actionTypeToBlockType(act)
   );
 
-  const filteredEntriesForLink = useMemo(() => {
+  const [newTitle, setNewTitle] = useState(pendingCompletion.subjectTitle || '');
+  const [newObjective, setNewObjective] = useState('');
+
+  const selectedActDiscipline = useMemo(
+    () =>
+      activeDisciplines.find((d) => d.id === actDiscId) ??
+      disciplines.find((d) => d.id === actDiscId) ??
+      activeDisciplines[0] ??
+      null,
+    [activeDisciplines, disciplines, actDiscId]
+  );
+
+  const actSubjectSuggestions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const s of selectedActDiscipline?.subjects ?? []) {
+      const clean = s.trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        out.push(clean);
+      }
+    }
+    for (const item of activities) {
+      if (selectedActDiscipline && item.disciplineId !== selectedActDiscipline.id) continue;
+      const clean = (item.subject || '').trim();
+      if (
+        clean &&
+        clean !== 'Estudo geral' &&
+        clean !== 'Estudo livre' &&
+        !seen.has(clean.toLowerCase())
+      ) {
+        seen.add(clean.toLowerCase());
+        out.push(clean);
+      }
+      if (out.length >= 10) break;
+    }
+    return out;
+  }, [selectedActDiscipline, activities]);
+
+  const filteredActivitiesForLink = useMemo(() => {
     const q = linkSearch.trim().toLowerCase();
     const targetDisc = (pendingCompletion.discipline || '').trim().toLowerCase();
-    return [...entries]
-      .filter((e) => {
+    const targetDiscId = pendingCompletion.disciplineId || '';
+    return [...activities]
+      .filter((a) => {
         if (!q) return true;
-        return `${e.title} ${e.discipline} ${e.objective}`.toLowerCase().includes(q);
+        return `${a.subject} ${a.disciplineName} ${a.objective ?? ''}`
+          .toLowerCase()
+          .includes(q);
       })
       .sort((a, b) => {
-        const aMatch = targetDisc && a.discipline.toLowerCase() === targetDisc ? 1 : 0;
-        const bMatch = targetDisc && b.discipline.toLowerCase() === targetDisc ? 1 : 0;
+        // 1. Prioriza atividade previamente vinculada
+        const aExact = a.id === pendingCompletion.activityId ? 1 : 0;
+        const bExact = b.id === pendingCompletion.activityId ? 1 : 0;
+        if (aExact !== bExact) return bExact - aExact;
+        // 2. Prioriza atividades ainda programadas (!actualDate)
+        const aPlanned = a.actualDate ? 0 : 1;
+        const bPlanned = b.actualDate ? 0 : 1;
+        if (aPlanned !== bPlanned) return bPlanned - aPlanned;
+        // 3. Prioriza mesma disciplina
+        const aMatch =
+          (targetDiscId && a.disciplineId === targetDiscId) ||
+          (targetDisc && a.disciplineName.toLowerCase() === targetDisc)
+            ? 1
+            : 0;
+        const bMatch =
+          (targetDiscId && b.disciplineId === targetDiscId) ||
+          (targetDisc && b.disciplineName.toLowerCase() === targetDisc)
+            ? 1
+            : 0;
         if (aMatch !== bMatch) return bMatch - aMatch;
-        return b.updatedAt.localeCompare(a.updatedAt);
+        return b.createdAt.localeCompare(a.createdAt);
       });
-  }, [entries, linkSearch, pendingCompletion.discipline]);
+  }, [
+    activities,
+    linkSearch,
+    pendingCompletion.activityId,
+    pendingCompletion.discipline,
+    pendingCompletion.disciplineId,
+  ]);
 
-  const handleConfirmLinkExisting = async () => {
-    if (!chosenEntryId) {
-      setFinishError('Selecione um plano de estudos para vincular.');
+  const chosenActivity = useMemo(
+    () => activities.find((a) => a.id === chosenActivityId) ?? null,
+    [activities, chosenActivityId]
+  );
+
+  const validateQuestions = () => {
+    const qDone = questionsDone.trim()
+      ? Math.max(0, Math.round(Number(questionsDone) || 0))
+      : undefined;
+    const qRight = questionsCorrect.trim()
+      ? Math.max(0, Math.round(Number(questionsCorrect) || 0))
+      : undefined;
+    if (qDone !== undefined && qRight !== undefined && qRight > qDone) {
+      setFinishError('Os acertos não podem ser maiores que o total de questões.');
+      return null;
+    }
+    return { qDone, qRight };
+  };
+
+  const handleConfirmLinkExistingActivity = async () => {
+    if (!chosenActivity || !onUpdateActivity) {
+      setFinishError('Selecione uma atividade para vincular.');
       return;
     }
+    const q = validateQuestions();
+    if (!q) return;
+
     setSavingFinish(true);
     setFinishError(null);
     try {
-      const qDone = questionsDone.trim() ? Math.max(0, Number(questionsDone) || 0) : undefined;
-      const qRight = questionsCorrect.trim()
-        ? Math.max(0, Number(questionsCorrect) || 0)
-        : undefined;
-      const enriched: StudyTimeSession = {
-        ...pendingCompletion.session,
-        moodAfter,
-        questionsDone: qDone,
-        questionsCorrect: qRight,
-        sessionNotes: sessionNotes.trim() || undefined,
-      };
-      await onLinkPendingToExistingEntry(
-        chosenEntryId,
-        enriched,
-        Boolean(pendingCompletion.cycleItemId && advanceCycleOnFinish)
-      );
+      const nextDuration =
+        activityTimeStrategy === 'add'
+          ? (chosenActivity.durationSeconds || 0) + pendingCompletion.session.activeSeconds
+          : pendingCompletion.session.activeSeconds;
+      const nextPaused =
+        activityTimeStrategy === 'add'
+          ? (chosenActivity.pausedSeconds || 0) + pendingCompletion.session.pausedSeconds
+          : pendingCompletion.session.pausedSeconds;
+      const nextQDone =
+        q.qDone !== undefined
+          ? activityTimeStrategy === 'add' && chosenActivity.questionsDone !== undefined
+            ? chosenActivity.questionsDone + q.qDone
+            : q.qDone
+          : chosenActivity.questionsDone;
+      const nextQCorrect =
+        q.qRight !== undefined
+          ? activityTimeStrategy === 'add' && chosenActivity.questionsCorrect !== undefined
+            ? chosenActivity.questionsCorrect + q.qRight
+            : q.qRight
+          : chosenActivity.questionsCorrect;
+      const combinedNotes = [chosenActivity.notes, sessionNotes.trim()]
+        .filter(Boolean)
+        .join(' · ');
+
+      await onUpdateActivity(chosenActivity.id, {
+        durationSeconds: Math.max(1, nextDuration),
+        pausedSeconds: Math.max(0, nextPaused),
+        actualDate: chosenActivity.actualDate || todayKey,
+        startedAt: chosenActivity.startedAt || pendingCompletion.session.startedAt || undefined,
+        endedAt: pendingCompletion.session.endedAt ?? undefined,
+        mood: moodAfter,
+        focus: focusAfter,
+        objective: newObjective.trim() || chosenActivity.objective || undefined,
+        notes: combinedNotes || undefined,
+        questionsDone: nextQDone,
+        questionsCorrect: nextQCorrect,
+      });
+      onDismiss();
     } catch (err) {
-      setFinishError(err instanceof Error ? err.message : 'Erro ao vincular sessão.');
+      setFinishError(err instanceof Error ? err.message : 'Erro ao vincular atividade.');
     } finally {
       setSavingFinish(false);
     }
   };
 
-  const handleConfirmCreateAndLink = async (e: React.FormEvent) => {
+  const handleConfirmCreateActivity = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim()) {
-      setFinishError('Informe o assunto / conteúdo estudado para criar o plano.');
+    if (!onSaveActivity || !selectedActDiscipline) {
+      setFinishError('Cadastre ou selecione uma disciplina antes de salvar.');
       return;
     }
+    const q = validateQuestions();
+    if (!q) return;
+
     setSavingFinish(true);
     setFinishError(null);
     try {
-      const qDone = questionsDone.trim() ? Math.max(0, Number(questionsDone) || 0) : undefined;
-      const qRight = questionsCorrect.trim()
-        ? Math.max(0, Number(questionsCorrect) || 0)
-        : undefined;
-      const enriched: StudyTimeSession = {
-        ...pendingCompletion.session,
-        moodAfter,
-        questionsDone: qDone,
-        questionsCorrect: qRight,
-        sessionNotes: sessionNotes.trim() || undefined,
-        discipline: newDiscipline.trim() || pendingCompletion.discipline || 'Geral',
-        subjectHint: newTitle.trim(),
-      };
-      await onCreateEntryFromPendingSession(
-        {
-          title: newTitle.trim(),
-          discipline: newDiscipline.trim() || 'Geral',
-          objective: newObjective.trim(),
-          status: newStatus,
-          difficulty: newDifficulty,
-          mood: moodAfter,
-          scheduledDate: todayKey,
-          actualDate: todayKey,
-          nextReviewDate:
-            newNextReviewDate.trim() ||
-            addDaysToDateKey(todayKey, getDifficultyMetaPlan(newDifficulty).suggestedNextDays),
-          notes: sessionNotes.trim(),
-          initialSession: enriched,
-        },
-        Boolean(pendingCompletion.cycleItemId && advanceCycleOnFinish)
-      );
+      await onSaveActivity({
+        planId: null,
+        disciplineId: selectedActDiscipline.id,
+        disciplineName: selectedActDiscipline.name,
+        subject: newTitle.trim() || 'Estudo geral',
+        blockType: actBlockType,
+        durationSeconds: Math.max(1, pendingCompletion.session.activeSeconds),
+        pausedSeconds: Math.max(0, pendingCompletion.session.pausedSeconds),
+        mood: moodAfter,
+        focus: focusAfter,
+        objective: newObjective.trim() || undefined,
+        plannedDate: null,
+        actualDate: todayKey,
+        startedAt: pendingCompletion.session.startedAt,
+        endedAt: pendingCompletion.session.endedAt ?? new Date().toISOString(),
+        notes: sessionNotes.trim() || undefined,
+        cycleRound: null,
+        questionsDone: q.qDone,
+        questionsCorrect: q.qRight,
+      });
+      onDismiss();
     } catch (err) {
-      setFinishError(err instanceof Error ? err.message : 'Erro ao criar plano.');
+      setFinishError(err instanceof Error ? err.message : 'Erro ao criar atividade.');
     } finally {
       setSavingFinish(false);
     }
@@ -325,7 +503,7 @@ export function PendingCompletionDialog({
               <span>Sessão Finalizada — Registrar e Vincular</span>
             </div>
             <h3 className="text-lg font-semibold text-white">
-              Vincule a um Plano de Estudos ou Crie um Novo
+              Vincular ou Registrar Atividade
             </h3>
           </div>
           <button
@@ -361,82 +539,94 @@ export function PendingCompletionDialog({
             </div>
           </div>
           <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2">
-            <div className="text-[10.5px] text-slate-400">Modo / Ciclos</div>
+            <div className="text-[10.5px] text-slate-400">Modo</div>
             <div className="text-xs font-mono text-slate-200 mt-0.5">
               {pendingCompletion.session.timerMode === 'pomodoro'
-                ? `Pomodoro (${pendingCompletion.session.pomodoroCyclesCompleted ?? 0}c)`
+                ? `Pomodoro (${pendingCompletion.session.pomodoroCyclesCompleted ?? 0})`
                 : pendingCompletion.session.timerMode === 'countdown'
-                ? 'Meta'
+                ? 'Meta Fixa'
                 : 'Livre'}
             </div>
           </div>
         </div>
 
-        {/* Humor, questões & notas da sessão */}
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <div className="sm:col-span-2">
-            <label className="block text-[11px] text-slate-400 mb-1">
-              Humor ao concluir
-            </label>
-            <select
-              value={moodAfter}
-              onChange={(e) => setMoodAfter(e.target.value as StudyMoodType)}
-              className="w-full h-9 px-2.5 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white"
-            >
-              {STUDY_MOOD_OPTIONS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+        {/* Humor, Foco, Questões & Notas da sessão */}
+        <div className="space-y-3 rounded-xl border border-white/[0.07] bg-[#181a1f] p-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-5">
+              <label className="block text-[11px] text-slate-400 mb-1">
+                Humor ao concluir
+              </label>
+              <select
+                value={moodAfter}
+                onChange={(e) => setMoodAfter(e.target.value as StudyMoodType)}
+                className="w-full h-9 px-2.5 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs text-white"
+              >
+                {STUDY_MOOD_OPTIONS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-3">
+              <label className="block text-[11px] text-slate-400 mb-1">
+                Foco (1–5)
+              </label>
+              <div className="grid grid-cols-5 gap-1">
+                {STUDY_FOCUS_OPTIONS.map((f) => (
+                  <button
+                    key={f.level}
+                    type="button"
+                    onClick={() => setFocusAfter(f.level)}
+                    title={f.label}
+                    className={`h-9 rounded-lg border text-[11px] font-mono transition-colors ${
+                      focusAfter === f.level
+                        ? `${f.badgeCls} font-semibold`
+                        : 'border-white/[0.08] bg-[#12151c] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {f.level}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] text-slate-400 mb-1">
+                Questões (opc.)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={questionsDone}
+                onChange={(e) => setQuestionsDone(e.target.value)}
+                placeholder="0"
+                className="w-full h-9 px-2.5 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs font-mono text-white"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] text-slate-400 mb-1">
+                Acertos (opc.)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={questionsCorrect}
+                onChange={(e) => setQuestionsCorrect(e.target.value)}
+                placeholder="0"
+                className="w-full h-9 px-2.5 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs font-mono text-white"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">
-              Questões feitas (opc.)
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={questionsDone}
-              onChange={(e) => setQuestionsDone(e.target.value)}
-              placeholder="0"
-              className="w-full h-9 px-2.5 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs font-mono text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">
-              Acertos (opc.)
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={questionsCorrect}
-              onChange={(e) => setQuestionsCorrect(e.target.value)}
-              placeholder="0"
-              className="w-full h-9 px-2.5 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs font-mono text-white"
-            />
-          </div>
-          <div className="sm:col-span-4">
-            <input
-              type="text"
-              value={sessionNotes}
-              onChange={(e) => setSessionNotes(e.target.value)}
-              placeholder="Anotação rápida do que rendeu ou ficou pendente nesta sessão (opcional)..."
-              className="w-full h-8 px-3 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white"
-            />
-          </div>
-        </div>
 
-        {pendingCompletion.cycleItemId && (
-          <label className="flex items-center gap-2 text-xs text-blue-200 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={advanceCycleOnFinish}
-              onChange={(e) => setAdvanceCycleOnFinish(e.target.checked)}
-            />
-            <span>Avançar automaticamente para a próxima matéria do Ciclo de Estudos</span>
-          </label>
-        )}
+          <input
+            type="text"
+            value={sessionNotes}
+            onChange={(e) => setSessionNotes(e.target.value)}
+            placeholder="Anotação rápida do que rendeu ou ficou pendente nesta sessão (opcional)..."
+            className="w-full h-8 px-3 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs text-white"
+          />
+        </div>
 
         {finishError && (
           <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
@@ -444,35 +634,35 @@ export function PendingCompletionDialog({
           </div>
         )}
 
-        {/* Alternância: Vincular a Existente OU Criar Novo */}
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-lg bg-[#16181d] border border-white/[0.08]">
+        {/* Destino do vínculo: Atividade Existente ou Nova Atividade */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#16181d] border border-white/[0.08]">
           <button
             type="button"
-            onClick={() => setLinkMode('existing')}
-            className={`h-8 rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
-              linkMode === 'existing'
-                ? 'bg-blue-600 text-white'
+            onClick={() => setLinkMode('existing_activity')}
+            className={`h-8 px-2 rounded-md text-[11px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+              linkMode === 'existing_activity'
+                ? 'bg-sky-600 text-white'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Link2 size={13} />
-            <span>Vincular a Plano Existente ({entries.length})</span>
+            <Layers size={12} />
+            <span className="truncate">Vincular a Atividade ({activities.length})</span>
           </button>
           <button
             type="button"
-            onClick={() => setLinkMode('create')}
-            className={`h-8 rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
-              linkMode === 'create'
+            onClick={() => setLinkMode('create_activity')}
+            className={`h-8 px-2 rounded-md text-[11px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+              linkMode === 'create_activity'
                 ? 'bg-emerald-600 text-white'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Plus size={13} />
-            <span>Criar Novo Plano Agora</span>
+            <Plus size={12} />
+            <span className="truncate">Nova Atividade</span>
           </button>
         </div>
 
-        {linkMode === 'existing' ? (
+        {linkMode === 'existing_activity' ? (
           <div className="space-y-3">
             <div className="relative">
               <Search
@@ -483,53 +673,105 @@ export function PendingCompletionDialog({
                 type="text"
                 value={linkSearch}
                 onChange={(e) => setLinkSearch(e.target.value)}
-                placeholder="Filtrar plano existente por matéria ou assunto..."
+                placeholder="Filtrar atividade por disciplina ou assunto..."
                 className="w-full h-9 pl-8 pr-3 rounded-lg bg-[#16181d] border border-white/[0.08] text-xs text-white"
               />
             </div>
 
-            {filteredEntriesForLink.length === 0 ? (
+            {filteredActivitiesForLink.length === 0 ? (
               <div className="p-4 rounded-lg border border-dashed border-white/[0.08] bg-[#181a1f] text-center space-y-2">
                 <p className="text-xs text-slate-400">
-                  Nenhum plano encontrado para vincular.
+                  Nenhuma atividade cadastrada para vincular.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setLinkMode('create')}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium"
-                >
-                  Criar Novo Plano Agora
-                </button>
+                {onSaveActivity && (
+                  <button
+                    type="button"
+                    onClick={() => setLinkMode('create_activity')}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium"
+                  >
+                    Criar Nova Atividade Agora
+                  </button>
+                )}
               </div>
             ) : (
-              <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
-                {filteredEntriesForLink.map((entry) => {
-                  const selected = chosenEntryId === entry.id;
-                  return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      onClick={() => setChosenEntryId(entry.id)}
-                      className={`w-full text-left p-3 rounded-lg border transition-colors flex items-center justify-between gap-3 ${
-                        selected
-                          ? 'border-blue-500/60 bg-blue-500/12'
-                          : 'border-white/[0.07] bg-[#181a1f] hover:bg-white/[0.04]'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium text-white truncate">
-                          {entry.title}
+              <>
+                <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
+                  {filteredActivitiesForLink.map((item) => {
+                    const selected = chosenActivityId === item.id;
+                    const blockMeta = getStudyBlockMeta(item.blockType);
+                    const isPlanned = !item.actualDate;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setChosenActivityId(item.id);
+                          setActivityTimeStrategy(item.actualDate ? 'add' : 'replace');
+                        }}
+                        className={`w-full text-left p-3 rounded-lg border transition-colors flex items-center justify-between gap-3 ${
+                          selected
+                            ? 'border-sky-500/60 bg-sky-500/12'
+                            : 'border-white/[0.07] bg-[#181a1f] hover:bg-white/[0.04]'
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-medium text-white truncate">
+                              {item.subject}
+                            </span>
+                            {isPlanned ? (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[10px] text-amber-200">
+                                Programada{' '}
+                                {item.plannedDate ? formatDateBrShort(item.plannedDate) : ''}
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-400/25 text-[10px] text-emerald-200">
+                                Realizada {formatDateBrShort(item.actualDate)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {item.disciplineName} · {blockMeta.label} ·{' '}
+                            {formatDurationSeconds(item.durationSeconds)}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-slate-400 truncate">
-                          {entry.discipline} · {getStatusMeta(entry.status).label} · Prog:{' '}
-                          {formatDateBrShort(entry.scheduledDate)}
-                        </div>
-                      </div>
-                      {selected && <Check size={14} className="text-blue-400 shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
+                        {selected && <Check size={14} className="text-sky-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {chosenActivity && (
+                  <div className="p-2.5 rounded-lg border border-white/[0.07] bg-[#181a1f] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-300">Como atualizar o tempo:</span>
+                    <div className="inline-flex rounded-md bg-[#12151c] border border-white/[0.08] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setActivityTimeStrategy('replace')}
+                        className={`px-2.5 py-1 rounded transition-colors ${
+                          activityTimeStrategy === 'replace'
+                            ? 'bg-sky-600 text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Concluir com{' '}
+                        {formatDurationSeconds(pendingCompletion.session.activeSeconds)}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActivityTimeStrategy('add')}
+                        className={`px-2.5 py-1 rounded transition-colors ${
+                          activityTimeStrategy === 'add'
+                            ? 'bg-sky-600 text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Somar ao tempo ({formatDurationSeconds(chosenActivity.durationSeconds)})
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
 
             <div className="pt-2 flex items-center justify-end gap-2">
@@ -542,56 +784,94 @@ export function PendingCompletionDialog({
               </button>
               <button
                 type="button"
-                disabled={savingFinish || !chosenEntryId}
-                onClick={() => void handleConfirmLinkExisting()}
-                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-1.5"
+                disabled={savingFinish || !chosenActivity || !onUpdateActivity}
+                onClick={() => void handleConfirmLinkExistingActivity()}
+                className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-1.5"
               >
-                <span>{savingFinish ? 'Vinculando...' : 'Salvar no Plano Selecionado'}</span>
+                <span>
+                  {savingFinish
+                    ? 'Salvando...'
+                    : chosenActivity && !chosenActivity.actualDate
+                    ? 'Concluir Atividade Selecionada'
+                    : 'Atualizar Atividade Selecionada'}
+                </span>
                 <ArrowRight size={13} />
               </button>
             </div>
           </div>
         ) : (
-          <form onSubmit={handleConfirmCreateAndLink} className="space-y-3">
+          <form onSubmit={handleConfirmCreateActivity} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] text-slate-400 mb-1">
-                  Matéria / Disciplina
+                  Disciplina *
                 </label>
-                <input
-                  type="text"
-                  value={newDiscipline}
-                  onChange={(e) => setNewDiscipline(e.target.value)}
-                  placeholder="Ex: Direito Constitucional"
-                  className="w-full h-9 px-3 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white"
-                />
+                {activeDisciplines.length > 0 ? (
+                  <select
+                    value={selectedActDiscipline?.id ?? ''}
+                    onChange={(e) => setActDiscId(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white"
+                  >
+                    {activeDisciplines.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="h-9 px-3 rounded-lg bg-[#16181d] border border-amber-500/30 text-xs text-amber-300 flex items-center">
+                    Cadastre uma disciplina na Bancada primeiro.
+                  </div>
+                )}
               </div>
+
               <div>
                 <label className="block text-[11px] text-slate-400 mb-1">
-                  Assunto Estudado *
+                  Assunto / Tópico *
                 </label>
                 <input
                   type="text"
                   required
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Ex: Controle de Constitucionalidade"
+                  placeholder="Ex: Sistema Financeiro Nacional"
                   className="w-full h-9 px-3 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white"
                 />
               </div>
+            </div>
 
+            {actSubjectSuggestions.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {actSubjectSuggestions.map((sug) => (
+                  <button
+                    key={sug}
+                    type="button"
+                    onClick={() => setNewTitle(sug)}
+                    className={`px-2 py-0.5 rounded border text-[10.5px] ${
+                      newTitle.trim().toLowerCase() === sug.toLowerCase()
+                        ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
+                        : 'border-white/[0.08] bg-[#16181d] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {sug}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] text-slate-400 mb-1">
-                  Status Resultante
+                  Tipo de Bloco
                 </label>
                 <select
-                  value={newStatus}
-                  onChange={(e) => setNewStatus(e.target.value as StudyPlanStatus)}
+                  value={actBlockType}
+                  onChange={(e) => setActBlockType(e.target.value as StudyBlockType)}
                   className="w-full h-9 px-2.5 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white"
                 >
-                  {STUDY_STATUS_OPTIONS.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.label}
+                  {STUDY_BLOCK_OPTIONS.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.label}
                     </option>
                   ))}
                 </select>
@@ -599,57 +879,33 @@ export function PendingCompletionDialog({
 
               <div>
                 <label className="block text-[11px] text-slate-400 mb-1">
-                  Dificuldade Percebida
-                </label>
-                <select
-                  value={newDifficulty}
-                  onChange={(e) => {
-                    const d = e.target.value as StudyDifficultyType;
-                    setNewDifficulty(d);
-                    setNewNextReviewDate(
-                      addDaysToDateKey(todayKey, getDifficultyMetaPlan(d).suggestedNextDays)
-                    );
-                  }}
-                  className="w-full h-9 px-2.5 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white"
-                >
-                  {STUDY_DIFFICULTY_OPTIONS.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.label} (+{d.suggestedNextDays}d)
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">
-                  Objetivo / Finalidade (opcional)
+                  Objetivo (opcional)
                 </label>
                 <input
                   type="text"
                   value={newObjective}
                   onChange={(e) => setNewObjective(e.target.value)}
-                  list="timer-objective-suggestions"
-                  placeholder="Ex: Revisão ativa"
+                  placeholder="Ex: Fixação / Revisão"
                   className="w-full h-9 px-3 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white"
                 />
-                <datalist id="timer-objective-suggestions">
-                  {OBJECTIVE_SUGGESTIONS.map((s) => (
-                    <option key={s} value={s} />
-                  ))}
-                </datalist>
               </div>
+            </div>
 
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">
-                  Próxima Revisão (Automática)
-                </label>
-                <input
-                  type="date"
-                  value={newNextReviewDate}
-                  onChange={(e) => setNewNextReviewDate(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs font-mono text-white"
-                />
-              </div>
+            <div className="flex flex-wrap gap-1.5">
+              {OBJECTIVE_SUGGESTIONS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setNewObjective(s)}
+                  className={`px-2 py-0.5 rounded border text-[10.5px] ${
+                    newObjective === s
+                      ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+                      : 'border-white/[0.07] bg-[#16181d] text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {s}
+                </button>
+              ))}
             </div>
 
             <div className="pt-2 flex items-center justify-end gap-2">
@@ -662,11 +918,13 @@ export function PendingCompletionDialog({
               </button>
               <button
                 type="submit"
-                disabled={savingFinish}
+                disabled={savingFinish || !selectedActDiscipline}
                 className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-1.5"
               >
                 <Check size={13} />
-                <span>{savingFinish ? 'Criando...' : 'Criar Plano e Vincular Sessão'}</span>
+                <span>
+                  {savingFinish ? 'Salvando...' : 'Registrar Atividade no Histórico'}
+                </span>
               </button>
             </div>
           </form>
@@ -678,10 +936,14 @@ export function PendingCompletionDialog({
 
 export default function StudyIntelligentTimer({
   entries,
-  cycleConfig,
+  disciplines = [],
+  plans = [],
+  activePlanId = null,
+  activities = [],
   activeTimer,
   pendingCompletion,
   onStartTimer,
+  onLinkActiveTimer,
   onPauseTimer,
   onResumeTimer,
   onAdvancePomodoroPhase,
@@ -691,6 +953,8 @@ export default function StudyIntelligentTimer({
   onToggleSound,
   onLinkPendingToExistingEntry,
   onCreateEntryFromPendingSession,
+  onSaveActivity,
+  onUpdateActivity,
   onDismissPendingCompletion,
 }: StudyIntelligentTimerProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -705,14 +969,18 @@ export default function StudyIntelligentTimer({
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [autoStartBreaks, setAutoStartBreaks] = useState<boolean>(true);
 
-  const [sourceKind, setSourceKind] = useState<'free' | 'cycle' | 'entry'>(() =>
-    cycleConfig.items.length > 0 ? 'cycle' : 'free'
+  const [sourceKind, setSourceKind] = useState<'activity' | 'free'>(() =>
+    activities.length > 0 ? 'activity' : 'free'
   );
-  const [selectedCycleItemId, setSelectedCycleItemId] = useState<string>(() => {
-    const cur = cycleConfig.items[cycleConfig.currentCycleIndex] ?? cycleConfig.items[0];
-    return cur?.id ?? '';
+  const [selectedActivityId, setSelectedActivityId] = useState<string>(() => {
+    const firstPlanned = activities.find((a) => !a.actualDate);
+    return firstPlanned?.id ?? activities[0]?.id ?? '';
   });
-  const [selectedEntryId, setSelectedEntryId] = useState<string>('');
+  const [activitySearch, setActivitySearch] = useState('');
+  const [linkPickerOpen, setLinkPickerOpen] = useState(false);
+  const [linkPickerSearch, setLinkPickerSearch] = useState('');
+
+  const [freeDisciplineId, setFreeDisciplineId] = useState<string>('');
   const [freeDiscipline, setFreeDiscipline] = useState<string>('');
   const [freeSubjectTitle, setFreeSubjectTitle] = useState<string>('');
 
@@ -734,19 +1002,44 @@ export default function StudyIntelligentTimer({
 
   const todayKey = useMemo(() => formatLocalDateKey(new Date(nowMs)), [nowMs]);
 
-  const currentCycleItem: StudyCycleItem | null = useMemo(() => {
-    if (cycleConfig.items.length === 0) return null;
-    return (
-      cycleConfig.items.find((i) => i.id === selectedCycleItemId) ??
-      cycleConfig.items[cycleConfig.currentCycleIndex] ??
-      cycleConfig.items[0] ??
-      null
-    );
-  }, [cycleConfig.items, cycleConfig.currentCycleIndex, selectedCycleItemId]);
+  const activeDisciplines = useMemo(
+    () => disciplines.filter((d) => !d.archived),
+    [disciplines]
+  );
 
-  const selectedPlanEntry = useMemo(
-    () => entries.find((e) => e.id === selectedEntryId) ?? null,
-    [entries, selectedEntryId]
+  const sortedActivities = useMemo(() => {
+    return [...activities].sort((a, b) => {
+      const aPlanned = a.actualDate ? 0 : 1;
+      const bPlanned = b.actualDate ? 0 : 1;
+      if (aPlanned !== bPlanned) return bPlanned - aPlanned;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+  }, [activities]);
+
+  const filteredSetupActivities = useMemo(() => {
+    const q = activitySearch.trim().toLowerCase();
+    if (!q) return sortedActivities;
+    return sortedActivities.filter((a) =>
+      `${a.subject} ${a.disciplineName} ${a.objective ?? ''}`.toLowerCase().includes(q)
+    );
+  }, [sortedActivities, activitySearch]);
+
+  const filteredActivePickerActivities = useMemo(() => {
+    const q = linkPickerSearch.trim().toLowerCase();
+    if (!q) return sortedActivities;
+    return sortedActivities.filter((a) =>
+      `${a.subject} ${a.disciplineName} ${a.objective ?? ''}`.toLowerCase().includes(q)
+    );
+  }, [sortedActivities, linkPickerSearch]);
+
+  const selectedActivity = useMemo(
+    () => activities.find((a) => a.id === selectedActivityId) ?? sortedActivities[0] ?? null,
+    [activities, selectedActivityId, sortedActivities]
+  );
+
+  const selectedFreeDisc = useMemo(
+    () => activeDisciplines.find((d) => d.id === freeDisciplineId) ?? null,
+    [activeDisciplines, freeDisciplineId]
   );
 
   const live = useMemo(
@@ -754,40 +1047,46 @@ export default function StudyIntelligentTimer({
     [activeTimer, nowMs]
   );
 
-  const activeLinkedEntry = useMemo(
+  const activeLinkedActivity = useMemo(
     () =>
-      activeTimer?.entryId
-        ? entries.find((e) => e.id === activeTimer.entryId) ?? null
+      activeTimer?.activityId
+        ? activities.find((a) => a.id === activeTimer.activityId) ?? null
         : null,
-    [activeTimer, entries]
+    [activeTimer, activities]
   );
 
   const handleStartConfigured = () => {
-    let entryId: string | null = null;
-    let cycleItemId: string | null = null;
-    let discipline = freeDiscipline.trim();
+    let activityId: string | null = null;
+    let disciplineId: string | null = selectedFreeDisc?.id ?? null;
+    let blockType: StudyBlockType = actionTypeToBlockType(actionType);
+    let discipline = selectedFreeDisc?.name ?? freeDiscipline.trim();
     let subjectTitle = freeSubjectTitle.trim();
     let resolvedAction = actionType;
     let resolvedTargetMinutes = targetMinutes;
 
-    if (sourceKind === 'cycle' && currentCycleItem) {
-      cycleItemId = currentCycleItem.id;
-      discipline = currentCycleItem.discipline;
-      subjectTitle = freeSubjectTitle.trim() || `Ciclo: ${currentCycleItem.discipline}`;
-      resolvedAction = currentCycleItem.defaultActionType;
-      if (mode === 'countdown') {
-        resolvedTargetMinutes = currentCycleItem.targetMinutes || targetMinutes;
+    if (sourceKind === 'activity' && selectedActivity) {
+      activityId = selectedActivity.id;
+      disciplineId = selectedActivity.disciplineId;
+      blockType = selectedActivity.blockType;
+      discipline = selectedActivity.disciplineName;
+      subjectTitle = selectedActivity.subject;
+      resolvedAction = blockTypeToActionType(selectedActivity.blockType);
+      if (
+        mode === 'countdown' &&
+        !selectedActivity.actualDate &&
+        selectedActivity.durationSeconds >= 300
+      ) {
+        resolvedTargetMinutes = Math.round(selectedActivity.durationSeconds / 60);
       }
-    } else if (sourceKind === 'entry' && selectedPlanEntry) {
-      entryId = selectedPlanEntry.id;
-      discipline = selectedPlanEntry.discipline;
-      subjectTitle = selectedPlanEntry.title;
-      resolvedAction = getStatusMeta(selectedPlanEntry.status).actionType;
     }
 
     onStartTimer({
-      entryId,
-      cycleItemId,
+      entryId: null,
+      cycleItemId: null,
+      activityId,
+      disciplineId,
+      planId: null,
+      blockType,
       discipline: discipline || undefined,
       subjectTitle: subjectTitle || undefined,
       actionType: resolvedAction,
@@ -852,27 +1151,60 @@ export default function StudyIntelligentTimer({
       {activeTimer && live ? (
         <section className="rounded-xl bg-[#202020] border border-white/[0.08] p-4 sm:p-6 space-y-5">
           {/* Cabeçalho limpo do Cronômetro Ativo */}
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl border border-blue-500/40 bg-blue-500/15 text-blue-300 flex items-center justify-center shrink-0">
                 <Clock size={19} />
               </div>
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-semibold text-white truncate">
-                  {activeLinkedEntry?.title ||
+                  {activeLinkedActivity?.subject ||
                     activeTimer.subjectTitle ||
                     activeTimer.discipline ||
                     'Cronômetro'}
                 </h3>
-                <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400 font-mono tabular-nums">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-400 font-mono tabular-nums">
                   <span className="text-blue-300">{ACTION_LABELS[activeTimer.actionType]}</span>
+                  {(activeLinkedActivity?.disciplineName || activeTimer.discipline) && (
+                    <>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-slate-200 font-sans">
+                        {activeLinkedActivity?.disciplineName || activeTimer.discipline}
+                      </span>
+                    </>
+                  )}
                   <span className="text-slate-600">·</span>
                   <span>Início {formatIsoClock(activeTimer.startedAt).slice(0, 5)}</span>
+                  {activeLinkedActivity ? (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-200 font-sans">
+                      <Link2 size={10} />
+                      Atividade vinculada
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.08] text-slate-400 font-sans">
+                      Sem vínculo de atividade
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
 
             <div className="relative flex items-center gap-1.5 shrink-0">
+              {onLinkActiveTimer && (
+                <button
+                  type="button"
+                  onClick={() => setLinkPickerOpen((v) => !v)}
+                  className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                    linkPickerOpen || activeLinkedActivity
+                      ? 'border-sky-500/45 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                      : 'border-white/[0.09] bg-[#16181d] hover:bg-white/[0.06] text-slate-200'
+                  }`}
+                >
+                  <Link2 size={13} />
+                  <span>{activeLinkedActivity ? 'Trocar Vínculo' : 'Vincular Atividade'}</span>
+                </button>
+              )}
+
               {view3D && (
                 <button
                   type="button"
@@ -1032,6 +1364,106 @@ export default function StudyIntelligentTimer({
             </div>
           </div>
 
+          {linkPickerOpen && onLinkActiveTimer && (
+            <div className="rounded-xl border border-sky-500/35 bg-[#16181d] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-sky-200 flex items-center gap-1.5">
+                  <Link2 size={14} />
+                  <span>Vincular Cronômetro em Andamento a uma Atividade</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {activeLinkedActivity && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLinkActiveTimer({ activityId: null });
+                        setLinkPickerOpen(false);
+                      }}
+                      className="px-2.5 py-1 rounded-lg border border-rose-500/35 bg-rose-500/10 text-[11px] text-rose-200 inline-flex items-center gap-1"
+                    >
+                      <Unlink size={11} />
+                      <span>Desvincular</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setLinkPickerOpen(false)}
+                    className="p-1 text-slate-400 hover:text-white"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative">
+                <Search
+                  size={13}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+                />
+                <input
+                  type="text"
+                  value={linkPickerSearch}
+                  onChange={(e) => setLinkPickerSearch(e.target.value)}
+                  placeholder="Buscar por assunto ou disciplina..."
+                  className="w-full h-8 pl-8 pr-3 rounded-lg bg-[#11151d] border border-white/[0.09] text-xs text-white focus:outline-none focus:border-sky-500"
+                />
+              </div>
+
+              {filteredActivePickerActivities.length === 0 ? (
+                <div className="text-xs text-slate-400 py-3 text-center">
+                  Nenhuma atividade cadastrada. Você poderá criar uma nova ao concluir a sessão.
+                </div>
+              ) : (
+                <div className="max-h-48 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
+                  {filteredActivePickerActivities.map((item) => {
+                    const selected = activeTimer.activityId === item.id;
+                    const blockMeta = getStudyBlockMeta(item.blockType);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          onLinkActiveTimer({
+                            activityId: item.id,
+                            disciplineId: item.disciplineId,
+                            planId: item.planId ?? activePlanId ?? null,
+                            blockType: item.blockType,
+                            discipline: item.disciplineName,
+                            subjectTitle: item.subject,
+                            actionType: blockTypeToActionType(item.blockType),
+                          });
+                          setLinkPickerOpen(false);
+                        }}
+                        className={`text-left p-2.5 rounded-lg border transition-colors flex items-center justify-between gap-2 ${
+                          selected
+                            ? 'border-sky-500 bg-sky-500/15'
+                            : 'border-white/[0.07] bg-[#12161f] hover:border-white/[0.2]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-medium text-white truncate">
+                              {item.subject}
+                            </span>
+                            {!item.actualDate && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-[9px] text-amber-200 shrink-0">
+                                Prog.
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10.5px] text-slate-400 truncate">
+                            {item.disciplineName} · {blockMeta.label}
+                          </div>
+                        </div>
+                        {selected && <Check size={13} className="text-sky-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {view3D ? (
             <StudyTimerVisualStage
               isActive={true}
@@ -1047,13 +1479,13 @@ export default function StudyIntelligentTimer({
               pauses={activeTimer.pauses}
               progressRatio={activeProgress3D}
               title={
-                activeLinkedEntry?.title ||
+                activeLinkedActivity?.subject ||
                 activeTimer.subjectTitle ||
                 activeTimer.discipline ||
                 'Sessão de Estudo'
               }
               subtitle={
-                activeLinkedEntry?.discipline ||
+                activeLinkedActivity?.disciplineName ||
                 activeTimer.discipline ||
                 ACTION_LABELS[activeTimer.actionType]
               }
@@ -1285,14 +1717,18 @@ export default function StudyIntelligentTimer({
               </div>
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-semibold text-white truncate">
-                  {sourceKind === 'cycle' && currentCycleItem
-                    ? currentCycleItem.discipline
-                    : sourceKind === 'entry' && selectedPlanEntry
-                    ? selectedPlanEntry.title
-                    : freeSubjectTitle.trim() || freeDiscipline.trim() || 'Cronômetro'}
+                  {sourceKind === 'activity' && selectedActivity
+                    ? selectedActivity.subject
+                    : freeSubjectTitle.trim() ||
+                      selectedFreeDisc?.name ||
+                      freeDiscipline.trim() ||
+                      'Cronômetro'}
                 </h3>
                 <div className="text-[11px] font-mono text-sky-300 tabular-nums">
-                  {activePhaseBadge} · {ACTION_LABELS[actionType]}
+                  {activePhaseBadge} ·{' '}
+                  {sourceKind === 'activity' && selectedActivity
+                    ? `${selectedActivity.disciplineName} · ${getStudyBlockMeta(selectedActivity.blockType).label}`
+                    : ACTION_LABELS[actionType]}
                 </div>
               </div>
             </div>
@@ -1465,7 +1901,7 @@ export default function StudyIntelligentTimer({
                       </div>
                       <div>
                         <label className="block text-[10px] text-slate-500 mb-0.5">
-                          Ciclos Longa
+                          Blocos p/ Longa
                         </label>
                         <input
                           type="number"
@@ -1509,18 +1945,19 @@ export default function StudyIntelligentTimer({
               pauseCount={0}
               progressRatio={activeProgress3D}
               title={
-                sourceKind === 'cycle' && currentCycleItem
-                  ? currentCycleItem.discipline
-                  : sourceKind === 'entry' && selectedPlanEntry
-                  ? selectedPlanEntry.title
-                  : freeSubjectTitle.trim() || freeDiscipline.trim() || 'Cronômetro'
+                sourceKind === 'activity' && selectedActivity
+                  ? selectedActivity.subject
+                  : freeSubjectTitle.trim() ||
+                    selectedFreeDisc?.name ||
+                    freeDiscipline.trim() ||
+                    'Cronômetro'
               }
               subtitle={
-                sourceKind === 'cycle' && currentCycleItem
-                  ? currentCycleItem.discipline
-                  : sourceKind === 'entry' && selectedPlanEntry
-                  ? selectedPlanEntry.discipline
-                  : freeDiscipline.trim() || ACTION_LABELS[actionType]
+                sourceKind === 'activity' && selectedActivity
+                  ? selectedActivity.disciplineName
+                  : selectedFreeDisc?.name ||
+                    freeDiscipline.trim() ||
+                    ACTION_LABELS[actionType]
               }
               phaseBadge={activePhaseBadge}
               hideHeader={true}
@@ -1630,121 +2067,164 @@ export default function StudyIntelligentTimer({
               <div className="text-[11px] font-medium text-slate-400">
                 2. Vínculo do Estudo
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setSourceKind('cycle')}
-                  className={`px-2.5 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
-                    sourceKind === 'cycle'
-                      ? 'border-blue-500/60 bg-blue-500/12 text-white'
+                  onClick={() => setSourceKind('activity')}
+                  className={`px-2 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                    sourceKind === 'activity'
+                      ? 'border-sky-500/70 bg-sky-500/15 text-white'
                       : 'border-white/[0.08] bg-[#181a1f] text-slate-300'
                   }`}
                 >
-                  <Repeat size={13} className="text-sky-300" />
-                  <span>Do Ciclo</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSourceKind('entry')}
-                  className={`px-2.5 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
-                    sourceKind === 'entry'
-                      ? 'border-blue-500/60 bg-blue-500/12 text-white'
-                      : 'border-white/[0.08] bg-[#181a1f] text-slate-300'
-                  }`}
-                >
-                  <NotebookPen size={13} className="text-amber-300" />
-                  <span>Do Plano</span>
+                  <Layers size={13} className="text-sky-300" />
+                  <span>Vincular a Atividade</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSourceKind('free')}
-                  className={`px-2.5 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                  className={`px-2 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
                     sourceKind === 'free'
-                      ? 'border-blue-500/60 bg-blue-500/12 text-white'
+                      ? 'border-emerald-500/60 bg-emerald-500/12 text-white'
                       : 'border-white/[0.08] bg-[#181a1f] text-slate-300'
                   }`}
                 >
                   <Zap size={13} className="text-emerald-300" />
-                  <span>Avulso</span>
+                  <span>Sessão Livre</span>
                 </button>
               </div>
 
-              {sourceKind === 'cycle' && (
-                <div className="p-3 rounded-lg border border-white/[0.07] bg-[#181a1f] space-y-2">
-                  {cycleConfig.items.length === 0 ? (
-                    <div className="text-xs text-slate-400">Nenhuma matéria no ciclo.</div>
+              {sourceKind === 'activity' && (
+                <div className="p-3 rounded-lg border border-white/[0.07] bg-[#181a1f] space-y-2.5">
+                  {activities.length === 0 ? (
+                    <div className="text-xs text-slate-400">
+                      Nenhuma atividade cadastrada ainda. Use &ldquo;Sessão Livre&rdquo; ou registre
+                      uma atividade na Bancada.
+                    </div>
                   ) : (
                     <>
-                      <div className="flex items-center gap-2">
-                        {currentCycleItem && (
-                          <DisciplineBadgeIcon
-                            discipline={currentCycleItem.discipline}
-                            size={13}
-                          />
-                        )}
-                        <select
-                          value={currentCycleItem?.id || ''}
-                          onChange={(e) => setSelectedCycleItemId(e.target.value)}
-                          className="flex-1 h-9 px-2.5 rounded-lg bg-[#14161a] border border-white/[0.09] text-xs text-white"
-                        >
-                          {cycleConfig.items.map((it, idx) => (
-                            <option key={it.id} value={it.id}>
-                              #{idx + 1} · {it.discipline} ({it.targetMinutes}m)
-                            </option>
-                          ))}
-                        </select>
+                      <div className="relative">
+                        <Search
+                          size={12}
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500"
+                        />
+                        <input
+                          type="text"
+                          value={activitySearch}
+                          onChange={(e) => setActivitySearch(e.target.value)}
+                          placeholder="Buscar atividade programada ou realizada..."
+                          className="w-full h-8 pl-7 pr-2.5 rounded-lg bg-[#14161a] border border-white/[0.09] text-xs text-white focus:outline-none focus:border-sky-500/60"
+                        />
                       </div>
-                      <input
-                        type="text"
-                        value={freeSubjectTitle}
-                        onChange={(e) => setFreeSubjectTitle(e.target.value)}
-                        placeholder="Assunto (opcional)..."
-                        className="w-full h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.09] text-xs text-white"
-                      />
+
+                      <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                        {filteredSetupActivities.map((item) => {
+                          const selected = selectedActivity?.id === item.id;
+                          const disc = activeDisciplines.find(
+                            (d) => d.id === item.disciplineId
+                          );
+                          const colorMeta = getDisciplineColorMeta(disc?.color);
+                          const blockMeta = getStudyBlockMeta(item.blockType);
+                          const isPlanned = !item.actualDate;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedActivityId(item.id);
+                                setActionType(blockTypeToActionType(item.blockType));
+                              }}
+                              className={`w-full text-left p-2.5 rounded-lg border transition-colors flex items-center justify-between gap-2.5 ${
+                                selected
+                                  ? 'border-sky-500/70 bg-sky-500/15'
+                                  : 'border-white/[0.07] bg-[#12151c] hover:border-white/[0.18]'
+                              }`}
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`}
+                                  />
+                                  <span className="text-xs font-medium text-white truncate">
+                                    {item.subject}
+                                  </span>
+                                  {isPlanned && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[9.5px] text-amber-200 inline-flex items-center gap-1 shrink-0">
+                                      <CalendarClock size={9} />
+                                      Programada
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10.5px] text-slate-400 truncate pl-3.5">
+                                  {item.disciplineName} · {blockMeta.label} ·{' '}
+                                  {formatDurationSeconds(item.durationSeconds)}
+                                </div>
+                              </div>
+                              {selected && (
+                                <Check size={13} className="text-sky-400 shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </>
                   )}
                 </div>
               )}
 
-              {sourceKind === 'entry' && (
-                <div className="p-3 rounded-lg border border-white/[0.07] bg-[#181a1f]">
-                  {entries.length === 0 ? (
-                    <div className="text-xs text-slate-400">
-                      Nenhuma atividade cadastrada no Plano de Estudos.
-                    </div>
-                  ) : (
-                    <select
-                      value={selectedEntryId}
-                      onChange={(e) => setSelectedEntryId(e.target.value)}
-                      className="w-full h-9 px-2.5 rounded-lg bg-[#14161a] border border-white/[0.09] text-xs text-white"
-                    >
-                      <option value="">Selecionar atividade do Plano...</option>
-                      {entries.map((ent) => (
-                        <option key={ent.id} value={ent.id}>
-                          [{getStatusMeta(ent.status).label}] {ent.discipline} — {ent.title}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-              )}
-
               {sourceKind === 'free' && (
-                <div className="p-3 rounded-lg border border-white/[0.07] bg-[#181a1f] grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={freeDiscipline}
-                    onChange={(e) => setFreeDiscipline(e.target.value)}
-                    placeholder="Matéria (opcional)"
-                    className="w-full h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.09] text-xs text-white"
-                  />
-                  <input
-                    type="text"
-                    value={freeSubjectTitle}
-                    onChange={(e) => setFreeSubjectTitle(e.target.value)}
-                    placeholder="Assunto (opcional)"
-                    className="w-full h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.09] text-xs text-white"
-                  />
+                <div className="p-3 rounded-lg border border-white/[0.07] bg-[#181a1f] space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {activeDisciplines.length > 0 ? (
+                      <select
+                        value={freeDisciplineId}
+                        onChange={(e) => {
+                          setFreeDisciplineId(e.target.value);
+                          const d = activeDisciplines.find(
+                            (x) => x.id === e.target.value
+                          );
+                          setFreeDiscipline(d?.name ?? '');
+                        }}
+                        className="w-full h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.09] text-xs text-white"
+                      >
+                        <option value="">Selecionar disciplina (opcional)</option>
+                        {activeDisciplines.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={freeDiscipline}
+                        onChange={(e) => setFreeDiscipline(e.target.value)}
+                        placeholder="Matéria (opcional)"
+                        className="w-full h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.09] text-xs text-white"
+                      />
+                    )}
+                    <input
+                      type="text"
+                      value={freeSubjectTitle}
+                      onChange={(e) => setFreeSubjectTitle(e.target.value)}
+                      placeholder="Assunto (opcional)"
+                      className="w-full h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.09] text-xs text-white"
+                    />
+                  </div>
+                  {(selectedFreeDisc?.subjects ?? []).length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {(selectedFreeDisc?.subjects ?? []).slice(0, 8).map((sug) => (
+                        <button
+                          key={sug}
+                          type="button"
+                          onClick={() => setFreeSubjectTitle(sug)}
+                          className="px-2 py-0.5 rounded border border-white/[0.08] bg-[#12151c] hover:border-sky-500/40 text-[10.5px] text-slate-300"
+                        >
+                          {sug}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1773,10 +2253,7 @@ export default function StudyIntelligentTimer({
                 <button
                   type="button"
                   onClick={handleStartConfigured}
-                  disabled={
-                    (sourceKind === 'entry' && !selectedEntryId) ||
-                    (sourceKind === 'cycle' && !currentCycleItem)
-                  }
+                  disabled={sourceKind === 'activity' && !selectedActivity}
                   className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
                 >
                   <Play size={14} />
@@ -1786,40 +2263,43 @@ export default function StudyIntelligentTimer({
             </div>
           </div>
 
-          {/* Atalho 1-Clique do Ciclo */}
+          {/* Atalho Rápido 1-Clique */}
           <div className="p-3.5 rounded-xl border border-sky-500/25 bg-[#151a24] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 flex items-center justify-center shrink-0">
-                <Rocket size={15} />
+                <Zap size={15} />
               </div>
               <div className="text-xs font-semibold text-white">
-                {currentCycleItem
-                  ? `Atalho do Ciclo · ${currentCycleItem.discipline}`
-                  : 'Atalho 1-Clique'}
+                {sourceKind === 'activity' && selectedActivity
+                  ? `Início Rápido · ${selectedActivity.subject}`
+                  : selectedFreeDisc
+                  ? `Início Rápido · ${selectedFreeDisc.name}`
+                  : 'Início Rápido 1-Clique'}
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  const act = sourceKind === 'activity' ? selectedActivity : null;
                   onStartTimer({
-                    cycleItemId: currentCycleItem?.id ?? null,
-                    discipline: currentCycleItem?.discipline,
-                    subjectTitle: currentCycleItem
-                      ? `Ciclo: ${currentCycleItem.discipline}`
-                      : undefined,
-                    actionType: currentCycleItem?.defaultActionType ?? 'estudo',
+                    activityId: act?.id ?? null,
+                    disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
+                    blockType: act?.blockType ?? actionTypeToBlockType(actionType),
+                    discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
+                    subjectTitle: act?.subject ?? (freeSubjectTitle.trim() || undefined),
+                    actionType: act ? blockTypeToActionType(act.blockType) : actionType,
                     mode: 'pomodoro',
-                    targetMinutes: currentCycleItem?.targetMinutes ?? 25,
+                    targetMinutes: 25,
                     pomodoroFocusMinutes: 25,
                     pomodoroShortBreakMinutes: 5,
                     pomodoroLongBreakMinutes: 15,
                     pomodoroCyclesBeforeLongBreak: 4,
                     soundEnabled,
                     autoStartBreaks: true,
-                  })
-                }
+                  });
+                }}
                 className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
               >
                 <Flame size={13} />
@@ -1828,36 +2308,42 @@ export default function StudyIntelligentTimer({
 
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  const act = sourceKind === 'activity' ? selectedActivity : null;
                   onStartTimer({
-                    cycleItemId: currentCycleItem?.id ?? null,
-                    discipline: currentCycleItem?.discipline,
-                    subjectTitle: currentCycleItem
-                      ? `Ciclo: ${currentCycleItem.discipline}`
-                      : undefined,
-                    actionType: currentCycleItem?.defaultActionType ?? 'estudo',
+                    activityId: act?.id ?? null,
+                    disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
+                    blockType: act?.blockType ?? actionTypeToBlockType(actionType),
+                    discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
+                    subjectTitle: act?.subject ?? (freeSubjectTitle.trim() || undefined),
+                    actionType: act ? blockTypeToActionType(act.blockType) : actionType,
                     mode: 'countdown',
-                    targetMinutes: currentCycleItem?.targetMinutes ?? 50,
+                    targetMinutes: 50,
                     pomodoroFocusMinutes: 25,
                     pomodoroShortBreakMinutes: 5,
                     pomodoroLongBreakMinutes: 15,
                     pomodoroCyclesBeforeLongBreak: 4,
                     soundEnabled,
                     autoStartBreaks: true,
-                  })
-                }
+                  });
+                }}
                 className="px-3 py-2 rounded-lg border border-white/[0.1] bg-[#1e2330] hover:bg-white/[0.08] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5"
               >
                 <Hourglass size={13} className="text-sky-300" />
-                <span>Meta {currentCycleItem?.targetMinutes ?? 50}m</span>
+                <span>Meta 50m</span>
               </button>
 
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  const act = sourceKind === 'activity' ? selectedActivity : null;
                   onStartTimer({
-                    discipline: currentCycleItem?.discipline,
-                    actionType: 'estudo',
+                    activityId: act?.id ?? null,
+                    disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
+                    blockType: act?.blockType ?? actionTypeToBlockType(actionType),
+                    discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
+                    subjectTitle: act?.subject ?? (freeSubjectTitle.trim() || undefined),
+                    actionType: act ? blockTypeToActionType(act.blockType) : actionType,
                     mode: 'stopwatch',
                     targetMinutes: 50,
                     pomodoroFocusMinutes: 25,
@@ -1866,8 +2352,8 @@ export default function StudyIntelligentTimer({
                     pomodoroCyclesBeforeLongBreak: 4,
                     soundEnabled,
                     autoStartBreaks: true,
-                  })
-                }
+                  });
+                }}
                 className="px-3 py-2 rounded-lg border border-white/[0.1] bg-[#1e2330] hover:bg-white/[0.08] text-slate-100 text-xs font-medium inline-flex items-center gap-1.5"
               >
                 <Zap size={13} className="text-emerald-300" />
@@ -1883,9 +2369,15 @@ export default function StudyIntelligentTimer({
           key={pendingCompletion.session.id}
           pendingCompletion={pendingCompletion}
           entries={entries}
+          activities={activities}
+          disciplines={disciplines}
+          plans={plans}
+          activePlanId={activePlanId}
           todayKey={todayKey}
           onLinkPendingToExistingEntry={onLinkPendingToExistingEntry}
           onCreateEntryFromPendingSession={onCreateEntryFromPendingSession}
+          onSaveActivity={onSaveActivity}
+          onUpdateActivity={onUpdateActivity}
           onDismiss={onDismissPendingCompletion}
         />
       )}

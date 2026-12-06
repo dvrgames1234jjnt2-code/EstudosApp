@@ -6,16 +6,18 @@ import {
   Clock,
   Filter,
   History,
+  Link2,
   Pause,
   Pencil,
   Play,
+  Plus,
   RotateCcw,
   Save,
   Search,
   Sparkles,
   Square,
+  Timer,
   Trash2,
-  X,
 } from 'lucide-react';
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
@@ -25,16 +27,21 @@ import {
   getDisciplineColorMeta,
   getMoodMeta,
   getStudyBlockMeta,
+  OBJECTIVE_SUGGESTIONS,
   STUDY_BLOCK_OPTIONS,
+  STUDY_FOCUS_OPTIONS,
   STUDY_MOOD_OPTIONS,
   type StudyActivityRecord,
   type StudyBlockType,
   type StudyDiscipline,
+  type StudyFocusLevel,
   type StudyMoodType,
   type StudyPlan,
 } from '@/types/studyPlanner';
+import StudyActivityFormModal from './StudyActivityFormModal';
 
 interface ExecutionTimerSession {
+  linkedActivityId?: string | null;
   disciplineId: string;
   planId: string | null;
   subject: string;
@@ -62,40 +69,41 @@ interface StudyExecutionAndHistoryViewProps {
     cycleRound?: number | null;
   } | null;
   onClearPreselection: () => void;
-  onSaveActivity: (activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>) => Promise<void>;
+  onSaveActivity: (
+    activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>
+  ) => Promise<StudyActivityRecord | void>;
   onUpdateActivity?: (activityId: string, patch: Partial<StudyActivityRecord>) => Promise<void>;
   onDeleteActivity: (activityId: string) => Promise<void>;
+  onUpdateDiscipline?: (id: string, patch: Partial<StudyDiscipline>) => Promise<void>;
+  activeTimerActivityId?: string | null;
+  onStartTimerForActivity?: (activity: StudyActivityRecord) => void;
   onGoToPlans: () => void;
 }
 
 export default function StudyExecutionAndHistoryView({
   disciplines,
-  plans,
-  activePlanId,
   activities,
   preselectedExecution,
   onClearPreselection,
   onSaveActivity,
   onUpdateActivity,
   onDeleteActivity,
+  onUpdateDiscipline,
+  activeTimerActivityId,
+  onStartTimerForActivity,
   onGoToPlans,
 }: StudyExecutionAndHistoryViewProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Passos 1-3: configuração da atividade antes de iniciar
+  const [linkedActivityId, setLinkedActivityId] = useState<string>('');
   const [selectedDiscId, setSelectedDiscId] = useState<string>(
     () => preselectedExecution?.disciplineId || disciplines[0]?.id || ''
-  );
-  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(
-    () => preselectedExecution?.planId ?? activePlanId ?? null
   );
   const [subject, setSubject] = useState<string>(() => preselectedExecution?.subjectHint || '');
   const [blockType, setBlockType] = useState<StudyBlockType>('estudo');
   const [plannedDate, setPlannedDate] = useState<string>(
     () => preselectedExecution?.plannedDate || ''
-  );
-  const [cycleRound, setCycleRound] = useState<number | null>(
-    () => preselectedExecution?.cycleRound ?? null
   );
 
   // Passo 4: cronômetro em andamento
@@ -111,6 +119,7 @@ export default function StudyExecutionAndHistoryView({
 
   // Passos 5-6: fechamento da atividade (humor, foco, datas, salvar)
   const [finishedDraft, setFinishedDraft] = useState<{
+    linkedActivityId?: string | null;
     disciplineId: string;
     planId: string | null;
     subject: string;
@@ -124,6 +133,8 @@ export default function StudyExecutionAndHistoryView({
   } | null>(null);
 
   const [mood, setMood] = useState<StudyMoodType>('focado');
+  const [focus, setFocus] = useState<StudyFocusLevel>(4);
+  const [linkedTimeMode, setLinkedTimeMode] = useState<'replace' | 'add'>('replace');
   const [objectiveInput, setObjectiveInput] = useState('');
   const [actualDate, setActualDate] = useState(() => formatLocalDateKey(new Date()));
   const [questionsDoneInput, setQuestionsDoneInput] = useState('');
@@ -137,21 +148,9 @@ export default function StudyExecutionAndHistoryView({
   const [historyDiscFilter, setHistoryDiscFilter] = useState<string>('all');
   const [historyBlockFilter, setHistoryBlockFilter] = useState<StudyBlockType | 'all'>('all');
 
-  // Edição de registro existente no histórico
-  const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
-  const [editDiscId, setEditDiscId] = useState('');
-  const [editSubject, setEditSubject] = useState('');
-  const [editBlockType, setEditBlockType] = useState<StudyBlockType>('estudo');
-  const [editMinutes, setEditMinutes] = useState('30');
-  const [editMood, setEditMood] = useState<StudyMoodType>('disciplinado');
-  const [editObjective, setEditObjective] = useState('');
-  const [editPlannedDate, setEditPlannedDate] = useState('');
-  const [editActualDate, setEditActualDate] = useState('');
-  const [editQuestionsDone, setEditQuestionsDone] = useState('');
-  const [editQuestionsCorrect, setEditQuestionsCorrect] = useState('');
-  const [editNotes, setEditNotes] = useState('');
-  const [savingEdit, setSavingEdit] = useState(false);
-  const [editError, setEditError] = useState<string | null>(null);
+  // Modal melhorado de registro/edição no histórico
+  const [activityModalOpen, setActivityModalOpen] = useState(false);
+  const [editingActivity, setEditingActivity] = useState<StudyActivityRecord | null>(null);
 
   const activeDisciplines = useMemo(
     () => disciplines.filter((d) => !d.archived),
@@ -182,17 +181,11 @@ export default function StudyExecutionAndHistoryView({
     if (preselectedExecution.disciplineId) {
       setSelectedDiscId(preselectedExecution.disciplineId);
     }
-    if (preselectedExecution.planId !== undefined) {
-      setSelectedPlanId(preselectedExecution.planId);
-    }
     if (preselectedExecution.subjectHint !== undefined) {
       setSubject(preselectedExecution.subjectHint);
     }
     if (preselectedExecution.plannedDate !== undefined) {
       setPlannedDate(preselectedExecution.plannedDate || '');
-    }
-    if (preselectedExecution.cycleRound !== undefined) {
-      setCycleRound(preselectedExecution.cycleRound ?? null);
     }
     onClearPreselection();
   }, [preselectedExecution, onClearPreselection]);
@@ -208,6 +201,43 @@ export default function StudyExecutionAndHistoryView({
     for (const d of disciplines) map.set(d.id, d);
     return map;
   }, [disciplines]);
+
+  const sortedLinkableActivities = useMemo(() => {
+    return [...activities].sort((a, b) => {
+      const aPlanned = a.actualDate ? 0 : 1;
+      const bPlanned = b.actualDate ? 0 : 1;
+      if (aPlanned !== bPlanned) return bPlanned - aPlanned;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+  }, [activities]);
+
+  const setupSubjectSuggestions = useMemo(() => {
+    const disc = disciplineById.get(selectedDiscId);
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const s of disc?.subjects ?? []) {
+      const clean = s.trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        out.push(clean);
+      }
+    }
+    for (const act of activities) {
+      if (selectedDiscId && act.disciplineId !== selectedDiscId) continue;
+      const clean = (act.subject || '').trim();
+      if (
+        clean &&
+        clean !== 'Estudo geral' &&
+        clean !== 'Estudo livre' &&
+        !seen.has(clean.toLowerCase())
+      ) {
+        seen.add(clean.toLowerCase());
+        out.push(clean);
+      }
+      if (out.length >= 10) break;
+    }
+    return out;
+  }, [disciplineById, selectedDiscId, activities]);
 
   const liveMetrics = useMemo(() => {
     if (!runningTimer) return { activeSeconds: 0, pausedSeconds: 0 };
@@ -228,18 +258,30 @@ export default function StudyExecutionAndHistoryView({
     return { activeSeconds, pausedSeconds };
   }, [runningTimer, nowMs]);
 
+  const handleSelectLinkedActivity = (actId: string) => {
+    setLinkedActivityId(actId);
+    if (!actId) return;
+    const act = activities.find((a) => a.id === actId);
+    if (!act) return;
+    setSelectedDiscId(act.disciplineId);
+    setSubject(act.subject || '');
+    setBlockType(act.blockType || 'estudo');
+    setPlannedDate(act.plannedDate || '');
+  };
+
   const handleStartTimer = () => {
     if (!selectedDiscId) return;
     const nowIso = new Date().toISOString();
     setFinishedDraft(null);
     setNowMs(Date.now());
     setRunningTimer({
+      linkedActivityId: linkedActivityId || null,
       disciplineId: selectedDiscId,
-      planId: selectedPlanId,
+      planId: null,
       subject: subject.trim() || 'Estudo geral',
       blockType,
       plannedDate: plannedDate || null,
-      cycleRound,
+      cycleRound: null,
       startedAt: nowIso,
       isPaused: false,
       pauseStartedAt: null,
@@ -272,7 +314,13 @@ export default function StudyExecutionAndHistoryView({
     if (!runningTimer) return;
     const endedAt = new Date().toISOString();
     const { activeSeconds, pausedSeconds } = liveMetrics;
+    const existingAct = runningTimer.linkedActivityId
+      ? activities.find((a) => a.id === runningTimer.linkedActivityId) ?? null
+      : null;
+    setLinkedTimeMode(existingAct?.actualDate ? 'add' : 'replace');
+    setObjectiveInput(existingAct?.objective || '');
     setFinishedDraft({
+      linkedActivityId: runningTimer.linkedActivityId ?? null,
       disciplineId: runningTimer.disciplineId,
       planId: runningTimer.planId,
       subject: runningTimer.subject,
@@ -305,26 +353,74 @@ export default function StudyExecutionAndHistoryView({
     setSaveError(null);
     setSaving(true);
     try {
-      await onSaveActivity({
-        planId: finishedDraft.planId,
-        disciplineId: finishedDraft.disciplineId,
-        disciplineName: disc?.name ?? 'Disciplina',
-        subject: finishedDraft.subject,
-        blockType: finishedDraft.blockType,
-        durationSeconds: finishedDraft.durationSeconds,
-        pausedSeconds: finishedDraft.pausedSeconds,
-        mood,
-        objective: objectiveInput.trim() || undefined,
-        plannedDate: finishedDraft.plannedDate,
-        actualDate,
-        startedAt: finishedDraft.startedAt,
-        endedAt: finishedDraft.endedAt,
-        notes: notes.trim() || undefined,
-        cycleRound: finishedDraft.cycleRound,
-        questionsDone: doneNum,
-        questionsCorrect: rawCorrect,
-      });
+      const linkedAct = finishedDraft.linkedActivityId
+        ? activities.find((a) => a.id === finishedDraft.linkedActivityId) ?? null
+        : null;
+
+      if (linkedAct && onUpdateActivity) {
+        const nextDuration =
+          linkedTimeMode === 'add'
+            ? (linkedAct.durationSeconds || 0) + finishedDraft.durationSeconds
+            : finishedDraft.durationSeconds;
+        const nextPaused =
+          linkedTimeMode === 'add'
+            ? (linkedAct.pausedSeconds || 0) + finishedDraft.pausedSeconds
+            : finishedDraft.pausedSeconds;
+        const combinedNotes = [linkedAct.notes, notes.trim()]
+          .filter(Boolean)
+          .join(' · ');
+
+        await onUpdateActivity(linkedAct.id, {
+          disciplineId: finishedDraft.disciplineId,
+          disciplineName: disc?.name ?? linkedAct.disciplineName,
+          subject: finishedDraft.subject,
+          blockType: finishedDraft.blockType,
+          durationSeconds: Math.max(1, nextDuration),
+          pausedSeconds: Math.max(0, nextPaused),
+          mood,
+          focus,
+          objective: objectiveInput.trim() || linkedAct.objective || undefined,
+          actualDate: linkedAct.actualDate || actualDate,
+          startedAt: linkedAct.startedAt || finishedDraft.startedAt,
+          endedAt: finishedDraft.endedAt,
+          notes: combinedNotes || undefined,
+          questionsDone:
+            doneNum !== undefined
+              ? linkedTimeMode === 'add' && linkedAct.questionsDone !== undefined
+                ? linkedAct.questionsDone + doneNum
+                : doneNum
+              : linkedAct.questionsDone,
+          questionsCorrect:
+            rawCorrect !== undefined
+              ? linkedTimeMode === 'add' && linkedAct.questionsCorrect !== undefined
+                ? linkedAct.questionsCorrect + rawCorrect
+                : rawCorrect
+              : linkedAct.questionsCorrect,
+        });
+      } else {
+        await onSaveActivity({
+          planId: finishedDraft.planId,
+          disciplineId: finishedDraft.disciplineId,
+          disciplineName: disc?.name ?? 'Disciplina',
+          subject: finishedDraft.subject,
+          blockType: finishedDraft.blockType,
+          durationSeconds: finishedDraft.durationSeconds,
+          pausedSeconds: finishedDraft.pausedSeconds,
+          mood,
+          focus,
+          objective: objectiveInput.trim() || undefined,
+          plannedDate: finishedDraft.plannedDate,
+          actualDate,
+          startedAt: finishedDraft.startedAt,
+          endedAt: finishedDraft.endedAt,
+          notes: notes.trim() || undefined,
+          cycleRound: finishedDraft.cycleRound,
+          questionsDone: doneNum,
+          questionsCorrect: rawCorrect,
+        });
+      }
       setFinishedDraft(null);
+      setLinkedActivityId('');
       setSubject('');
       setObjectiveInput('');
       setQuestionsDoneInput('');
@@ -338,59 +434,8 @@ export default function StudyExecutionAndHistoryView({
   };
 
   const openEditRecord = (act: StudyActivityRecord) => {
-    setEditingActivityId(act.id);
-    setEditDiscId(act.disciplineId);
-    setEditSubject(act.subject || '');
-    setEditBlockType(act.blockType || 'estudo');
-    setEditMinutes(String(Math.max(1, Math.round((act.durationSeconds || 0) / 60))));
-    setEditMood(act.mood || 'disciplinado');
-    setEditObjective(act.objective || '');
-    setEditPlannedDate(act.plannedDate || '');
-    setEditActualDate(act.actualDate || '');
-    setEditQuestionsDone(act.questionsDone !== undefined ? String(act.questionsDone) : '');
-    setEditQuestionsCorrect(act.questionsCorrect !== undefined ? String(act.questionsCorrect) : '');
-    setEditNotes(act.notes || '');
-    setEditError(null);
-  };
-
-  const handleSaveEditedRecord = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingActivityId || !onUpdateActivity) return;
-    const mins = Math.max(1, Math.round(Number(editMinutes) || 0));
-    const qDone = editQuestionsDone.trim()
-      ? Math.max(0, Math.round(Number(editQuestionsDone) || 0))
-      : undefined;
-    const qCorrect = editQuestionsCorrect.trim()
-      ? Math.max(0, Math.round(Number(editQuestionsCorrect) || 0))
-      : undefined;
-    if (qDone !== undefined && qCorrect !== undefined && qCorrect > qDone) {
-      setEditError('A quantidade de acertos não pode ser maior que as questões feitas.');
-      return;
-    }
-    const targetDisc = disciplineById.get(editDiscId);
-    setEditError(null);
-    setSavingEdit(true);
-    try {
-      await onUpdateActivity(editingActivityId, {
-        disciplineId: targetDisc?.id ?? editDiscId,
-        disciplineName: targetDisc?.name ?? 'Disciplina',
-        subject: editSubject.trim() || 'Estudo geral',
-        blockType: editBlockType,
-        durationSeconds: mins * 60,
-        mood: editMood,
-        objective: editObjective.trim() || undefined,
-        plannedDate: editPlannedDate.trim() || null,
-        actualDate: editActualDate.trim() || null,
-        questionsDone: qDone,
-        questionsCorrect: qCorrect,
-        notes: editNotes.trim() || undefined,
-      });
-      setEditingActivityId(null);
-    } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'Erro ao atualizar registro.');
-    } finally {
-      setSavingEdit(false);
-    }
+    setEditingActivity(act);
+    setActivityModalOpen(true);
   };
 
   const filteredActivities = useMemo(() => {
@@ -439,23 +484,6 @@ export default function StudyExecutionAndHistoryView({
               automaticamente.
             </p>
           </div>
-          {plans.length > 0 && !runningTimer && !finishedDraft && (
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-slate-400">Plano vinculado:</span>
-              <select
-                value={selectedPlanId ?? ''}
-                onChange={(e) => setSelectedPlanId(e.target.value || null)}
-                className="rounded-lg bg-[#16181d] border border-white/[0.09] px-2.5 py-1 text-xs text-slate-200 focus:outline-none"
-              >
-                <option value="">Avulso (sem plano)</option>
-                {plans.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
         </div>
 
         {/* Estado 1: Preparar e iniciar cronômetro */}
@@ -471,11 +499,34 @@ export default function StudyExecutionAndHistoryView({
                   onClick={onGoToPlans}
                   className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white"
                 >
-                  Ir para Disciplinas & Planos
+                  Cadastrar Disciplinas
                 </button>
               </div>
             ) : (
               <div className="space-y-4">
+                {sortedLinkableActivities.length > 0 && (
+                  <div className="rounded-xl bg-[#16181d] border border-white/[0.08] p-3 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <span className="text-[11px] font-medium text-sky-300 inline-flex items-center gap-1.5 shrink-0">
+                      <Link2 size={13} />
+                      Vincular a atividade existente (opcional):
+                    </span>
+                    <select
+                      value={linkedActivityId}
+                      onChange={(e) => handleSelectLinkedActivity(e.target.value)}
+                      className="flex-1 h-8 px-2.5 rounded-lg bg-[#11151d] border border-white/[0.09] text-xs text-white focus:outline-none focus:border-sky-500"
+                    >
+                      <option value="">Nova execução avulsa (criar registro ao concluir)</option>
+                      {sortedLinkableActivities.map((act) => (
+                        <option key={act.id} value={act.id}>
+                          {!act.actualDate ? '[Programada] ' : ''}
+                          {act.disciplineName} — {act.subject} (
+                          {getStudyBlockMeta(act.blockType).label})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
                   <div className="md:col-span-4">
                     <label className="block text-[11px] text-slate-400 mb-1">
@@ -517,6 +568,28 @@ export default function StudyExecutionAndHistoryView({
                     />
                   </div>
                 </div>
+
+                {setupSubjectSuggestions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] uppercase tracking-wider text-slate-500 mr-1">
+                      Sugestões:
+                    </span>
+                    {setupSubjectSuggestions.map((sug) => (
+                      <button
+                        key={sug}
+                        type="button"
+                        onClick={() => setSubject(sug)}
+                        className={`px-2 py-0.5 rounded-md border text-[11px] transition-colors ${
+                          subject.trim().toLowerCase() === sug.toLowerCase()
+                            ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
+                            : 'border-white/[0.08] bg-[#16181d] text-slate-300 hover:border-white/[0.2]'
+                        }`}
+                      >
+                        {sug}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {/* Passo 3: Escolha livre do tipo de bloco */}
                 <div>
@@ -654,8 +727,41 @@ export default function StudyExecutionAndHistoryView({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div>
+            {finishedDraft.linkedActivityId && (
+              <div className="p-2.5 rounded-lg border border-sky-500/30 bg-sky-500/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-sky-200 inline-flex items-center gap-1.5">
+                  <Link2 size={13} />
+                  Vinculado a atividade existente — como atualizar o tempo:
+                </span>
+                <div className="inline-flex rounded-md bg-[#11151d] border border-white/[0.08] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setLinkedTimeMode('replace')}
+                    className={`px-2.5 py-1 rounded ${
+                      linkedTimeMode === 'replace'
+                        ? 'bg-sky-600 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Substituir / Concluir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLinkedTimeMode('add')}
+                    className={`px-2.5 py-1 rounded ${
+                      linkedTimeMode === 'add'
+                        ? 'bg-sky-600 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Somar ao existente
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <div className="md:col-span-3">
                 <label className="block text-[11px] text-slate-400 mb-1">Humor</label>
                 <select
                   value={mood}
@@ -670,7 +776,28 @@ export default function StudyExecutionAndHistoryView({
                 </select>
               </div>
 
-              <div>
+              <div className="md:col-span-3">
+                <label className="block text-[11px] text-slate-400 mb-1">Foco (1–5)</label>
+                <div className="grid grid-cols-5 gap-1">
+                  {STUDY_FOCUS_OPTIONS.map((f) => (
+                    <button
+                      key={f.level}
+                      type="button"
+                      onClick={() => setFocus(f.level)}
+                      title={f.label}
+                      className={`h-9 rounded-lg border text-xs font-mono transition-colors ${
+                        focus === f.level
+                          ? `${f.badgeCls} font-semibold`
+                          : 'border-white/[0.09] bg-[#202020] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {f.level}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="md:col-span-3">
                 <label className="block text-[11px] text-slate-400 mb-1">Objetivo</label>
                 <input
                   type="text"
@@ -681,7 +808,7 @@ export default function StudyExecutionAndHistoryView({
                 />
               </div>
 
-              <div>
+              <div className="md:col-span-3">
                 <label className="block text-[11px] text-slate-400 mb-1">Data realizada</label>
                 <input
                   type="date"
@@ -690,6 +817,23 @@ export default function StudyExecutionAndHistoryView({
                   className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-3 py-2 text-xs text-white focus:outline-none"
                 />
               </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {OBJECTIVE_SUGGESTIONS.map((sug) => (
+                <button
+                  key={sug}
+                  type="button"
+                  onClick={() => setObjectiveInput(sug)}
+                  className={`px-2 py-0.5 rounded border text-[10.5px] ${
+                    objectiveInput === sug
+                      ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+                      : 'border-white/[0.08] bg-[#202020] text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {sug}
+                </button>
+              ))}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -771,6 +915,19 @@ export default function StudyExecutionAndHistoryView({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            {activeDisciplines.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingActivity(null);
+                  setActivityModalOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
+              >
+                <Plus size={13} />
+                <span>Registrar / Programar</span>
+              </button>
+            )}
             <span className="px-2.5 py-1 rounded-md bg-[#16181d] border border-white/[0.07] text-slate-300">
               {historySummary.count} registros ·{' '}
               <strong className="text-white">
@@ -833,176 +990,6 @@ export default function StudyExecutionAndHistoryView({
             ))}
           </select>
         </div>
-
-        {/* Painel de Edição de Registro */}
-        {editingActivityId && onUpdateActivity && (
-          <form
-            onSubmit={handleSaveEditedRecord}
-            className="rounded-xl bg-[#16181d] border border-blue-500/40 p-4 space-y-3"
-          >
-            <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
-              <span className="text-xs font-semibold text-blue-300 flex items-center gap-1.5">
-                <Pencil size={13} />
-                Editar Registro de Estudo
-              </span>
-              <button
-                type="button"
-                onClick={() => setEditingActivityId(null)}
-                className="text-slate-400 hover:text-white p-1"
-              >
-                <X size={14} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-3">
-                <label className="block text-[11px] text-slate-400 mb-1">Disciplina</label>
-                <select
-                  value={editDiscId}
-                  onChange={(e) => setEditDiscId(e.target.value)}
-                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                >
-                  {disciplines.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-4">
-                <label className="block text-[11px] text-slate-400 mb-1">Assunto</label>
-                <input
-                  type="text"
-                  value={editSubject}
-                  onChange={(e) => setEditSubject(e.target.value)}
-                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] text-slate-400 mb-1">Bloco</label>
-                <select
-                  value={editBlockType}
-                  onChange={(e) => setEditBlockType(e.target.value as StudyBlockType)}
-                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                >
-                  {STUDY_BLOCK_OPTIONS.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-3">
-                <label className="block text-[11px] text-slate-400 mb-1">Tempo (minutos)</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={editMinutes}
-                  onChange={(e) => setEditMinutes(e.target.value)}
-                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-3">
-                <label className="block text-[11px] text-slate-400 mb-1">Humor</label>
-                <select
-                  value={editMood}
-                  onChange={(e) => setEditMood(e.target.value as StudyMoodType)}
-                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                >
-                  {STUDY_MOOD_OPTIONS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-3">
-                <label className="block text-[11px] text-slate-400 mb-1">Data planejada</label>
-                <input
-                  type="date"
-                  value={editPlannedDate}
-                  onChange={(e) => setEditPlannedDate(e.target.value)}
-                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-3">
-                <label className="block text-[11px] text-slate-400 mb-1">Data realizada</label>
-                <input
-                  type="date"
-                  value={editActualDate}
-                  onChange={(e) => setEditActualDate(e.target.value)}
-                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-3 grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Questões</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={editQuestionsDone}
-                    onChange={(e) => setEditQuestionsDone(e.target.value)}
-                    className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2 py-1.5 text-xs text-white focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Acertos</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={editQuestionsCorrect}
-                    onChange={(e) => setEditQuestionsCorrect(e.target.value)}
-                    className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2 py-1.5 text-xs text-white focus:outline-none"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Objetivo</label>
-                <input
-                  type="text"
-                  value={editObjective}
-                  onChange={(e) => setEditObjective(e.target.value)}
-                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Observações</label>
-                <input
-                  type="text"
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                  className="w-full rounded-lg bg-[#202020] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {editError && <p className="text-xs text-rose-400">{editError}</p>}
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEditingActivityId(null)}
-                className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={savingEdit}
-                className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white inline-flex items-center gap-1.5"
-              >
-                <Save size={13} />
-                {savingEdit ? 'Salvando...' : 'Salvar alterações'}
-              </button>
-            </div>
-          </form>
-        )}
 
         {filteredActivities.length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/[0.1] p-8 text-center text-xs text-slate-400">
@@ -1075,6 +1062,20 @@ export default function StudyExecutionAndHistoryView({
                       </td>
                       <td className="py-2.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {onStartTimerForActivity && (
+                            <button
+                              type="button"
+                              onClick={() => onStartTimerForActivity(act)}
+                              className={`p-1.5 rounded transition-colors ${
+                                activeTimerActivityId === act.id
+                                  ? 'text-sky-300 bg-sky-500/20'
+                                  : 'text-emerald-300 hover:bg-emerald-500/15'
+                              }`}
+                              title="Vincular e iniciar cronômetro"
+                            >
+                              <Timer size={13} />
+                            </button>
+                          )}
                           {onUpdateActivity && (
                             <button
                               type="button"
@@ -1103,6 +1104,30 @@ export default function StudyExecutionAndHistoryView({
           </div>
         )}
       </section>
+
+      <StudyActivityFormModal
+        open={activityModalOpen}
+        disciplines={disciplines}
+        activities={activities}
+        initialDisciplineId={selectedDiscId || undefined}
+        editingActivity={editingActivity}
+        onClose={() => {
+          setActivityModalOpen(false);
+          setEditingActivity(null);
+        }}
+        onSaveActivity={onSaveActivity}
+        onUpdateActivity={onUpdateActivity}
+        onUpdateDiscipline={onUpdateDiscipline}
+        onStartTimerAfterSave={
+          onStartTimerForActivity
+            ? (saved) => {
+                if ('id' in saved) {
+                  onStartTimerForActivity(saved);
+                }
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

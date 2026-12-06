@@ -1,7 +1,33 @@
 import { createClient } from '@supabase/supabase-js'
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co'
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder'
+const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
+const rawKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
+
+export const isSupabaseConfigured = Boolean(
+  rawUrl &&
+  rawKey &&
+  !rawUrl.includes('placeholder') &&
+  rawKey !== 'placeholder'
+)
+
+export function isSupabaseFetchError(err: unknown): boolean {
+  const msg = String(
+    (err as { message?: string; details?: string } | null)?.message ||
+    (err as { details?: string } | null)?.details ||
+    err ||
+    ''
+  ).toLowerCase()
+  return (
+    msg.includes('failed to fetch') ||
+    msg.includes('fetch failed') ||
+    msg.includes('networkerror') ||
+    msg.includes('network request failed') ||
+    msg.includes('err_name_not_resolved')
+  )
+}
+
+const supabaseUrl = rawUrl || 'https://placeholder.supabase.co'
+const supabaseAnonKey = rawKey || 'placeholder'
 
 // Cliente principal — usado para auth, histórico, respostas, dúvidas.
 // Singleton: reutiliza a mesma instância em todo o bundle do cliente.

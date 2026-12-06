@@ -70,6 +70,10 @@ export interface StudyTimeSession {
 
 export interface ActiveTimerState {
   entryId: string | null; // null quando sessão avulsa ou iniciada pelo ciclo para vincular ao concluir
+  activityId?: string | null; // ID da StudyActivityRecord vinculada
+  disciplineId?: string | null;
+  planId?: string | null;
+  blockType?: StudyBlockType;
   cycleItemId?: string | null;
   discipline?: string;
   subjectTitle?: string;
@@ -99,6 +103,10 @@ export interface ActiveTimerState {
 export interface CompletedPendingSession {
   session: StudyTimeSession;
   suggestedEntryId: string | null;
+  activityId?: string | null;
+  disciplineId?: string | null;
+  planId?: string | null;
+  blockType?: StudyBlockType;
   cycleItemId?: string | null;
   discipline?: string;
   subjectTitle?: string;
@@ -732,3 +740,18 @@ export function advancePlanCycleState(cycle: StudyPlanCycleState): StudyPlanCycl
     isRoundCompleted: false,
   };
 }
+
+export function blockTypeToActionType(blockType: StudyBlockType): StudySessionActionType {
+  if (blockType === 'revisao') return 'revisao';
+  if (blockType === 'questoes') return 'pratica';
+  if (blockType === 'retomada') return 'retomada';
+  return 'estudo';
+}
+
+export function actionTypeToBlockType(actionType: StudySessionActionType): StudyBlockType {
+  if (actionType === 'revisao') return 'revisao';
+  if (actionType === 'pratica') return 'questoes';
+  if (actionType === 'retomada') return 'retomada';
+  return 'estudo';
+}
+

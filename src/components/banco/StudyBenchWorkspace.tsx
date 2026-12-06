@@ -4,12 +4,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   BarChart3,
-  CalendarClock,
   Check,
   Edit3,
   History,
   ImagePlus,
   Layers,
+  Play,
   Plus,
   RotateCcw,
   Save,
@@ -27,22 +27,19 @@ import {
   getMoodMeta,
   getStudyBlockMeta,
   STUDY_BLOCK_OPTIONS,
-  STUDY_MOOD_OPTIONS,
   type StudyActivityRecord,
   type StudyBlockType,
   type StudyBookCoverStyle,
-  type StudyCycleRepeatMode,
   type StudyDiscipline,
-  type StudyMoodType,
   type StudyPlan,
-  type StudyPlanOrganizationMode,
 } from '@/types/studyPlanner';
+import StudyActivityFormModal from './StudyActivityFormModal';
 import StudyDesk3DCarousel from './StudyDesk3DCarousel';
 
 interface StudyBenchWorkspaceProps {
   disciplines: StudyDiscipline[];
-  plans: StudyPlan[];
-  activePlanId: string | null;
+  plans?: StudyPlan[];
+  activePlanId?: string | null;
   activities: StudyActivityRecord[];
   onCreateDiscipline: (input: {
     name: string;
@@ -56,47 +53,46 @@ interface StudyBenchWorkspaceProps {
   }) => Promise<StudyDiscipline | void>;
   onUpdateDiscipline: (id: string, patch: Partial<StudyDiscipline>) => Promise<void>;
   onDeleteDiscipline: (id: string) => Promise<void>;
-  onCreatePlan: (plan: Partial<StudyPlan>) => Promise<void>;
-  onUpdatePlan: (planId: string, patch: Partial<StudyPlan>) => Promise<void>;
-  onSetActivePlan: (planId: string | null) => Promise<void>;
-  onAdvancePlanCycle: (planId: string) => Promise<void>;
-  onStartNextPlanRound: (planId: string) => Promise<void>;
-  onSaveActivity: (activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>) => Promise<void>;
+  onCreatePlan?: (plan: Partial<StudyPlan>) => Promise<void>;
+  onUpdatePlan?: (planId: string, patch: Partial<StudyPlan>) => Promise<void>;
+  onSetActivePlan?: (planId: string | null) => Promise<void>;
+  onAdvancePlanCycle?: (planId: string) => Promise<void>;
+  onStartNextPlanRound?: (planId: string) => Promise<void>;
+  onSaveActivity: (
+    activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>
+  ) => Promise<StudyActivityRecord | void>;
   onUpdateActivity?: (activityId: string, patch: Partial<StudyActivityRecord>) => Promise<void>;
   onDeleteActivity: (activityId: string) => Promise<void>;
+  activeTimerActivityId?: string | null;
+  onStartTimerForActivity?: (activity: StudyActivityRecord) => void;
   onImportBankDisciplines?: () => Promise<number>;
   onOpenFullPlanner: () => void;
 }
 
 export default function StudyBenchWorkspace({
   disciplines,
-  plans,
-  activePlanId,
   activities,
   onCreateDiscipline,
   onUpdateDiscipline,
   onDeleteDiscipline,
-  onCreatePlan,
-  onUpdatePlan,
-  onSetActivePlan,
   onSaveActivity,
   onUpdateActivity,
   onDeleteActivity,
+  activeTimerActivityId,
+  onStartTimerForActivity,
   onImportBankDisciplines,
   onOpenFullPlanner,
 }: StudyBenchWorkspaceProps) {
   const [selectedDisciplineId, setSelectedDisciplineId] = useState<string | null>(null);
   const [editingDisciplineOpen, setEditingDisciplineOpen] = useState(false);
   const [showArchivedList, setShowArchivedList] = useState(false);
-  const [showAllInCarousel, setShowAllInCarousel] = useState(false);
   const [importingBank, setImportingBank] = useState(false);
 
   // Comparativo de desempenho por matéria (Gráfico Rosca Animado)
   const [chartMetric, setChartMetric] = useState<'time' | 'questions'>('time');
-  const [filterCycleRound, setFilterCycleRound] = useState<string>('all');
   const [hoveredSliceId, setHoveredSliceId] = useState<string | null>(null);
 
-  // Cadastro rápido de disciplina / assunto / plano
+  // Cadastro rápido de disciplina / assunto
   const [showNewDisc, setShowNewDisc] = useState(false);
   const [newDiscName, setNewDiscName] = useState('');
   const [newDiscCode, setNewDiscCode] = useState('');
@@ -104,7 +100,6 @@ export default function StudyBenchWorkspace({
   const [newDiscCover, setNewDiscCover] = useState<StudyBookCoverStyle>('classic');
   const [newDiscCoverImageUrl, setNewDiscCoverImageUrl] = useState('');
   const [newDiscHideTitle, setNewDiscHideTitle] = useState(false);
-  const [newDiscIncludeInPlan, setNewDiscIncludeInPlan] = useState(true);
   const [discBusy, setDiscBusy] = useState(false);
   const [discError, setDiscError] = useState<string | null>(null);
   const [newSubjectInput, setNewSubjectInput] = useState('');
@@ -119,36 +114,13 @@ export default function StudyBenchWorkspace({
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
-  const [showNewPlan, setShowNewPlan] = useState(false);
-  const [newPlanName, setNewPlanName] = useState('');
-  const [newPlanMode, setNewPlanMode] = useState<StudyPlanOrganizationMode>('cycle');
-  const [newPlanRepeat, setNewPlanRepeat] = useState<StudyCycleRepeatMode>('auto_loop');
-  const [newPlanCoverImageUrl, setNewPlanCoverImageUrl] = useState('');
-  const [planBusy, setPlanBusy] = useState(false);
-  const [planError, setPlanError] = useState<string | null>(null);
-
-  // Registro rápido de atividade na matéria selecionada (realizada ou programada)
-  const [showRegisterForm, setShowRegisterForm] = useState(false);
-  const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
-  const [regDisciplineId, setRegDisciplineId] = useState('');
-  const [regMode, setRegMode] = useState<'completed' | 'planned'>('completed');
-  const [regSubject, setRegSubject] = useState('');
-  const [regBlockType, setRegBlockType] = useState<StudyBlockType>('estudo');
-  const [regMinutes, setRegMinutes] = useState('45');
-  const [regQuestionsDone, setRegQuestionsDone] = useState('');
-  const [regQuestionsCorrect, setRegQuestionsCorrect] = useState('');
-  const [regMood, setRegMood] = useState<StudyMoodType>('disciplinado');
-  const [regObjective, setRegObjective] = useState('');
-  const [regPlannedDate, setRegPlannedDate] = useState('');
-  const [regActualDate, setRegActualDate] = useState(() => formatLocalDateKey(new Date()));
-  const [regNotes, setRegNotes] = useState('');
-  const [savingReg, setSavingReg] = useState(false);
-  const [regError, setRegError] = useState<string | null>(null);
+  // Modal melhorado de registro/programação/edição de atividade
+  const [activityModalOpen, setActivityModalOpen] = useState(false);
+  const [activityModalMode, setActivityModalMode] = useState<'completed' | 'planned'>('completed');
+  const [editingActivity, setEditingActivity] = useState<StudyActivityRecord | null>(null);
 
   // Filtros do histórico (por padrão filtra pela matéria selecionada no carrossel)
   const [onlySelectedDiscipline, setOnlySelectedDiscipline] = useState(true);
-  const [filterBlock, setFilterBlock] = useState<StudyBlockType | 'all'>('all');
-  const [filterPeriod, setFilterPeriod] = useState<'all' | 'today' | '7d' | '30d'>('all');
 
   const resizeImageFileToDataUrl = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -185,24 +157,7 @@ export default function StudyBenchWorkspace({
     [disciplines]
   );
 
-  const activePlan = useMemo(
-    () => plans.find((p) => p.id === activePlanId) ?? plans[0] ?? null,
-    [plans, activePlanId]
-  );
-
-  const planFilteredDisciplines = useMemo(() => {
-    if (activePlan && activePlan.disciplineIds.length > 0) {
-      const idSet = new Set(activePlan.disciplineIds);
-      const filtered = activeDisciplines.filter((d) => idSet.has(d.id));
-      if (filtered.length > 0) return filtered;
-    }
-    return activeDisciplines;
-  }, [activePlan, activeDisciplines]);
-
-  const carouselDisciplines = useMemo(() => {
-    if (showAllInCarousel) return activeDisciplines;
-    return planFilteredDisciplines;
-  }, [showAllInCarousel, activeDisciplines, planFilteredDisciplines]);
+  const carouselDisciplines = activeDisciplines;
 
   useEffect(() => {
     if (carouselDisciplines.length === 0) {
@@ -230,13 +185,6 @@ export default function StudyBenchWorkspace({
     setEditError(null);
   }, [selectedDiscipline?.id, editingDisciplineOpen]);
 
-  const cycleCurrentDisciplineId = useMemo(() => {
-    if (!activePlan || activePlan.organizationMode !== 'cycle' || activePlan.cycle.isRoundCompleted) {
-      return null;
-    }
-    return activePlan.cycle.items[activePlan.cycle.currentIndex]?.disciplineId ?? null;
-  }, [activePlan]);
-
   const handleCreateQuickDiscipline = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newDiscName.trim();
@@ -247,7 +195,6 @@ export default function StudyBenchWorkspace({
     setDiscBusy(true);
     setDiscError(null);
     try {
-      const linkPlanId = newDiscIncludeInPlan && activePlan ? activePlan.id : null;
       const created = await onCreateDiscipline({
         name: trimmed,
         code: newDiscCode.trim() || undefined,
@@ -255,12 +202,9 @@ export default function StudyBenchWorkspace({
         coverStyle: newDiscCover,
         coverImageUrl: newDiscCoverImageUrl.trim() || undefined,
         hideCoverTitle: newDiscHideTitle,
-        planId: linkPlanId,
+        planId: null,
       });
       if (created?.id) {
-        if (!linkPlanId && activePlan && activePlan.disciplineIds.length > 0) {
-          setShowAllInCarousel(true);
-        }
         setSelectedDisciplineId(created.id);
       }
       setNewDiscName('');
@@ -320,40 +264,7 @@ export default function StudyBenchWorkspace({
     }
   };
 
-  const handleCreateQuickPlan = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newPlanName.trim();
-    if (!trimmed) {
-      setPlanError('Informe o nome do plano de estudos.');
-      return;
-    }
-    setPlanBusy(true);
-    setPlanError(null);
-    try {
-      const discIds = activeDisciplines.map((d) => d.id);
-      await onCreatePlan({
-        name: trimmed,
-        coverImageUrl: newPlanCoverImageUrl.trim() || undefined,
-        organizationMode: newPlanMode,
-        disciplineIds: discIds,
-        cycle: {
-          items: discIds.map((id, idx) => ({ id: `pcyc_${idx}_${Date.now()}`, disciplineId: id, order: idx })),
-          currentIndex: 0,
-          currentRound: 1,
-          repeatMode: newPlanRepeat,
-          isRoundCompleted: false,
-        },
-        schedule: [],
-      });
-      setNewPlanName('');
-      setNewPlanCoverImageUrl('');
-      setShowNewPlan(false);
-    } catch (err) {
-      setPlanError(err instanceof Error ? err.message : 'Erro ao criar plano.');
-    } finally {
-      setPlanBusy(false);
-    }
-  };
+
 
   const handleImportFromBank = async () => {
     if (!onImportBankDisciplines || importingBank) return;
@@ -368,182 +279,30 @@ export default function StudyBenchWorkspace({
     }
   };
 
-  const openNewActivityForm = () => {
-    setEditingActivityId(null);
-    setRegDisciplineId(selectedDiscipline?.id ?? activeDisciplines[0]?.id ?? '');
-    setRegMode('completed');
-    setRegSubject('');
-    setRegBlockType('estudo');
-    setRegMinutes('45');
-    setRegQuestionsDone('');
-    setRegQuestionsCorrect('');
-    setRegMood('disciplinado');
-    setRegObjective('');
-    setRegPlannedDate('');
-    setRegActualDate(formatLocalDateKey(new Date()));
-    setRegNotes('');
-    setRegError(null);
-    setShowRegisterForm(true);
+  const openNewActivityForm = (mode: 'completed' | 'planned' = 'completed') => {
+    setEditingActivity(null);
+    setActivityModalMode(mode);
+    setActivityModalOpen(true);
   };
 
   const openEditActivityForm = (act: StudyActivityRecord) => {
-    setEditingActivityId(act.id);
-    setRegDisciplineId(act.disciplineId || selectedDiscipline?.id || activeDisciplines[0]?.id || '');
-    setRegMode(act.actualDate ? 'completed' : 'planned');
-    setRegSubject(act.subject || '');
-    setRegBlockType(act.blockType || 'estudo');
-    setRegMinutes(String(Math.max(1, Math.round((act.durationSeconds || 0) / 60))));
-    setRegQuestionsDone(act.questionsDone !== undefined ? String(act.questionsDone) : '');
-    setRegQuestionsCorrect(act.questionsCorrect !== undefined ? String(act.questionsCorrect) : '');
-    setRegMood(act.mood || 'disciplinado');
-    setRegObjective(act.objective || '');
-    setRegPlannedDate(act.plannedDate || '');
-    setRegActualDate(act.actualDate || '');
-    setRegNotes(act.notes || '');
-    setRegError(null);
-    setShowRegisterForm(true);
-  };
-
-  const handleSaveManualActivity = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const targetDisc =
-      disciplines.find((d) => d.id === regDisciplineId) ?? selectedDiscipline;
-    if (!targetDisc) return;
-    const mins = Math.max(1, Math.round(Number(regMinutes) || 0));
-    const qDone = regQuestionsDone.trim()
-      ? Math.max(0, Math.round(Number(regQuestionsDone) || 0))
-      : undefined;
-    const qCorrect = regQuestionsCorrect.trim()
-      ? Math.max(0, Math.round(Number(regQuestionsCorrect) || 0))
-      : undefined;
-    if (qDone !== undefined && qCorrect !== undefined && qCorrect > qDone) {
-      setRegError('Acertos não podem ser maiores que o total de questões.');
-      return;
-    }
-    const nowIso = new Date().toISOString();
-    const startIso = new Date(Date.now() - mins * 60000).toISOString();
-    const plannedDate = regPlannedDate.trim() || null;
-    const actualDate =
-      regMode === 'planned'
-        ? regActualDate.trim() || null
-        : regActualDate.trim() || formatLocalDateKey(new Date());
-    setRegError(null);
-    setSavingReg(true);
-    try {
-      if (editingActivityId && onUpdateActivity) {
-        await onUpdateActivity(editingActivityId, {
-          disciplineId: targetDisc.id,
-          disciplineName: targetDisc.name,
-          subject: regSubject.trim() || 'Estudo geral',
-          blockType: regBlockType,
-          durationSeconds: mins * 60,
-          mood: regMood,
-          objective: regObjective.trim() || undefined,
-          plannedDate,
-          actualDate,
-          notes: regNotes.trim() || undefined,
-          questionsDone: qDone,
-          questionsCorrect: qCorrect,
-        });
-      } else {
-        await onSaveActivity({
-          planId: activePlan?.id ?? null,
-          disciplineId: targetDisc.id,
-          disciplineName: targetDisc.name,
-          subject: regSubject.trim() || 'Estudo geral',
-          blockType: regBlockType,
-          durationSeconds: mins * 60,
-          pausedSeconds: 0,
-          mood: regMood,
-          objective: regObjective.trim() || undefined,
-          plannedDate,
-          actualDate,
-          startedAt: startIso,
-          endedAt: nowIso,
-          notes: regNotes.trim() || undefined,
-          cycleRound: activePlan?.organizationMode === 'cycle' ? activePlan.cycle.currentRound : null,
-          questionsDone: qDone,
-          questionsCorrect: qCorrect,
-        });
-      }
-      setEditingActivityId(null);
-      setRegSubject('');
-      setRegObjective('');
-      setRegQuestionsDone('');
-      setRegQuestionsCorrect('');
-      setRegNotes('');
-      setRegPlannedDate('');
-      setShowRegisterForm(false);
-    } catch (err) {
-      setRegError(err instanceof Error ? err.message : 'Erro ao registrar atividade.');
-    } finally {
-      setSavingReg(false);
-    }
+    setEditingActivity(act);
+    setActivityModalMode(act.actualDate ? 'completed' : 'planned');
+    setActivityModalOpen(true);
   };
 
   const todayKey = useMemo(() => formatLocalDateKey(new Date()), []);
 
-  const availableCycleRounds = useMemo(() => {
-    const set = new Set<number>();
-    for (const a of activities) {
-      if (a.cycleRound && a.cycleRound > 0) set.add(a.cycleRound);
-    }
-    return Array.from(set).sort((a, b) => a - b);
-  }, [activities]);
-
   const filteredActivities = useMemo(() => {
-    const minDate =
-      filterPeriod === 'today'
-        ? todayKey
-        : filterPeriod === '7d'
-        ? addDaysToDateKey(todayKey, -6)
-        : filterPeriod === '30d'
-        ? addDaysToDateKey(todayKey, -29)
-        : null;
-
     return activities.filter((a) => {
       if (onlySelectedDiscipline && selectedDiscipline && a.disciplineId !== selectedDiscipline.id) {
         return false;
       }
-      if (filterBlock !== 'all' && a.blockType !== filterBlock) return false;
-      const refDate = a.actualDate || a.plannedDate || '';
-      if (minDate && (!refDate || refDate < minDate)) return false;
-      if (filterCycleRound === 'active_plan' && activePlan && a.planId !== activePlan.id) {
-        return false;
-      }
-      if (
-        filterCycleRound.startsWith('round_') &&
-        a.cycleRound !== Number(filterCycleRound.replace('round_', ''))
-      ) {
-        return false;
-      }
       return true;
     });
-  }, [
-    activities,
-    onlySelectedDiscipline,
-    selectedDiscipline,
-    filterBlock,
-    filterPeriod,
-    filterCycleRound,
-    activePlan,
-    todayKey,
-  ]);
+  }, [activities, onlySelectedDiscipline, selectedDiscipline]);
 
   const comparativeRows = useMemo(() => {
-    const baseActivities = activities.filter((a) => {
-      if (filterCycleRound === 'active_plan' && activePlan && a.planId !== activePlan.id) {
-        return false;
-      }
-      if (
-        filterCycleRound.startsWith('round_') &&
-        a.cycleRound !== Number(filterCycleRound.replace('round_', ''))
-      ) {
-        return false;
-      }
-      return true;
-    });
-
     const map = new Map<
       string,
       {
@@ -571,7 +330,7 @@ export default function StudyBenchWorkspace({
       });
     }
 
-    for (const a of baseActivities) {
+    for (const a of activities) {
       if (!a.actualDate) continue;
       const disc = disciplines.find((d) => d.id === a.disciplineId);
       const row = map.get(a.disciplineId) ?? {
@@ -598,7 +357,7 @@ export default function StudyBenchWorkspace({
         avgFocus: r.sessions > 0 ? Number((r.focusSum / r.sessions).toFixed(1)) : 0,
       }))
       .sort((a, b) => b.seconds - a.seconds);
-  }, [activities, carouselDisciplines, disciplines, filterCycleRound, activePlan]);
+  }, [activities, carouselDisciplines, disciplines]);
 
   const donutData = useMemo(() => {
     const totalValue = comparativeRows.reduce(
@@ -607,25 +366,43 @@ export default function StudyBenchWorkspace({
     );
     const radius = 78;
     const circumference = 2 * Math.PI * radius;
-    let cumulative = 0;
 
     const segments = comparativeRows
       .filter((r) => (chartMetric === 'time' ? r.seconds > 0 : r.questionsDone > 0))
-      .map((r) => {
-        const val = chartMetric === 'time' ? r.seconds : r.questionsDone;
-        const ratio = totalValue > 0 ? val / totalValue : 0;
-        const dashLength = ratio * circumference;
-        const dashOffset = -cumulative * circumference;
-        cumulative += ratio;
-        return {
-          ...r,
-          val,
-          pct: Math.round(ratio * 100),
-          dashLength,
-          dashOffset,
-          hex: getDisciplineColorMeta(r.color).hex,
-        };
-      });
+      .reduce<{
+        cumulative: number;
+        list: Array<
+          (typeof comparativeRows)[number] & {
+            val: number;
+            pct: number;
+            dashLength: number;
+            dashOffset: number;
+            hex: string;
+          }
+        >;
+      }>(
+        (acc, r) => {
+          const val = chartMetric === 'time' ? r.seconds : r.questionsDone;
+          const ratio = totalValue > 0 ? val / totalValue : 0;
+          const dashLength = ratio * circumference;
+          const dashOffset = -acc.cumulative * circumference;
+          return {
+            cumulative: acc.cumulative + ratio,
+            list: [
+              ...acc.list,
+              {
+                ...r,
+                val,
+                pct: Math.round(ratio * 100),
+                dashLength,
+                dashOffset,
+                hex: getDisciplineColorMeta(r.color).hex,
+              },
+            ],
+          };
+        },
+        { cumulative: 0, list: [] }
+      ).list;
 
     return { totalValue, radius, circumference, segments };
   }, [comparativeRows, chartMetric]);
@@ -656,6 +433,8 @@ export default function StudyBenchWorkspace({
   const metrics = useMemo(() => {
     let totalSec = 0;
     let totalQuestions = 0;
+    let completedCount = 0;
+    let plannedCount = 0;
     const uniqueDays = new Set<string>();
     const byBlock: Record<StudyBlockType, number> = {
       revisao: 0,
@@ -663,6 +442,14 @@ export default function StudyBenchWorkspace({
       questoes: 0,
       retomada: 0,
     };
+
+    for (const a of activities) {
+      if (a.actualDate) {
+        completedCount += 1;
+      } else {
+        plannedCount += 1;
+      }
+    }
 
     for (const a of filteredActivities) {
       if (a.actualDate) {
@@ -673,26 +460,16 @@ export default function StudyBenchWorkspace({
       byBlock[a.blockType] = (byBlock[a.blockType] || 0) + 1;
     }
 
-    const cycleProgress =
-      activePlan && activePlan.organizationMode === 'cycle' && activePlan.cycle.items.length > 0
-        ? Math.round(
-            ((activePlan.cycle.isRoundCompleted
-              ? activePlan.cycle.items.length
-              : activePlan.cycle.currentIndex) /
-              activePlan.cycle.items.length) *
-              100
-          )
-        : null;
-
     return {
       totalSec,
       totalQuestions,
       sessions: filteredActivities.length,
+      completedCount,
+      plannedCount,
       frequencyDays: uniqueDays.size,
       byBlock,
-      cycleProgress,
     };
-  }, [filteredActivities, activePlan]);
+  }, [activities, filteredActivities]);
 
   const focusedSegment = useMemo(
     () =>
@@ -710,20 +487,6 @@ export default function StudyBenchWorkspace({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <select
-            value={filterCycleRound}
-            onChange={(e) => setFilterCycleRound(e.target.value)}
-            className="rounded-lg bg-[#090e1a] border border-white/[0.08] px-2 py-1 text-[11px] font-light text-slate-300 focus:outline-none max-w-[130px]"
-          >
-            <option value="all">Todos ciclos</option>
-            {activePlan && <option value="active_plan">Plano ativo</option>}
-            {availableCycleRounds.map((r) => (
-              <option key={r} value={`round_${r}`}>
-                Volta {r}
-              </option>
-            ))}
-          </select>
-
           <div className="inline-flex rounded-lg bg-[#090e1a] border border-white/[0.12] border-b-2 p-0.5 text-[10px]">
             <button
               type="button"
@@ -922,64 +685,13 @@ export default function StudyBenchWorkspace({
 
   return (
     <div className="space-y-5">
-      {/* ── BARRA COMPACTA DE PLANO & MATÉRIAS ── */}
+      {/* ── BARRA COMPACTA DE DISCIPLINAS & ATIVIDADES ── */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 card-editorial px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          {activePlan?.coverImageUrl && (
-            <img
-              src={activePlan.coverImageUrl}
-              alt={activePlan.name}
-              className="w-7 h-7 rounded-lg object-cover border border-white/[0.15]"
-            />
-          )}
-          <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#080d1a] border border-white/[0.12] border-b-2 px-3 py-1">
+          <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#080d1a] border border-white/[0.12] border-b-2 px-3 py-1 text-xs font-light text-slate-200">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-            <select
-              value={activePlan?.id ?? ''}
-              onChange={(e) => onSetActivePlan(e.target.value || null)}
-              className="bg-transparent text-xs font-light tracking-wide text-white focus:outline-none cursor-pointer"
-            >
-              {plans.length === 0 ? (
-                <option value="" className="bg-[#080e1c]">
-                  Geral ({activeDisciplines.length} matérias)
-                </option>
-              ) : (
-                plans.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-[#080e1c]">
-                    {p.name}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-          {activePlan && (
-            <label className="btn-carton px-2.5 py-1.5 bg-white/[0.03] hover:bg-white/[0.07] text-xs font-light text-slate-200 inline-flex items-center gap-1.5 cursor-pointer">
-              <ImagePlus size={12} />
-              <span>Capa do plano</span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  const dataUrl = await resizeImageFileToDataUrl(file);
-                  await onUpdatePlan(activePlan.id, { coverImageUrl: dataUrl });
-                }}
-              />
-            </label>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setPlanError(null);
-              setShowNewPlan((v) => !v);
-            }}
-            className="btn-carton px-2.5 py-1.5 bg-white/[0.03] hover:bg-white/[0.07] text-xs font-light text-slate-200 inline-flex items-center gap-1"
-          >
-            <Plus size={12} />
-            Plano
-          </button>
+            <span>{activeDisciplines.length} disciplinas</span>
+          </span>
           <button
             type="button"
             onClick={() => {
@@ -991,23 +703,6 @@ export default function StudyBenchWorkspace({
             <Plus size={12} />
             Disciplina
           </button>
-          {activePlan && activeDisciplines.length > planFilteredDisciplines.length && (
-            <button
-              type="button"
-              onClick={() => setShowAllInCarousel((v) => !v)}
-              className={`btn-carton px-2.5 py-1.5 text-xs font-light inline-flex items-center gap-1 ${
-                showAllInCarousel
-                  ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
-                  : 'bg-white/[0.03] hover:bg-white/[0.07] text-slate-300'
-              }`}
-              title="Alternar entre matérias do plano ativo e todas as matérias cadastradas"
-            >
-              <Layers size={12} />
-              {showAllInCarousel
-                ? `Todas (${activeDisciplines.length})`
-                : `No plano (${planFilteredDisciplines.length}/${activeDisciplines.length})`}
-            </button>
-          )}
           {selectedDiscipline && (
             <button
               type="button"
@@ -1038,6 +733,16 @@ export default function StudyBenchWorkspace({
           )}
         </div>
 
+        {activeDisciplines.length > 0 && (
+          <button
+            type="button"
+            onClick={() => openNewActivityForm('completed')}
+            className="btn-carton px-3 py-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-xs font-light text-emerald-200 inline-flex items-center gap-1.5"
+          >
+            <Plus size={12} />
+            Nova Atividade
+          </button>
+        )}
       </div>
 
       {/* Painel de disciplinas arquivadas para desarquivar */}
@@ -1183,17 +888,6 @@ export default function StudyBenchWorkspace({
               placeholder="Ou cole a URL da imagem de capa..."
               className="flex-1 min-w-[200px] rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1 text-[11px] text-white focus:outline-none"
             />
-            {activePlan && (
-              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newDiscIncludeInPlan}
-                  onChange={(e) => setNewDiscIncludeInPlan(e.target.checked)}
-                  className="rounded border-white/20 bg-[#0c1322] text-emerald-500 focus:ring-0"
-                />
-                <span>Incluir em &ldquo;{activePlan.name}&rdquo;</span>
-              </label>
-            )}
             <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
@@ -1203,95 +897,6 @@ export default function StudyBenchWorkspace({
               />
               <span>Ocultar nome na capa</span>
             </label>
-          </div>
-        </form>
-      )}
-
-      {/* Formulário rápido: Novo Plano */}
-      {showNewPlan && (
-        <form
-          onSubmit={handleCreateQuickPlan}
-          className="rounded-xl bg-[#131a29] border border-emerald-500/30 p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
-        >
-          <div className="sm:col-span-5">
-            <label className="block text-[11px] text-slate-400 mb-1">Nome do plano</label>
-            <input
-              type="text"
-              value={newPlanName}
-              onChange={(e) => setNewPlanName(e.target.value)}
-              placeholder="Ex: Plano Banco do Brasil"
-              className="w-full rounded-lg bg-[#0c1322] border border-white/[0.1] px-3 py-1.5 text-xs text-white focus:outline-none"
-              autoFocus
-            />
-          </div>
-          <div className="sm:col-span-3">
-            <label className="block text-[11px] text-slate-400 mb-1">Organização</label>
-            <select
-              value={newPlanMode}
-              onChange={(e) => setNewPlanMode(e.target.value as StudyPlanOrganizationMode)}
-              className="w-full rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-            >
-              <option value="cycle">Ciclo de Estudos</option>
-              <option value="schedule">Cronograma</option>
-            </select>
-          </div>
-          <div className="sm:col-span-2">
-            <label className="block text-[11px] text-slate-400 mb-1">Fim do ciclo</label>
-            <select
-              value={newPlanRepeat}
-              onChange={(e) => setNewPlanRepeat(e.target.value as StudyCycleRepeatMode)}
-              className="w-full rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-            >
-              <option value="auto_loop">Repetir</option>
-              <option value="stop_at_end">Parar</option>
-            </select>
-          </div>
-          <div className="sm:col-span-2 flex gap-2">
-            <button
-              type="submit"
-              disabled={planBusy}
-              className="flex-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-medium text-white"
-            >
-              {planBusy ? 'Salvando...' : 'Criar'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPlanError(null);
-                setShowNewPlan(false);
-              }}
-              className="px-2 py-1.5 text-xs text-slate-400 hover:text-white"
-            >
-              Fechar
-            </button>
-          </div>
-          {planError && (
-            <div className="sm:col-span-12 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-300">
-              {planError}
-            </div>
-          )}
-          <div className="sm:col-span-12 flex flex-wrap items-center gap-2 pt-1 border-t border-white/[0.06]">
-            <label className="px-2.5 py-1 rounded-lg border border-white/[0.1] bg-[#0c1322] hover:bg-white/[0.05] text-[11px] text-slate-200 inline-flex items-center gap-1.5 cursor-pointer">
-              <ImagePlus size={12} />
-              <span>Imagem de capa do plano</span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  setNewPlanCoverImageUrl(await resizeImageFileToDataUrl(file));
-                }}
-              />
-            </label>
-            <input
-              type="url"
-              value={newPlanCoverImageUrl}
-              onChange={(e) => setNewPlanCoverImageUrl(e.target.value)}
-              placeholder="Ou cole a URL da imagem do plano..."
-              className="flex-1 min-w-[200px] rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1 text-[11px] text-white focus:outline-none"
-            />
           </div>
         </form>
       )}
@@ -1512,7 +1117,7 @@ export default function StudyBenchWorkspace({
         disciplines={carouselDisciplines}
         selectedDisciplineId={selectedDiscipline?.id ?? null}
         onSelectDiscipline={(id) => setSelectedDisciplineId(id)}
-        cycleCurrentDisciplineId={cycleCurrentDisciplineId}
+        cycleCurrentDisciplineId={null}
         rightPanel={comparativeDonutPanel}
         emptyStateActions={
           <div className="flex flex-wrap items-center justify-center gap-2">
@@ -1560,17 +1165,11 @@ export default function StudyBenchWorkspace({
               </button>
             </div>
 
-            <div className="flex items-center gap-3">
-              {selectedDiscipline && (
+            <div className="flex items-center gap-2.5">
+              {activeDisciplines.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => {
-                    if (showRegisterForm && !editingActivityId) {
-                      setShowRegisterForm(false);
-                    } else {
-                      openNewActivityForm();
-                    }
-                  }}
+                  onClick={() => openNewActivityForm('completed')}
                   className="btn-carton px-3 py-1 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-xs font-light text-emerald-200 inline-flex items-center gap-1.5"
                 >
                   <Plus size={12} />
@@ -1586,217 +1185,6 @@ export default function StudyBenchWorkspace({
               </button>
             </div>
           </div>
-
-        {/* Formulário de registro rápido ou edição (realizada ou programada) */}
-        {showRegisterForm && (selectedDiscipline || editingActivityId) && (
-          <form
-            onSubmit={handleSaveManualActivity}
-            className="card-carton bg-[#090f1d] border-emerald-500/35 p-4 space-y-3.5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-medium tracking-wide text-slate-200">
-                  {editingActivityId ? 'Editar registro' : 'Novo registro'}
-                </span>
-                <select
-                  value={regDisciplineId || selectedDiscipline?.id || ''}
-                  onChange={(e) => setRegDisciplineId(e.target.value)}
-                  className="rounded-md bg-[#0d1526] border border-white/[0.12] px-2 py-1 text-[11px] font-light text-slate-200 focus:outline-none"
-                >
-                  {disciplines.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="inline-flex rounded-lg bg-[#0c1322] border border-white/[0.12] p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRegMode('completed');
-                    if (!regActualDate) setRegActualDate(formatLocalDateKey(new Date()));
-                  }}
-                  className={`px-2.5 py-1 rounded-md font-light inline-flex items-center gap-1 transition-colors ${
-                    regMode === 'completed'
-                      ? 'bg-emerald-600/85 text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <Check size={11} />
-                  Já realizada
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRegMode('planned');
-                    setRegActualDate('');
-                    if (!regPlannedDate) setRegPlannedDate(formatLocalDateKey(new Date()));
-                  }}
-                  className={`px-2.5 py-1 rounded-md font-light inline-flex items-center gap-1 transition-colors ${
-                    regMode === 'planned'
-                      ? 'bg-amber-600/85 text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <CalendarClock size={11} />
-                  Programar
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-4">
-                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Assunto</label>
-                <input
-                  type="text"
-                  value={regSubject}
-                  onChange={(e) => setRegSubject(e.target.value)}
-                  placeholder="Ex: Crase, Copom..."
-                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none focus:border-sky-500/60"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Bloco</label>
-                <select
-                  value={regBlockType}
-                  onChange={(e) => setRegBlockType(e.target.value as StudyBlockType)}
-                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2 py-1.5 text-xs font-light text-white focus:outline-none"
-                >
-                  {STUDY_BLOCK_OPTIONS.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Minutos</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={regMinutes}
-                  onChange={(e) => setRegMinutes(e.target.value)}
-                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-[10px] uppercase tracking-wider text-amber-300/90 mb-1 font-light">Data desejada</label>
-                <input
-                  type="date"
-                  value={regPlannedDate}
-                  onChange={(e) => setRegPlannedDate(e.target.value)}
-                  className="w-full rounded-lg bg-[#0d1526] border border-amber-500/25 px-2 py-1.5 text-[11px] font-light text-white focus:outline-none focus:border-amber-400/60"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-[10px] uppercase tracking-wider text-emerald-300/90 mb-1 font-light">Data realizada</label>
-                <input
-                  type="date"
-                  value={regActualDate}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setRegActualDate(val);
-                    setRegMode(val ? 'completed' : 'planned');
-                  }}
-                  className="w-full rounded-lg bg-[#0d1526] border border-emerald-500/25 px-2 py-1.5 text-[11px] font-light text-white focus:outline-none focus:border-emerald-400/60"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-2">
-                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Questões</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={regQuestionsDone}
-                  onChange={(e) => setRegQuestionsDone(e.target.value)}
-                  placeholder="Ex: 20"
-                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Acertos</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={regQuestionsCorrect}
-                  onChange={(e) => setRegQuestionsCorrect(e.target.value)}
-                  placeholder="Ex: 16"
-                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-3">
-                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Humor</label>
-                <select
-                  value={regMood}
-                  onChange={(e) => setRegMood(e.target.value as StudyMoodType)}
-                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none"
-                >
-                  {STUDY_MOOD_OPTIONS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-5">
-                <label className="block text-[10px] uppercase tracking-wider text-slate-400 mb-1 font-light">Objetivo</label>
-                <input
-                  type="text"
-                  value={regObjective}
-                  onChange={(e) => setRegObjective(e.target.value)}
-                  placeholder="Ex: Entender juros compostos e resolver 20 questões"
-                  className="w-full rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none focus:border-sky-500/60"
-                />
-              </div>
-            </div>
-
-            {regError && (
-              <p className="text-xs text-rose-400">{regError}</p>
-            )}
-
-            <div className="flex items-center justify-between gap-2">
-              <input
-                type="text"
-                value={regNotes}
-                onChange={(e) => setRegNotes(e.target.value)}
-                placeholder="Observações (opcional)..."
-                className="flex-1 rounded-lg bg-[#0d1526] border border-white/[0.1] px-2.5 py-1.5 text-xs font-light text-white focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setRegError(null);
-                  setEditingActivityId(null);
-                  setShowRegisterForm(false);
-                }}
-                className="px-3 py-1.5 text-xs font-light text-slate-400 hover:text-white"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={savingReg}
-                className={`btn-carton px-4 py-1.5 text-xs font-light text-white inline-flex items-center gap-1.5 ${
-                  regMode === 'planned' && !regActualDate
-                    ? 'bg-amber-600/90 hover:bg-amber-500 border-amber-400/50'
-                    : 'bg-emerald-600/90 hover:bg-emerald-500 border-emerald-400/50'
-                }`}
-              >
-                <Save size={13} />
-                {savingReg
-                  ? 'Salvando...'
-                  : editingActivityId
-                  ? 'Salvar alterações'
-                  : regMode === 'planned' && !regActualDate
-                  ? 'Programar'
-                  : 'Salvar'}
-              </button>
-            </div>
-          </form>
-        )}
 
         {filteredActivities.length === 0 ? (
           <p className="text-xs font-light text-slate-500 py-8 text-center">
@@ -1879,8 +1267,22 @@ export default function StudyBenchWorkspace({
                         {moodEmoji}
                       </td>
                       <td className="py-2.5 text-right font-light text-slate-300">
-                        <span className="inline-flex items-center justify-end gap-2 max-w-[210px]">
+                        <span className="inline-flex items-center justify-end gap-2 max-w-[240px]">
                           <span className="truncate">{act.objective || '—'}</span>
+                          {onStartTimerForActivity && (
+                            <button
+                              type="button"
+                              onClick={() => onStartTimerForActivity(act)}
+                              className={`p-1 rounded transition-opacity shrink-0 ${
+                                activeTimerActivityId === act.id
+                                  ? 'text-sky-300 bg-sky-500/20 opacity-100'
+                                  : 'opacity-70 sm:opacity-35 group-hover:opacity-100 text-emerald-300 hover:bg-emerald-500/15'
+                              }`}
+                              title="Iniciar cronômetro vinculado a esta atividade"
+                            >
+                              <Play size={12} />
+                            </button>
+                          )}
                           {onUpdateActivity && (
                             <button
                               type="button"
@@ -1923,18 +1325,18 @@ export default function StudyBenchWorkspace({
               <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Disciplinas</span>
             </div>
             <div className="card-carton bg-[#0b1222] p-3 text-center">
-              <span className="block text-xl font-extralight tracking-tight text-purple-300">{plans.length}</span>
-              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Planos</span>
+              <span className="block text-xl font-extralight tracking-tight text-emerald-300">{metrics.completedCount}</span>
+              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Realizadas</span>
             </div>
             <div className="card-carton bg-[#0b1222] p-3 text-center">
-              <span className="block text-xl font-extralight tracking-tight text-emerald-300">{activities.length}</span>
-              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Sessões</span>
+              <span className="block text-xl font-extralight tracking-tight text-amber-300">{metrics.plannedCount}</span>
+              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Programadas</span>
             </div>
             <div className="card-carton bg-[#0b1222] p-3 text-center">
-              <span className="block text-xl font-extralight tracking-tight text-amber-300">
-                {metrics.cycleProgress !== null ? `${metrics.cycleProgress}%` : '—'}
+              <span className="block text-xl font-extralight tracking-tight text-sky-300">
+                {formatDurationSeconds(weeklySummary.totalAllSec)}
               </span>
-              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Conclusão</span>
+              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Tempo Total</span>
             </div>
           </div>
 
@@ -1962,6 +1364,31 @@ export default function StudyBenchWorkspace({
           </div>
         </section>
       </div>
+
+      <StudyActivityFormModal
+        open={activityModalOpen}
+        disciplines={disciplines}
+        activities={activities}
+        initialDisciplineId={selectedDiscipline?.id}
+        initialMode={activityModalMode}
+        editingActivity={editingActivity}
+        onClose={() => {
+          setActivityModalOpen(false);
+          setEditingActivity(null);
+        }}
+        onSaveActivity={onSaveActivity}
+        onUpdateActivity={onUpdateActivity}
+        onUpdateDiscipline={onUpdateDiscipline}
+        onStartTimerAfterSave={
+          onStartTimerForActivity
+            ? (saved) => {
+                if ('id' in saved) {
+                  onStartTimerForActivity(saved);
+                }
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

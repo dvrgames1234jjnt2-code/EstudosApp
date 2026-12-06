@@ -32,7 +32,12 @@ import {
   Home,
   CalendarClock,
 } from "lucide-react";
-import { supabase, supabasePublic } from "../../lib/supabase";
+import {
+  isSupabaseConfigured,
+  isSupabaseFetchError,
+  supabase,
+  supabasePublic,
+} from "../../lib/supabase";
 import { AuthModal, type AuthStep } from "../../components/AuthModal";
 import type { BancoQuestion } from "../../components/banco/QuestionsTable";
 import SimuladosTab from "../../components/banco/SimuladosTab";
@@ -223,7 +228,7 @@ export default function BancoPage() {
   const [orgNodes, setOrgNodes]     = useState<any[]>([]);
   const [navMenuOpen, setNavMenuOpen] = useState(false);
   const [plannerSubTab, setPlannerSubTab] = useState<
-    "bench" | "plans" | "disciplines" | "execute" | "table" | "timer" | "cycle"
+    "bench" | "disciplines" | "execute" | "timer"
   >("bench");
   const [studyEntries, setStudyEntries] = useState<StudyPlanEntry[]>([]);
   const [cycleConfig, setCycleConfig] = useState<StudyCycleConfig>(DEFAULT_STUDY_CYCLE_CONFIG);
@@ -287,6 +292,7 @@ export default function BancoPage() {
   }, []);
 
   const fetchOrgNodes = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
     try {
       const { data } = await supabase
         .from("organizacao_nos")
@@ -294,7 +300,9 @@ export default function BancoPage() {
         .order("ordem", { ascending: true });
       if (data) setOrgNodes(data);
     } catch (err) {
-      console.error("Erro ao carregar nós de organização:", err);
+      if (!isSupabaseFetchError(err)) {
+        console.error("Erro ao carregar nós de organização:", err);
+      }
     }
   }, []);
 
@@ -399,7 +407,7 @@ export default function BancoPage() {
             ? undefined
             : wasFocus
             ? "Descanso Pomodoro pronto"
-            : "Novo ciclo de foco pronto",
+            : "Novo bloco de foco pronto",
           currentPauseKind: shouldAutoStart ? undefined : "pomodoro_break",
           pauses: shouldAutoStart
             ? activeTimer.pauses
@@ -408,7 +416,7 @@ export default function BancoPage() {
                 {
                   pausedAt: nowIso,
                   resumedAt: null,
-                  reason: wasFocus ? "Pausa Pomodoro automática" : "Ciclo de foco pronto",
+                  reason: wasFocus ? "Pausa Pomodoro automática" : "Bloco de foco pronto",
                   kind: "pomodoro_break",
                 },
               ],
@@ -433,6 +441,10 @@ export default function BancoPage() {
       countdownChimePlayedRef.current = null;
       const timer: ActiveTimerState = {
         entryId: opts.entryId ?? null,
+        activityId: opts.activityId ?? null,
+        disciplineId: opts.disciplineId ?? null,
+        planId: opts.planId ?? null,
+        blockType: opts.blockType,
         cycleItemId: opts.cycleItemId ?? null,
         discipline: opts.discipline,
         subjectTitle: opts.subjectTitle,
@@ -458,6 +470,36 @@ export default function BancoPage() {
       };
       setActiveTimer(timer);
       saveActiveTimerState(plannerUserKey, timer);
+    },
+    [plannerUserKey]
+  );
+
+  const handleLinkActiveTimerToActivity = useCallback(
+    (link: {
+      activityId: string | null;
+      disciplineId?: string | null;
+      planId?: string | null;
+      blockType?: ActiveTimerState["blockType"];
+      discipline?: string;
+      subjectTitle?: string;
+      actionType?: ActiveTimerState["actionType"];
+    }) => {
+      setActiveTimer((prev) => {
+        if (!prev) return prev;
+        const next: ActiveTimerState = {
+          ...prev,
+          entryId: link.activityId ? null : prev.entryId,
+          activityId: link.activityId,
+          disciplineId: link.disciplineId !== undefined ? link.disciplineId : prev.disciplineId,
+          planId: link.planId !== undefined ? link.planId : prev.planId,
+          blockType: link.blockType !== undefined ? link.blockType : prev.blockType,
+          discipline: link.discipline !== undefined ? link.discipline : prev.discipline,
+          subjectTitle: link.subjectTitle !== undefined ? link.subjectTitle : prev.subjectTitle,
+          actionType: link.actionType !== undefined ? link.actionType : prev.actionType,
+        };
+        saveActiveTimerState(plannerUserKey, next);
+        return next;
+      });
     },
     [plannerUserKey]
   );
@@ -644,6 +686,10 @@ export default function BancoPage() {
     const pending: CompletedPendingSession = {
       session: completedSession,
       suggestedEntryId: activeTimer.entryId ?? null,
+      activityId: activeTimer.activityId ?? null,
+      disciplineId: activeTimer.disciplineId ?? null,
+      planId: activeTimer.planId ?? null,
+      blockType: activeTimer.blockType,
       cycleItemId: activeTimer.cycleItemId ?? null,
       discipline: activeTimer.discipline,
       subjectTitle: activeTimer.subjectTitle,
@@ -753,6 +799,12 @@ export default function BancoPage() {
 
   // ── Auth ──────────────────────────────────
   useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setUser(null);
+      setLoadingUser(false);
+      return;
+    }
+
     const safetyTimer = window.setTimeout(() => {
       setLoadingUser(false);
     }, 2500);
@@ -813,14 +865,29 @@ export default function BancoPage() {
       setQuestionsError(null);
     }
     try {
-      // Usa supabasePublic (sem JWT do usuário) para não ser bloqueado pela RLS
-      const { data, error } = await supabasePublic
-        .from("questoes")
-        .select("*")
-        .order("id", { ascending: true });
-      if (error) throw error;
+      let rawRows: any[] = [];
+      if (isSupabaseConfigured) {
+        const { data, error } = await supabasePublic
+          .from("questoes")
+          .select("*")
+          .order("id", { ascending: true });
+        if (!error && Array.isArray(data) && data.length > 0) {
+          rawRows = data;
+        } else if (error && !isSupabaseFetchError(error)) {
+          throw error;
+        }
+      }
 
-      const normalized: BancoQuestion[] = (data || []).map(normalizarQuestao);
+      if (rawRows.length === 0) {
+        const res = await fetch("/api/questoes", { cache: "no-store" });
+        if (!res.ok) {
+          throw new Error("Não foi possível carregar o banco de questões.");
+        }
+        const payload = (await res.json()) as { questions?: any[] };
+        rawRows = Array.isArray(payload.questions) ? payload.questions : [];
+      }
+
+      const normalized: BancoQuestion[] = rawRows.map(normalizarQuestao);
       const byId = new Map(normalized.map((q) => [String(q.id), q]));
       setQuestions(normalized);
       setQuestionsError(null);
@@ -851,6 +918,13 @@ export default function BancoPage() {
       }
     };
 
+    if (!isSupabaseConfigured || userId === "local-guest") {
+      const localRows = readLocalRows();
+      setRawAnswerRows(localRows);
+      setUserAnswers(buildStatsMap(localRows));
+      return;
+    }
+
     try {
       const { data, error } = await supabase
         .from("historico_respostas")
@@ -858,7 +932,7 @@ export default function BancoPage() {
         .eq("User", userId);          // coluna "User" conforme screenshot
 
       if (error) {
-        if (isMissingTableError(error)) {
+        if (isMissingTableError(error) || isSupabaseFetchError(error)) {
           const localRows = readLocalRows();
           setRawAnswerRows(localRows);
           setUserAnswers(buildStatsMap(localRows));
@@ -870,7 +944,7 @@ export default function BancoPage() {
       setRawAnswerRows(rows);
       setUserAnswers(buildStatsMap(rows));
     } catch (err: any) {
-      if (isMissingTableError(err)) {
+      if (isMissingTableError(err) || isSupabaseFetchError(err)) {
         const localRows = readLocalRows();
         setRawAnswerRows(localRows);
         setUserAnswers(buildStatsMap(localRows));
@@ -894,13 +968,18 @@ export default function BancoPage() {
       }
     };
 
+    if (!isSupabaseConfigured || userId === "local-guest") {
+      setDuvidas(readLocalDuvidas());
+      return;
+    }
+
     try {
       const { data, error } = await supabase
         .from("duvidas")
         .select("questao_id")
         .eq("user_id", userId);
       if (error) {
-        if (isMissingTableError(error)) {
+        if (isMissingTableError(error) || isSupabaseFetchError(error)) {
           setDuvidas(readLocalDuvidas());
           return;
         }
@@ -908,7 +987,7 @@ export default function BancoPage() {
       }
       setDuvidas(new Set((data || []).map((r: any) => String(r.questao_id))));
     } catch (err: any) {
-      if (isMissingTableError(err)) {
+      if (isMissingTableError(err) || isSupabaseFetchError(err)) {
         setDuvidas(readLocalDuvidas());
         return;
       }
@@ -918,14 +997,15 @@ export default function BancoPage() {
 
   // ── Toggle dúvida (estritamente por usuário na tabela pública `duvidas` com fallback local) ────
   const handleToggleDuvida = useCallback(async (questaoId: any) => {
-    if (!user) {
+    const effectiveUserId = user?.id ?? (!isSupabaseConfigured ? "local-guest" : null);
+    if (!effectiveUserId) {
       setShowAuthModal(true);
       return;
     }
     const key = String(questaoId);
     const numId = Number(questaoId);
     const isMarked = duvidas.has(key);
-    const localKey = `duvidas_local_${user.id}`;
+    const localKey = `duvidas_local_${effectiveUserId}`;
 
     // Atualização otimista na interface do usuário + cache local
     const nextSet = new Set(duvidas);
@@ -938,27 +1018,29 @@ export default function BancoPage() {
       // ignore storage errors
     }
 
+    if (!isSupabaseConfigured || !user?.id) return;
+
     try {
       if (isMarked) {
         const res = await supabase.from("duvidas").delete().eq("user_id", user.id).eq("questao_id", key);
-        if (res.error && isMissingTableError(res.error)) return;
+        if (res.error && (isMissingTableError(res.error) || isSupabaseFetchError(res.error))) return;
         if (res.error && !isNaN(numId)) {
           const retry = await supabase.from("duvidas").delete().eq("user_id", user.id).eq("questao_id", numId);
-          if (retry.error && !isMissingTableError(retry.error)) throw retry.error;
+          if (retry.error && !isMissingTableError(retry.error) && !isSupabaseFetchError(retry.error)) throw retry.error;
         } else if (res.error) {
           throw res.error;
         }
       } else {
         const payloadId = !isNaN(numId) ? numId : key;
         const res = await supabase.from("duvidas").insert({ user_id: user.id, questao_id: payloadId });
-        if (res.error && isMissingTableError(res.error)) return;
+        if (res.error && (isMissingTableError(res.error) || isSupabaseFetchError(res.error))) return;
         if (res.error) {
           const retry = await supabase.from("duvidas").insert({ user_id: user.id, questao_id: key });
-          if (retry.error && !isMissingTableError(retry.error)) throw retry.error;
+          if (retry.error && !isMissingTableError(retry.error) && !isSupabaseFetchError(retry.error)) throw retry.error;
         }
       }
     } catch (err: any) {
-      if (isMissingTableError(err)) return;
+      if (isMissingTableError(err) || isSupabaseFetchError(err)) return;
       console.error("Erro ao salvar dúvida do usuário:", err?.message || err);
       // Reverte em caso de erro real
       setDuvidas(prev => {
@@ -971,16 +1053,43 @@ export default function BancoPage() {
 
   // ── Fetch dificuldades pessoais do usuário (questao_classificacoes) ─────────
   const fetchUserDifficulties = useCallback(async (userId: string) => {
+    const localKey = `dificuldades_local_${userId}`;
+    const readLocalDiffs = (): Map<string, string> => {
+      try {
+        const raw = window.localStorage.getItem(localKey);
+        if (!raw) return new Map();
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        return new Map(Object.entries(parsed));
+      } catch {
+        return new Map();
+      }
+    };
+
+    if (!isSupabaseConfigured || userId === "local-guest") {
+      setUserDifficulties(readLocalDiffs());
+      return;
+    }
+
     try {
       const { data, error } = await supabase
         .from("questao_classificacoes")
         .select("questao_id, classificacao")
         .eq("user_id", userId);
-      if (error) throw error;
+      if (error) {
+        if (isMissingTableError(error) || isSupabaseFetchError(error)) {
+          setUserDifficulties(readLocalDiffs());
+          return;
+        }
+        throw error;
+      }
       setUserDifficulties(
         new Map((data || []).map((r: any) => [String(r.questao_id), String(r.classificacao)]))
       );
     } catch (err: any) {
+      if (isMissingTableError(err) || isSupabaseFetchError(err)) {
+        setUserDifficulties(readLocalDiffs());
+        return;
+      }
       console.error("Erro ao carregar dificuldades do usuário:", err?.message || err);
     }
   }, []);
@@ -988,19 +1097,28 @@ export default function BancoPage() {
   // ── Definir/limpar dificuldade exclusivamente para o usuário logado ──────────
   const handleChangeUserDifficulty = useCallback(
     async (question: BancoQuestion, difficulty: string | null) => {
-      if (!user?.id) {
+      const effectiveUserId = user?.id ?? (!isSupabaseConfigured ? "local-guest" : null);
+      if (!effectiveUserId) {
         setShowAuthModal(true);
         return;
       }
       const qid = String(question.id);
       const prevValue = userDifficulties.get(qid);
+      const localKey = `dificuldades_local_${effectiveUserId}`;
 
       setUserDifficulties((prev) => {
         const next = new Map(prev);
         if (difficulty) next.set(qid, difficulty);
         else next.delete(qid);
+        try {
+          window.localStorage.setItem(localKey, JSON.stringify(Object.fromEntries(next)));
+        } catch {
+          // ignore
+        }
         return next;
       });
+
+      if (!isSupabaseConfigured || !user?.id) return;
 
       try {
         if (!difficulty) {
@@ -1025,6 +1143,7 @@ export default function BancoPage() {
           if (error) throw error;
         }
       } catch (err: any) {
+        if (isMissingTableError(err) || isSupabaseFetchError(err)) return;
         console.error("Erro ao salvar dificuldade do usuário:", err?.message || err);
         setUserDifficulties((prev) => {
           const next = new Map(prev);
@@ -1043,10 +1162,11 @@ export default function BancoPage() {
 
   // Carrega histórico, dúvidas e dificuldades pessoais sempre que o usuário mudar
   useEffect(() => {
-    if (user) {
-      fetchUserAnswers(user.id);
-      fetchDuvidas(user.id);
-      fetchUserDifficulties(user.id);
+    const activeId = user?.id ?? (!isSupabaseConfigured ? "local-guest" : null);
+    if (activeId) {
+      fetchUserAnswers(activeId);
+      fetchDuvidas(activeId);
+      fetchUserDifficulties(activeId);
     } else {
       setUserAnswers({});
       setRawAnswerRows([]);
@@ -1080,7 +1200,7 @@ export default function BancoPage() {
   }, []);
 
   const handleSelectQuestion = (q: BancoQuestion, filteredList?: BancoQuestion[]) => {
-    if (!user) { setShowAuthModal(true); return; }
+    if (isSupabaseConfigured && !user) { setShowAuthModal(true); return; }
     // Prioridade: filteredList passada pelo clique > filteredQuestions do filtro ativo > resolverQueue > todas as questões
     const queueToUse = (filteredList && filteredList.length > 0)
       ? filteredList
@@ -1093,7 +1213,7 @@ export default function BancoPage() {
   };
 
   const handleGenerateTest = (qs: BancoQuestion[]) => {
-    if (!user) { setShowAuthModal(true); return; }
+    if (isSupabaseConfigured && !user) { setShowAuthModal(true); return; }
     if (qs.length === 0) return;
     setResolverQueue(qs);
     setResolverIndex(0);
@@ -1103,7 +1223,8 @@ export default function BancoPage() {
 
   // ── Salvar resposta no historico_respostas (com fallback local se a tabela não existir) ─
   const handleAnswer = async (questionId: any, answer: string, isCorrect: boolean) => {
-    if (!user) return;
+    const effectiveUserId = user?.id ?? (!isSupabaseConfigured ? "local-guest" : null);
+    if (!effectiveUserId) return;
     const targetQ =
       questions.find((item) => String(item.id) === String(questionId)) ?? selectedQuestion;
     if (isQuestaoAnulada(targetQ)) return;
@@ -1125,7 +1246,7 @@ export default function BancoPage() {
         const next = [...prev, newRow];
         try {
           window.localStorage.setItem(
-            `historico_respostas_local_${user.id}`,
+            `historico_respostas_local_${effectiveUserId}`,
             JSON.stringify(next)
           );
         } catch {
@@ -1151,6 +1272,12 @@ export default function BancoPage() {
       });
     };
 
+    if (!isSupabaseConfigured || !user?.id) {
+      applyLocalSave();
+      setIsSaving(false);
+      return;
+    }
+
     try {
       const { error } = await supabase.from("historico_respostas").insert({
         questao_id:       questionId,
@@ -1161,10 +1288,10 @@ export default function BancoPage() {
         status:           isCorrect ? "Acertei" : "Errei",
         User:             user.id,
       });
-      if (error && !isMissingTableError(error)) throw error;
+      if (error && !isMissingTableError(error) && !isSupabaseFetchError(error)) throw error;
       applyLocalSave();
     } catch (err: any) {
-      if (isMissingTableError(err)) {
+      if (isMissingTableError(err) || isSupabaseFetchError(err)) {
         applyLocalSave();
         return;
       }
@@ -1234,7 +1361,7 @@ export default function BancoPage() {
 
   const handleSelectQuestionForCadernos = useCallback(
     (q: BancoQuestion, queue: BancoQuestion[]) => {
-      if (!user) {
+      if (isSupabaseConfigured && !user) {
         setShowAuthModal(true);
         return;
       }
@@ -1249,7 +1376,7 @@ export default function BancoPage() {
 
   const handleOpenResolverFromAdmin = useCallback(
     (q: BancoQuestion, queue: BancoQuestion[]) => {
-      if (!user) {
+      if (isSupabaseConfigured && !user) {
         setShowAuthModal(true);
         return;
       }
@@ -1354,7 +1481,7 @@ export default function BancoPage() {
     () => [
       { id: "inicio" as ActiveTab, icon: Home, label: "Início" },
       { id: "banco" as ActiveTab, icon: Target, label: "Questões", count: questions.length },
-      { id: "planejamento" as ActiveTab, icon: CalendarClock, label: "Plano de Estudos", count: studyEntries.length },
+      { id: "planejamento" as ActiveTab, icon: CalendarClock, label: "Planejamento" },
       { id: "resolver" as ActiveTab, icon: Layers, label: "Questão Ativa", badge: selectedQuestion ? "●" : null },
       { id: "simulados" as ActiveTab, icon: ClipboardList, label: "Simulados", count: provasDisponiveis.length },
       { id: "notion" as ActiveTab, icon: BookMarked, label: "Notion Question" },
@@ -1367,7 +1494,7 @@ export default function BancoPage() {
           ]
         : []),
     ],
-    [isAdmin, provasDisponiveis.length, questions.length, selectedQuestion, studyEntries.length]
+    [isAdmin, provasDisponiveis.length, questions.length, selectedQuestion]
   );
 
   const currentTabMeta = navTabs.find((t) => t.id === effectiveTab);
@@ -1544,7 +1671,7 @@ export default function BancoPage() {
                 </div>
               )}
             </div>
-          ) : (
+          ) : isSupabaseConfigured ? (
             <button
               onClick={() => {
                 setAuthInitialStep("signin");
@@ -1554,7 +1681,7 @@ export default function BancoPage() {
             >
               <Lock size={12} /> Entrar
             </button>
-          )}
+          ) : null}
         </div>
       </nav>
 
@@ -1646,12 +1773,9 @@ export default function BancoPage() {
                       {(
                         [
                           { id: "bench", label: "Início (Bancada)" },
-                          { id: "plans", label: "Planos" },
                           { id: "disciplines", label: "Disciplinas" },
-                          { id: "execute", label: "Histórico" },
+                          { id: "execute", label: "Atividades & Histórico" },
                           { id: "timer", label: "Cronômetro" },
-                          { id: "cycle", label: "Ciclo de Estudos" },
-                          { id: "table", label: "Configurações" },
                         ] as const
                       ).map((sub) => {
                         const subActive =
@@ -1694,7 +1818,7 @@ export default function BancoPage() {
           {effectiveTab === "inicio" && (
             <HomeDashboardTab
               userName={displayName}
-              isLoggedIn={Boolean(user)}
+              isLoggedIn={Boolean(user) || !isSupabaseConfigured}
               isAdmin={isAdmin}
               totalQuestionsCount={questions.length}
               rawAnswerRows={rawAnswerRows}
@@ -1721,6 +1845,7 @@ export default function BancoPage() {
               activeTimer={activeTimer}
               pendingCompletion={pendingCompletion}
               onStartIntelligentTimer={handleStartIntelligentTimer}
+              onLinkActiveTimer={handleLinkActiveTimerToActivity}
               onPauseTimer={handlePauseStudyTimer}
               onResumeTimer={handleResumeStudyTimer}
               onAdvancePomodoroPhase={handleAdvancePomodoroPhase}
@@ -1768,7 +1893,7 @@ export default function BancoPage() {
               ) : (
                 <>
                   {/* Banner suave para usuário não logado */}
-                  {!user && !loadingUser && (
+                  {isSupabaseConfigured && !user && !loadingUser && (
                     <div className="mb-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-blue-600/10 border border-blue-500/20">
                       <div className="flex items-center gap-2.5">
                         <Lock size={14} className="text-blue-400 shrink-0" />

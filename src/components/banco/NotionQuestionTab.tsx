@@ -2278,37 +2278,13 @@ function ZoomedQuestaoWrapper({
   );
 }
 
-function TreeBranchItem({
-  isFirst = false,
-  isLast = false,
-  elbowCenterPx = 18,
-  children,
-}: {
+function TreeBranchItem({ children }: {
   isFirst?: boolean;
   isLast?: boolean;
   elbowCenterPx?: number;
   children: ReactNode;
 }) {
-  return (
-    <div className="relative pl-6 sm:pl-7">
-      <span
-        aria-hidden="true"
-        style={{
-          top: isFirst ? "-6px" : "0px",
-          height: isFirst ? `${elbowCenterPx + 6}px` : `${elbowCenterPx}px`,
-        }}
-        className="pointer-events-none absolute left-2 sm:left-2.5 w-3.5 sm:w-4 border-l border-b border-white/[0.14] rounded-bl-lg"
-      />
-      {!isLast && (
-        <span
-          aria-hidden="true"
-          style={{ top: `${elbowCenterPx}px` }}
-          className="pointer-events-none absolute left-2 sm:left-2.5 -bottom-1.5 w-px bg-white/[0.14]"
-        />
-      )}
-      {children}
-    </div>
-  );
+  return <div>{children}</div>;
 }
 
 const QuestaoRow = memo(function QuestaoRow({ 
@@ -2790,7 +2766,7 @@ const QuestaoRow = memo(function QuestaoRow({
 
             <span
               title={questao.numero ? `Questão ${questao.numero}` : "Questão"}
-              className={`w-4 h-4 flex items-center justify-center shrink-0 ${
+              className={`w-9 shrink-0 text-[11.5px] font-medium tabular-nums ${
                 isAcerto
                   ? "text-emerald-400"
                   : isErro
@@ -2800,8 +2776,10 @@ const QuestaoRow = memo(function QuestaoRow({
             >
               {loading && imageUrls.filter(u => u && u.trim() !== "").length === 0 ? (
                 <Loader2 size={11} className="animate-spin text-slate-400" />
+              ) : questao.numero ? (
+                `Q${questao.numero}`
               ) : (
-                <FileText size={13} />
+                "—"
               )}
             </span>
 
@@ -2816,11 +2794,13 @@ const QuestaoRow = memo(function QuestaoRow({
               </span>
             )}
 
-            {questao.topic && (
-              <span className="text-[11.5px] font-normal text-slate-300 group-hover:text-white truncate min-w-0">
-                {questao.topic}
-              </span>
-            )}
+            <span
+              className={`text-[12px] font-normal truncate min-w-0 ${
+                questao.topic ? "text-slate-200 group-hover:text-white" : "text-slate-400 italic"
+              }`}
+            >
+              {questao.topic || `Questão ${questao.numero || "sem número"}`}
+            </span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 ml-auto">
@@ -2835,7 +2815,9 @@ const QuestaoRow = memo(function QuestaoRow({
                 void updateClassification(questao.id, value || null);
               }}
               style={{ backgroundColor: "#262626" }}
-              className="hidden sm:block h-[22px] max-w-[82px] rounded-full border-0 bg-white/[0.06] hover:bg-white/[0.10] px-2.5 py-0 text-[10.5px] font-normal text-slate-300 outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+              className={`hidden sm:block h-[22px] max-w-[82px] rounded-full border-0 bg-white/[0.06] hover:bg-white/[0.10] px-2.5 py-0 text-[10.5px] font-normal text-slate-300 outline-none transition-all disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${
+                classification ? "" : "opacity-0 group-hover:opacity-100 focus:opacity-100"
+              }`}
             >
               <option value="" style={{ backgroundColor: "#191919" }}>Padrão</option>
               {CATEGORIES.map(category => (
@@ -2868,9 +2850,9 @@ const QuestaoRow = memo(function QuestaoRow({
                 Errada
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-amber-300 bg-amber-500/[0.12] px-2.5 py-0.5 rounded-full leading-4 shrink-0 whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
-                Pendente
+              <span title="Pendente" className="inline-flex items-center gap-1.5 shrink-0">
+                <span className="w-2 h-2 rounded-full border border-slate-500" />
+                <span className="hidden group-hover:inline text-[10.5px] text-slate-400">Pendente</span>
               </span>
             )}
 
@@ -2881,10 +2863,10 @@ const QuestaoRow = memo(function QuestaoRow({
                 aria-label="Opções da questão"
                 aria-expanded={showRowMenu}
                 title="Opções da questão"
-                className={`w-6 h-6 flex items-center justify-center rounded-md transition-colors ${
+                className={`w-6 h-6 flex items-center justify-center rounded-md transition-all ${
                   showRowMenu
                     ? "bg-white/[0.10] text-white"
-                    : "text-slate-500 hover:text-slate-200 hover:bg-white/[0.07]"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.07] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                 }`}
               >
                 <MoreHorizontal size={13} />
@@ -4582,7 +4564,10 @@ const CasoCard = memo(function CasoCard({
         if (!emittedGroups.has(gKey)) {
           emittedGroups.add(gKey);
           const bucket = groupBuckets.get(gKey)!;
-          entries.push({ type: "group", key: gKey, emoji: bucket.emoji, items: bucket.items });
+          const sortedItems = [...bucket.items].sort(
+            (a, b) => parseInt(a.q.numero || "0", 10) - parseInt(b.q.numero || "0", 10)
+          );
+          entries.push({ type: "group", key: gKey, emoji: bucket.emoji, items: sortedItems });
         }
       } else {
         entries.push({ type: "single", q, flatIdx });
@@ -4949,7 +4934,7 @@ const CasoCard = memo(function CasoCard({
       {open && (
         <div className={
           treeMode
-            ? "flex flex-col gap-1.5 pt-1.5 pb-0.5"
+            ? "flex flex-col gap-1.5 pt-1.5 pb-0.5 ml-2 pl-3 border-l border-white/[0.08]"
             : `flex flex-col gap-2 border-l my-1.5 ${
                 isSubcaso
                   ? "ml-3 pl-3 sm:ml-8 sm:pl-5 border-indigo-400/20"
@@ -5050,7 +5035,7 @@ const CasoCard = memo(function CasoCard({
                       isLast={isLastItem}
                       elbowCenterPx={17}
                     >
-                      <div className="rounded-lg bg-amber-500/[0.06] px-2.5 py-1.5">
+                      <div className="rounded-r-lg border-l-2 border-amber-400/70 bg-amber-500/[0.03] px-2.5 py-1.5">
                         <button
                           type="button"
                           onClick={() => toggleEmojiGroup(entry.key)}
@@ -6018,7 +6003,7 @@ function BlockViewer({
           </button>
         </div>
       ) : (
-        <div className={treeMode ? "flex flex-col gap-1.5 pt-1" : "flex flex-col gap-1.5"}>
+        <div className={treeMode ? "flex flex-col gap-1.5 pt-1 ml-2 pl-3 border-l border-white/[0.08]" : "flex flex-col gap-1.5"}>
           {displayCasos.map((caso, idx) => {
             const casoCardEl = (
               <CasoCard 
@@ -6116,7 +6101,6 @@ function BlocoStatsBadge({
 
   const respondidas = acertos + erros;
   const aproveitamento = respondidas > 0 ? Math.round((acertos / respondidas) * 100) : null;
-  const abertas = Math.max(0, ids.length - respondidas);
 
   const aproveitamentoColor =
     aproveitamento === null
@@ -6127,47 +6111,37 @@ function BlocoStatsBadge({
       ? "text-amber-400/90"
       : "text-rose-400/90";
 
-  const barColor =
-    aproveitamento === null
-      ? "bg-slate-700"
-      : aproveitamento >= 70
-      ? "bg-emerald-500"
-      : aproveitamento >= 50
-      ? "bg-amber-500"
-      : "bg-rose-500";
-  const progressWidth = ids.length > 0 ? Math.min(100, Math.round((respondidas / ids.length) * 100)) : 0;
 
   return (
-    <div className="flex items-center gap-2 text-[11px] font-normal shrink-0 select-none flex-nowrap whitespace-nowrap tabular-nums">
-      <span className="text-slate-400">{ids.length}q</span>
-      <span className="text-slate-700" aria-hidden="true">·</span>
-      <span className="text-emerald-400/90 flex items-center gap-0.5" title="Acertos">
-        <Check size={10} className="text-emerald-400/80" />
-        {acertos}
-      </span>
-      <span className="text-rose-400/90 flex items-center gap-0.5" title="Erros">
-        <X size={10} className="text-rose-400/80" />
-        {erros}
-      </span>
-      {duvidas > 0 && (
-        <span className="text-amber-400/90 flex items-center gap-0.5" title="Em Dúvida">
-          <Flag size={9.5} className="text-amber-400/80" />
-          {duvidas}
+    <div className="flex items-center gap-2.5 text-[11.5px] font-normal shrink-0 select-none flex-nowrap whitespace-nowrap tabular-nums">
+      {erros > 0 && (
+        <span className="text-rose-400 flex items-center gap-0.5" title="Erros">
+          <X size={10} />{erros}
         </span>
       )}
-      <span className="text-slate-500 hidden xl:inline" title="Questões ainda não respondidas">
-        · {abertas} abertas
+      {acertos > 0 && (
+        <span className="text-emerald-400 flex items-center gap-0.5" title="Acertos">
+          <Check size={10} />{acertos}
+        </span>
+      )}
+      {duvidas > 0 && (
+        <span className="text-amber-400 flex items-center gap-0.5" title="Em dúvida">
+          <Flag size={9.5} />{duvidas}
+        </span>
+      )}
+      <span className="text-slate-300" title="Resolvidas / total">
+        {respondidas}/{ids.length}
       </span>
+    {aproveitamento !== null && (
       <span className={`font-medium ${aproveitamentoColor}`} title="Aproveitamento">
-        {aproveitamento === null ? "—" : `${aproveitamento}%`}
+        {aproveitamento}%
       </span>
-      <span
-        className="hidden md:block w-10 h-1 rounded-full bg-white/[0.06] overflow-hidden shrink-0"
-        title={`${progressWidth}% respondidas`}
-      >
-        <span className={`block h-full rounded-full ${barColor}`} style={{ width: `${progressWidth}%` }} />
-      </span>
-    </div>
+    )}
+    <span className="hidden md:flex w-16 h-1.5 rounded-full bg-white/[0.08] overflow-hidden shrink-0">
+      <span className="h-full bg-emerald-500" style={{ width: `${(acertos / ids.length) * 100}%` }} />
+      <span className="h-full bg-rose-500" style={{ width: `${(erros / ids.length) * 100}%` }} />
+    </span>
+  </div>
   );
 }
 
@@ -6231,44 +6205,37 @@ function MateriaStatsBadge({
       ? "text-amber-400/90"
       : "text-rose-400/90";
 
-  const barColor =
-    aproveitamento === null
-      ? "bg-slate-700"
-      : aproveitamento >= 70
-      ? "bg-emerald-500"
-      : aproveitamento >= 50
-      ? "bg-amber-500"
-      : "bg-rose-500";
-  const progressWidth = ids.length > 0 ? Math.min(100, Math.round((respondidas / ids.length) * 100)) : 0;
 
   return (
-    <div className="flex items-center gap-2 text-[11px] font-normal shrink-0 select-none flex-nowrap whitespace-nowrap tabular-nums">
-      <span className="text-slate-400">{ids.length} quest.</span>
-      <span className="text-slate-700" aria-hidden="true">·</span>
-      <span className="text-emerald-400/90 flex items-center gap-0.5" title="Total de acertos na matéria">
-        <Check size={10} className="text-emerald-400/80" />
-        {acertos}
-      </span>
-      <span className="text-rose-400/90 flex items-center gap-0.5" title="Total de erros na matéria">
-        <X size={10} className="text-rose-400/80" />
-        {erros}
-      </span>
-      {duvidas > 0 && (
-        <span className="text-amber-400/90 flex items-center gap-0.5" title="Total em dúvida na matéria">
-          <Flag size={9.5} className="text-amber-400/80" />
-          {duvidas}
+    <div className="flex items-center gap-2.5 text-[11.5px] font-normal shrink-0 select-none flex-nowrap whitespace-nowrap tabular-nums">
+      {erros > 0 && (
+        <span className="text-rose-400 flex items-center gap-0.5" title="Erros">
+          <X size={10} />{erros}
         </span>
       )}
-      <span className={`font-medium ${aproveitamentoColor}`} title="Aproveitamento geral na matéria">
-        {aproveitamento === null ? "—" : `${aproveitamento}%`}
+      {acertos > 0 && (
+        <span className="text-emerald-400 flex items-center gap-0.5" title="Acertos">
+          <Check size={10} />{acertos}
+        </span>
+      )}
+      {duvidas > 0 && (
+        <span className="text-amber-400 flex items-center gap-0.5" title="Em dúvida">
+          <Flag size={9.5} />{duvidas}
+        </span>
+      )}
+      <span className="text-slate-300" title="Resolvidas / total">
+        {respondidas}/{ids.length}
       </span>
-      <span
-        className="hidden sm:block w-12 h-1 rounded-full bg-white/[0.06] overflow-hidden shrink-0"
-        title={`${progressWidth}% respondidas`}
-      >
-        <span className={`block h-full rounded-full ${barColor}`} style={{ width: `${progressWidth}%` }} />
+    {aproveitamento !== null && (
+      <span className={`font-medium ${aproveitamentoColor}`} title="Aproveitamento">
+        {aproveitamento}%
       </span>
-    </div>
+    )}
+    <span className="hidden md:flex w-16 h-1.5 rounded-full bg-white/[0.08] overflow-hidden shrink-0">
+      <span className="h-full bg-emerald-500" style={{ width: `${(acertos / ids.length) * 100}%` }} />
+      <span className="h-full bg-rose-500" style={{ width: `${(erros / ids.length) * 100}%` }} />
+    </span>
+  </div>
   );
 }
 
@@ -7032,8 +6999,8 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
             {block.nome}
           </span>
 
-          {block.descricao && (
-            <span className="hidden lg:inline text-[11px] text-slate-500 font-normal truncate max-w-[200px]">
+          {block.descricao && !/questões sincronizadas/i.test(block.descricao) && (
+            <span className="hidden lg:inline text-[11px] text-slate-400 font-normal truncate max-w-[200px]">
               · {block.descricao}
             </span>
           )}
@@ -7294,7 +7261,7 @@ const NotionTreeMateriaNode = memo(function NotionTreeMateriaNode({
       </div>
 
       {isOpen && (
-        <div className="flex flex-col gap-1 my-0.5 pt-1">
+        <div className="flex flex-col gap-1 my-0.5 pt-1 ml-2 pl-3 border-l border-white/[0.08]">
           {blocks.map((block, index) => (
             <TreeBranchItem
               key={block.id}
