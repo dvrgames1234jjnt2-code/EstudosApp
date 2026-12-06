@@ -4886,6 +4886,10 @@ function BlockViewer({
   isAdmin = false,
   refreshKey,
   onPrintCaso,
+  casoSearch: controlledCasoSearch,
+  onCasoSearchChange,
+  casoExpandSignal,
+  onCasosLoaded,
 }: { 
   block: NotionBlockRow; 
   user: any;
@@ -4899,6 +4903,10 @@ function BlockViewer({
   isAdmin?: boolean;
   refreshKey?: number;
   onPrintCaso?: (caso: Caso, questoes?: Questao[]) => void;
+  casoSearch?: string;
+  onCasoSearchChange?: (value: string) => void;
+  casoExpandSignal?: { mode: "expand" | "collapse"; seq: number } | null;
+  onCasosLoaded?: (casos: Array<{ id: string; nome: string }>) => void;
 }) {
   const { overrides, classificacaoFiltro } = useContext(ClassificationContext);
   const builder = useContext(BuilderActionsContext);
@@ -4907,8 +4915,14 @@ function BlockViewer({
   const [filteredItens, setFilteredItens] = useState<QuestaoResumo[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [casoSearch, setCasoSearch] = useState("");
-  const [expandSignal, setExpandSignal] = useState<{ mode: "expand" | "collapse"; seq: number } | null>(null);
+  const [internalCasoSearch, setInternalCasoSearch] = useState("");
+  const casoSearch = controlledCasoSearch !== undefined ? controlledCasoSearch : internalCasoSearch;
+  const setCasoSearch = onCasoSearchChange ?? setInternalCasoSearch;
+  const expandSignal = casoExpandSignal ?? null;
+
+  useEffect(() => {
+    onCasosLoaded?.(casos.map(c => ({ id: c.id, nome: c.nome })));
+  }, [casos, onCasosLoaded]);
 
   const effectiveStatus = statusFiltro !== "todas" ? statusFiltro : (apenasComErros ? "erros" : "todas");
 
@@ -5341,72 +5355,20 @@ function BlockViewer({
 
   return (
     <div className="flex flex-col gap-1 my-0.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 py-1 px-1 mb-0.5">
-          {isAdmin && (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <button
-                type="button"
-                onClick={() => builder.openCreateCaso(block.block_id, block.nome, casos.map(c => ({ id: c.id, nome: c.nome })))}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 text-[11px] font-normal transition-colors whitespace-nowrap shrink-0"
-              >
-                <FolderPlus size={11} />
-                <span>+ Caso</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => builder.openCreateQuestao(block.block_id, casos[0]?.id)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-[11px] font-normal transition-colors whitespace-nowrap shrink-0"
-              >
-                <FilePlus2 size={11} />
-                <span>+ Questão</span>
-              </button>
-            </div>
-          )}
-
-          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap flex-1 sm:justify-end min-w-0">
-            {casos.length > 0 && (
-              <div className="relative flex-1 sm:flex-initial sm:w-52 min-w-[140px]">
-                <Search size={11} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
-                <input
-                  type="text"
-                  value={casoSearch}
-                  onChange={e => setCasoSearch(e.target.value)}
-                  placeholder="Filtrar casos..."
-                  className="w-full bg-[#141414] rounded-lg pl-7 pr-6 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:outline-none focus:bg-[#161616] transition-colors"
-                />
-                {casoSearch && (
-                  <button
-                    type="button"
-                    onClick={() => setCasoSearch("")}
-                    aria-label="Limpar busca de casos"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
-                  >
-                    <X size={11} />
-                  </button>
-                )}
-              </div>
-            )}
-
-            {displayCasos.length > 1 && (
-              <div className="flex items-center gap-0.5 rounded-lg bg-[#141414] p-0.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setExpandSignal(prev => ({ mode: "expand", seq: (prev?.seq ?? 0) + 1 }))}
-                  className="rounded px-2 py-0.5 text-[10.5px] font-normal text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap"
-                >
-                  Expandir
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setExpandSignal(prev => ({ mode: "collapse", seq: (prev?.seq ?? 0) + 1 }))}
-                  className="rounded px-2 py-0.5 text-[10.5px] font-normal text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap"
-                >
-                  Recolher
-                </button>
-              </div>
-            )}
-          </div>
+      {casoSearch.trim() !== "" && displayCasos.length > 0 && (
+        <div className="flex items-center justify-between gap-2 px-2 py-1 text-[11px] text-slate-400">
+          <span className="truncate">
+            Filtro ativo: <span className="text-slate-200">&ldquo;{casoSearch}&rdquo;</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setCasoSearch("")}
+            className="text-indigo-300 hover:text-indigo-200 shrink-0 transition-colors"
+          >
+            Limpar
+          </button>
         </div>
+      )}
 
       {casos.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-8 gap-2.5 text-center">
@@ -5765,6 +5727,9 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
   const [blockStats, setBlockStats] = useState<{ acertos: number; erros: number; naoSei: number; duvidas: number; total: number } | null>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [editingOrdem, setEditingOrdem] = useState<string | number | null>(block.ordem ?? null);
+  const [casoSearch, setCasoSearch] = useState("");
+  const [localExpandSignal, setLocalExpandSignal] = useState<{ mode: "expand" | "collapse"; seq: number } | null>(null);
+  const [cadernoCasosMeta, setCadernoCasosMeta] = useState<Array<{ id: string; nome: string }>>([]);
 
   useEffect(() => {
     setEditingOrdem(block.ordem ?? null);
@@ -5914,14 +5879,83 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
                       type="button"
                       onClick={() => {
                         setShowMenu(false);
-                        builder.openCreateCaso(block.block_id, block.nome);
+                        builder.openCreateCaso(block.block_id, block.nome, cadernoCasosMeta);
                       }}
                       className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
                     >
-                      <Plus size={12.5} className="text-indigo-300 shrink-0" />
-                      <span>Adicionar caso</span>
+                      <FolderPlus size={12.5} className="text-indigo-300 shrink-0" />
+                      <span>+ Caso</span>
                     </button>
                   )}
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMenu(false);
+                        builder.openCreateQuestao(block.block_id, cadernoCasosMeta[0]?.id);
+                      }}
+                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                    >
+                      <FilePlus2 size={12.5} className="text-emerald-300 shrink-0" />
+                      <span>+ Questão</span>
+                    </button>
+                  )}
+
+                  <div className="flex flex-col gap-1.5 pt-2 mt-1 border-t border-white/[0.06]">
+                    <div className="relative">
+                      <Search size={11.5} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={casoSearch}
+                        onChange={(e) => {
+                          const nextVal = e.target.value;
+                          setCasoSearch(nextVal);
+                          if (nextVal.trim() !== "" && !isOpen) {
+                            setOpenState({ open: true, seq: expandSignal?.seq ?? openState.seq });
+                          }
+                        }}
+                        placeholder="Filtrar casos..."
+                        className="w-full bg-[#141414] border border-white/[0.08] rounded-lg pl-7 pr-6 py-1.5 text-[11.5px] text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-400/40 transition-colors"
+                      />
+                      {casoSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setCasoSearch("")}
+                          aria-label="Limpar busca de casos"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
+                        >
+                          <X size={11.5} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isOpen) {
+                            setOpenState({ open: true, seq: expandSignal?.seq ?? openState.seq });
+                          }
+                          setLocalExpandSignal(prev => ({ mode: "expand", seq: (prev?.seq ?? 0) + 1 }));
+                          setShowMenu(false);
+                        }}
+                        className="flex-1 flex items-center justify-center py-1.5 bg-[#191919] hover:bg-white/[0.06] border border-white/[0.06] rounded-xl text-[11px] font-normal text-slate-200 transition-colors"
+                      >
+                        Expandir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLocalExpandSignal(prev => ({ mode: "collapse", seq: (prev?.seq ?? 0) + 1 }));
+                          setShowMenu(false);
+                        }}
+                        className="flex-1 flex items-center justify-center py-1.5 bg-[#191919] hover:bg-white/[0.06] border border-white/[0.06] rounded-xl text-[11px] font-normal text-slate-300 transition-colors"
+                      >
+                        Recolher
+                      </button>
+                    </div>
+                  </div>
 
                   {isAdmin && (
                     <div className="flex flex-col gap-2 pt-2 mt-1 border-t border-white/[0.06]">
@@ -6009,6 +6043,10 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
             isAdmin={isAdmin}
             refreshKey={refreshKey}
             onPrintCaso={onPrintCaso}
+            casoSearch={casoSearch}
+            onCasoSearchChange={setCasoSearch}
+            casoExpandSignal={localExpandSignal}
+            onCasosLoaded={setCadernoCasosMeta}
           />
         </div>
       )}
