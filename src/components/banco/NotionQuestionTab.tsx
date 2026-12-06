@@ -3,12 +3,12 @@
 import { useState, useEffect, useCallback, useMemo, memo, createContext, useContext, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  Plus, Trash2, ChevronDown, ChevronRight, ChevronLeft, ArrowRight, Loader2,
+  Plus, Trash2, ChevronDown, ChevronRight, ChevronLeft, Loader2,
   BookMarked, RefreshCw, X, Check, Play, Eye, EyeOff,
-  Triangle, Flag, History, LayoutGrid, Maximize2, Minimize2, ZoomIn, ZoomOut, RotateCcw, Moon, Sun,
-  Clock, HelpCircle, Filter, Flame, Calendar, BarChart3, Target, AlertTriangle,
-  GripVertical, ArrowUp, ArrowDown, MoreVertical, MoreHorizontal, Database, Printer, ListTree, Tag,
-  Ban, Trophy, FolderPlus, FolderInput, Pencil, FilePlus2, Folder, FileText, Search, FolderTree
+  Triangle, Flag, History, Maximize2, Minimize2, ZoomIn, ZoomOut, RotateCcw, Moon, Sun,
+  Clock, HelpCircle, Filter, Flame, Calendar, Target, AlertTriangle,
+  GripVertical, ArrowUp, ArrowDown, MoreHorizontal, Database, Printer, Tag,
+  FolderPlus, FolderInput, Pencil, FilePlus2, Folder, Search
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { SyncBancoModal, type NotionIdChangeAlert } from "./SyncBancoModal";
@@ -2311,7 +2311,6 @@ const QuestaoRow = memo(function QuestaoRow({
   rootBlockId,
   casoId,
   casoNome,
-  treeMode = false,
 }: { 
   questao: Questao; 
   user: any;
@@ -2336,7 +2335,6 @@ const QuestaoRow = memo(function QuestaoRow({
   rootBlockId?: string;
   casoId?: string;
   casoNome?: string;
-  treeMode?: boolean;
 }) {
   const { overrides, updateClassification, canEdit: canEditClassification, classificacaoFiltro } = useContext(ClassificationContext);
   const builder = useContext(BuilderActionsContext);
@@ -2599,9 +2597,6 @@ const QuestaoRow = memo(function QuestaoRow({
   };
 
   const catEmoji = emojiMap[displayedCategory] || "🟢";
-  const categoryInfo = CATEGORIES.find(c => c.key === displayedCategory);
-  const catLabel = categoryInfo?.label || "Geral";
-  const catColor = categoryInfo?.textColor || "#94a3b8";
 
   const hasInlineData = (q: Questao) =>
     (q.imageUrls?.length ?? 0) > 0 ||
@@ -2707,7 +2702,6 @@ const QuestaoRow = memo(function QuestaoRow({
     if (classificacaoFiltro !== "personalizadas" && classificacaoFiltro !== "padrao" && displayedCategory !== classificacaoFiltro) return null;
   }
 
-  const showHighlightStyle = (effectiveStatus === "erros" && isErro) || (effectiveStatus === "mais_erros" && (stats?.totalErros ?? 0) > 0) || (effectiveStatus === "feitas_hoje" && isFeitaHoje);
 
   return (
     <div
@@ -2735,11 +2729,10 @@ const QuestaoRow = memo(function QuestaoRow({
           }
         }
       }}
-      className={`flex flex-col ${treeMode ? "rounded-lg" : "rounded-xl"} transition-colors ${
+      className={`flex flex-col rounded-lg transition-colors ${
         isDraggingOver ? "ring-2 ring-indigo-500/40 bg-indigo-500/10" : ""
       }`}
     >
-      {treeMode ? (
         <div
           onMouseEnter={handlePrefetchQuestao}
           onClick={() => { setOpen(v => !v); setShowResp(false); }}
@@ -2971,201 +2964,9 @@ const QuestaoRow = memo(function QuestaoRow({
             </div>
           </div>
         </div>
-      ) : (
-        <div
-          onMouseEnter={handlePrefetchQuestao}
-          onClick={() => { setOpen(v => !v); setShowResp(false); }}
-          className={`flex flex-wrap sm:flex-nowrap items-center gap-x-2.5 gap-y-1.5 py-2.5 sm:py-2 px-3 min-h-[40px] rounded-xl cursor-pointer group transition-colors duration-150 ${
-          showHighlightStyle
-            ? "bg-rose-500/[0.045] hover:bg-rose-500/[0.08]"
-            : open
-            ? "bg-white/[0.035]"
-            : "hover:bg-white/[0.03]"
-        }`}>
-          {isAdmin && (
-            <span
-              onClick={(e) => e.stopPropagation()}
-              className="cursor-grab active:cursor-grabbing p-0.5 text-slate-600 hover:text-indigo-300 transition-colors shrink-0 select-none"
-              title="Arrastar para reordenar questão"
-            >
-              <GripVertical size={12} />
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); setOpen(v => !v); setShowResp(false); }}
-            className="text-slate-500 group-hover:text-slate-300 w-5 h-5 flex items-center justify-center shrink-0 transition-colors"
-          >
-            {loading && imageUrls.filter(u => u && u.trim() !== "").length === 0 ? (
-              <Loader2 size={11} className="animate-spin text-slate-400" />
-            ) : (
-              <ChevronRight size={13} className={`text-slate-500 shrink-0 transition-transform duration-150 ${open ? "rotate-90 text-indigo-300" : ""}`} />
-            )}
-          </button>
-
-          <span
-            className="w-2 h-2 rounded-full shrink-0 select-none"
-            style={{ backgroundColor: catColor }}
-            title={catLabel}
-          />
-
-          <span className="text-[12px] font-normal text-slate-400 min-w-[22px] shrink-0 tabular-nums">
-            {questao.numero || "—"}
-          </span>
-
-          <span
-            className="text-[11.5px] font-normal shrink-0 min-w-[54px]"
-            style={{ color: catColor }}
-          >
-            {catLabel}
-          </span>
-
-          <select
-            aria-label={`Classificação pessoal da questão ${questao.numero}`}
-            title={canEditClassification ? "Classificar questão para sua conta" : "Entre na conta para salvar sua classificação"}
-            disabled={!canEditClassification}
-            value={classification ?? ""}
-            onClick={(event) => event.stopPropagation()}
-            onChange={(event) => {
-              const value = event.target.value as CategoryKey | "";
-              void updateClassification(questao.id, value || null);
-            }}
-            className="h-7 max-w-[96px] sm:max-w-[104px] rounded-lg border border-white/[0.07] bg-[#141414] px-2 py-0 text-[11px] font-normal text-slate-300 outline-none focus:border-white/25 hover:border-white/[0.14] transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <option value="">Padrão</option>
-            {CATEGORIES.map(category => (
-              <option key={category.key} value={category.key}>{category.label}</option>
-            ))}
-          </select>
-
-          {questao.tagEmojis && questao.tagEmojis.length > 0 && (
-            <span
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/[0.08] text-[11px] leading-none shrink-0"
-              title="Questões com este mesmo emoji compartilham a mesma resolução e raciocínio"
-            >
-              {questao.tagEmojis.map((em, i) => (
-                <span key={`${em}-${i}`}>{em}</span>
-              ))}
-            </span>
-          )}
-
-          {questao.topic && (
-            <span className="text-[12.5px] sm:text-[13px] font-normal text-slate-200 leading-snug truncate basis-full sm:basis-auto order-last sm:order-none min-w-0">
-              {questao.topic}
-            </span>
-          )}
-
-          {questao.caseLabel && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-normal text-slate-500 truncate shrink-0 max-w-[140px] sm:max-w-[200px]">
-              <span className="text-slate-600">·</span>
-              <span className="truncate">{questao.caseLabel}</span>
-            </span>
-          )}
-
-          {isDuvida && (
-            <Flag size={11} className="fill-amber-400/80 text-amber-400 shrink-0" />
-          )}
-
-          {isAdmin && rootBlockId && casoId && (
-            <div className="flex items-center gap-1 opacity-90 sm:opacity-40 sm:group-hover:opacity-100 ml-auto mr-1 shrink-0 transition-opacity">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  builder.openMoveQuestao(rootBlockId, casoId, {
-                    ...questao,
-                    enunciadoTexto,
-                    imageUrls,
-                    resposta: respostaText,
-                    respostaImageUrls,
-                  });
-                }}
-                title="Jogar questão em outro Caso ou Subcaso"
-                className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-normal text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] transition-colors"
-              >
-                <FolderInput size={12} />
-                <span className="hidden md:inline">Subcaso</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  builder.openEditQuestao(rootBlockId, casoId, casoNome || questao.caseLabel || "Geral", {
-                    ...questao,
-                    enunciadoTexto,
-                    imageUrls,
-                    resposta: respostaText,
-                    respostaImageUrls,
-                  });
-                }}
-                title="Editar pergunta, imagem ou resposta"
-                className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-amber-300 hover:bg-white/[0.06] transition-colors"
-              >
-                <Pencil size={11} />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void builder.deleteQuestao(rootBlockId, casoId, questao);
-                }}
-                title="Excluir questão"
-                className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-              >
-                <Trash2 size={11} />
-              </button>
-            </div>
-          )}
-
-          {isAdmin && (
-            <div className={`flex items-center gap-0.5 opacity-80 sm:opacity-35 sm:group-hover:opacity-100 transition-opacity ${!(isAdmin && rootBlockId && casoId) ? "ml-auto" : ""} mr-1`}>
-              <button
-                onClick={(e) => { e.stopPropagation(); onMoveUp?.(questao.id); }}
-                disabled={isFirst}
-                title="Mover questão para cima"
-                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
-              >
-                <ArrowUp size={11} />
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); onMoveDown?.(questao.id); }}
-                disabled={isLast}
-                title="Mover questão para baixo"
-                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
-              >
-                <ArrowDown size={11} />
-              </button>
-            </div>
-          )}
-
-          {stats && stats.totalErros > 0 && (
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-normal text-rose-300/90 bg-rose-500/[0.08] shrink-0 tabular-nums ${!isAdmin && !isErro && !isAcerto && !(rootBlockId && casoId) ? "ml-auto" : ""}`}
-              title={`${stats.totalErros} erro(s) no histórico`}
-            >
-              <Flame size={11} className="text-rose-400/80 shrink-0" />
-              <span>{stats.totalErros} {stats.totalErros === 1 ? "erro" : "erros"}</span>
-            </span>
-          )}
-
-          {isErro && (
-            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-normal text-rose-300 bg-rose-500/[0.10] shrink-0 ${!isAdmin && !(stats && stats.totalErros > 0) && !(rootBlockId && casoId) ? "ml-auto" : ""}`}>
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
-              Errou
-            </span>
-          )}
-          {isAcerto && (
-            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-normal text-emerald-300 bg-emerald-500/[0.10] shrink-0 ${!isAdmin && !(stats && stats.totalErros > 0) && !(rootBlockId && casoId) ? "ml-auto" : ""}`}>
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-              Acertou
-            </span>
-          )}
-        </div>
-      )}
 
       {open && (
-        <div className={treeMode ? "ml-3 sm:ml-3.5 pl-2.5 sm:pl-3 border-l border-white/[0.08] my-1.5 py-1 flex flex-col gap-3" : "ml-3 pl-3.5 sm:ml-7 sm:pl-5 border-l border-white/[0.08] my-2.5 py-1 flex flex-col gap-3.5"}>
+        <div className="ml-3 sm:ml-3.5 pl-2.5 sm:pl-3 border-l border-white/[0.08] my-1.5 py-1 flex flex-col gap-3">
           {loading && !enunciadoTexto?.trim() && imageUrls.filter(u => u && u.trim() !== "").length === 0 ? (
             <div className="flex items-center gap-2 text-xs text-slate-400 py-2">
               <Loader2 size={13} className="animate-spin text-indigo-400" />
@@ -3474,450 +3275,6 @@ const QuestaoRow = memo(function QuestaoRow({
   );
 });
 
-type MapColumnBucket = "nao_dominadas" | "duvidas" | "dominadas";
-
-function getMapRowLookup<T>(map: Map<string, T> | undefined, id: string): T | undefined {
-  if (!map) return undefined;
-  return map.get(id) ?? map.get(id.replace(/-/g, ""));
-}
-
-function hasMapId(set: Set<string> | undefined, id: string): boolean {
-  if (!set) return false;
-  return set.has(id) || set.has(id.replace(/-/g, ""));
-}
-
-function CasoProgressMap({
-  questoes,
-  originalCategoryById,
-  user,
-  duvidasIds,
-  onToggleDuvida,
-  onAnswered,
-  resultadosMap,
-}: {
-  questoes: Questao[];
-  originalCategoryById?: Map<string, CategoryKey>;
-  casoNome?: string;
-  user: { id?: string; email?: string | null } | null;
-  duvidasIds: Set<string>;
-  onToggleDuvida: (questaoId: string, marcar: boolean) => Promise<void>;
-  onAnswered: () => void;
-  resultadosMap?: Map<string, QuestaoStats>;
-}) {
-  const { overrides } = useContext(ClassificationContext);
-  const [zoomSession, setZoomSession] = useState<{ items: Questao[]; index: number } | null>(null);
-
-  const visibleCategories = useMemo(() => {
-    const present = new Set<CategoryKey>();
-    for (const item of questoes) {
-      const overrideCat = getMapRowLookup(overrides, item.id);
-      const originalCat = originalCategoryById?.get(item.id) ?? item.categoryKey;
-      const effectiveCat = overrideCat ?? originalCat;
-      const rowCategoryKey: CategoryKey = overrideCat === "dominada" ? originalCat : effectiveCat;
-      present.add(rowCategoryKey);
-    }
-    return CATEGORIES.filter(c => present.has(c.key));
-  }, [questoes, overrides, originalCategoryById]);
-
-  const grouped = useMemo(() => {
-    const createRows = (): Record<CategoryKey, Questao[]> => ({
-      bonus: [],
-      faceis: [],
-      atencao: [],
-      lacuna: [],
-      media: [],
-      dificil: [],
-      ultrahard: [],
-      dominada: [],
-      treinar: [],
-      revisar: [],
-    });
-
-    const columns: Record<MapColumnBucket, Record<CategoryKey, Questao[]>> = {
-      nao_dominadas: createRows(),
-      duvidas: createRows(),
-      dominadas: createRows(),
-    };
-
-    for (const item of questoes) {
-      const overrideCat = getMapRowLookup(overrides, item.id);
-      const originalCat = originalCategoryById?.get(item.id) ?? item.categoryKey;
-      const effectiveCat = overrideCat ?? originalCat;
-      const rowCategoryKey: CategoryKey = overrideCat === "dominada" ? originalCat : effectiveCat;
-      const stats = getMapRowLookup(resultadosMap, item.id);
-      const isDuvida = hasMapId(duvidasIds, item.id);
-
-      let bucket: MapColumnBucket;
-      if (isDuvida) {
-        bucket = "duvidas";
-      } else if (
-        effectiveCat === "dominada" ||
-        (stats?.ultimo === "acerto" && effectiveCat !== "treinar" && effectiveCat !== "revisar")
-      ) {
-        bucket = "dominadas";
-      } else {
-        bucket = "nao_dominadas";
-      }
-
-      columns[bucket][rowCategoryKey].push({
-        ...item,
-        categoryKey: effectiveCat,
-      });
-    }
-
-    return { columns };
-  }, [questoes, overrides, originalCategoryById, resultadosMap, duvidasIds]);
-
-  useEffect(() => {
-    if (questoes.length === 0) return;
-    const firstBatch = questoes.slice(0, 6);
-    for (const q of firstBatch) {
-      preloadImageUrls(q.imageUrls);
-      if ((!q.imageUrls || q.imageUrls.length === 0) && !q.enunciadoTexto) {
-        fetchQuestaoFullData(q.id).then(res => {
-          preloadImageUrls(res.imgs);
-        }).catch(() => {});
-      }
-    }
-  }, [questoes]);
-
-  useEffect(() => {
-    if (!zoomSession) return;
-    const neighbors = [zoomSession.index - 1, zoomSession.index, zoomSession.index + 1, zoomSession.index + 2];
-    for (const ni of neighbors) {
-      if (ni >= 0 && ni < zoomSession.items.length) {
-        const item = zoomSession.items[ni];
-        preloadImageUrls(item.imageUrls);
-        preloadImageUrls(item.respostaImageUrls);
-        fetchQuestaoFullData(item.id).then(res => {
-          preloadImageUrls(res.imgs);
-          preloadImageUrls(res.rImgs);
-        }).catch(() => {});
-      }
-    }
-  }, [zoomSession]);
-
-  const activeZoomQuestion = zoomSession ? zoomSession.items[zoomSession.index] : null;
-
-  const columnConfigs: Array<{
-    key: MapColumnBucket;
-    title: string;
-    accentText: string;
-    accentBar: string;
-    badgeBg: string;
-    icon: ReactNode;
-  }> = [
-    {
-      key: "nao_dominadas",
-      title: "Não Dominadas",
-      accentText: "text-slate-200",
-      accentBar: "bg-slate-600/80",
-      badgeBg: "bg-slate-800/80 text-slate-300 border-white/[0.08]",
-      icon: (
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-slate-500/15 text-slate-300 border border-slate-400/20">
-          <Ban size={11} strokeWidth={2.2} />
-        </span>
-      ),
-    },
-    {
-      key: "duvidas",
-      title: "Dúvidas",
-      accentText: "text-amber-300",
-      accentBar: "bg-amber-500",
-      badgeBg: "bg-amber-500/15 text-amber-300 border-amber-500/25",
-      icon: (
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-amber-500/20 text-[11px] font-normal text-amber-300 border border-amber-500/30">
-          ?
-        </span>
-      ),
-    },
-    {
-      key: "dominadas",
-      title: "Dominadas",
-      accentText: "text-emerald-300",
-      accentBar: "bg-emerald-500",
-      badgeBg: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
-      icon: (
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
-          <Trophy size={11} strokeWidth={2.1} />
-        </span>
-      ),
-    },
-  ];
-
-  const columnsWithItems = columnConfigs.map((col) => {
-    const colRows = grouped.columns[col.key];
-    const colAllItems = visibleCategories.flatMap(cat => colRows[cat.key]);
-    return { col, colRows, colAllItems };
-  });
-
-  const activeColumns = columnsWithItems.filter(c => c.colAllItems.length > 0);
-  const totalCount = questoes.length;
-  const dominadasCount = columnsWithItems.find(c => c.col.key === "dominadas")?.colAllItems.length ?? 0;
-  const duvidasCount = columnsWithItems.find(c => c.col.key === "duvidas")?.colAllItems.length ?? 0;
-  const naoDominadasCount = columnsWithItems.find(c => c.col.key === "nao_dominadas")?.colAllItems.length ?? 0;
-  const pctDominadas = totalCount > 0 ? Math.round((dominadasCount / totalCount) * 100) : 0;
-
-  // Detecta grupos com emoji igual para exibir legenda rápida no modo mapa
-  const sharedEmojiLegend = useMemo(() => {
-    const byKey = new Map<string, { emoji: string; nums: string[] }>();
-    for (const q of questoes) {
-      const tags = q.tagEmojis && q.tagEmojis.length > 0
-        ? q.tagEmojis
-        : extractQuestionTagEmojis("", undefined, q.topic);
-      for (const em of tags) {
-        const key = normalizeTagEmojiKey(em);
-        if (!key) continue;
-        const curr = byKey.get(key);
-        const label = q.numero ? `Q${q.numero}` : "?";
-        if (curr) curr.nums.push(label);
-        else byKey.set(key, { emoji: em, nums: [label] });
-      }
-    }
-    return [...byKey.values()].filter(g => g.nums.length >= 2);
-  }, [questoes]);
-
-  const gridColsClass =
-    activeColumns.length <= 1
-      ? "grid-cols-1"
-      : activeColumns.length === 2
-      ? "grid-cols-1 md:grid-cols-2"
-      : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3";
-
-  return (
-    <div className="my-2 flex flex-col gap-3">
-      {/* Barra compacta de resumo e progresso do Caso */}
-      <div className="flex flex-col gap-2 rounded-2xl border border-white/[0.07] bg-[#202020] px-4 py-3">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-3.5 flex-wrap">
-            {columnsWithItems.map(({ col, colAllItems }) => (
-              <span
-                key={col.key}
-                className={`inline-flex items-center gap-1.5 text-[12px] font-normal tabular-nums ${
-                  colAllItems.length > 0 ? "text-slate-200" : "text-slate-500"
-                }`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${colAllItems.length > 0 ? col.accentBar : "bg-slate-700"}`} />
-                <span>{col.title}:</span>
-                <span className="font-normal">{colAllItems.length}</span>
-              </span>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-3 text-[11px] text-slate-400">
-            <span className="hidden sm:inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-[2px] bg-[#22c55e]/85" /> Acerto
-            </span>
-            <span className="hidden sm:inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-[2px] bg-[#b91c1c]/85" /> Erro
-            </span>
-            <span className="hidden sm:inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-[2px] bg-[#ca8a04]/85" /> Dúvida
-            </span>
-            <span className="hidden sm:inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-[2px] border border-white/20 bg-neutral-800" /> Aberta
-            </span>
-            <span className="font-normal text-emerald-300/90 tabular-nums">
-              {pctDominadas}% dominado
-            </span>
-          </div>
-        </div>
-
-        {totalCount > 0 && (
-          <div className="flex h-1 w-full overflow-hidden rounded-full bg-white/[0.06]">
-            {dominadasCount > 0 && (
-              <div
-                className="bg-emerald-500/80"
-                style={{ width: `${(dominadasCount / totalCount) * 100}%` }}
-              />
-            )}
-            {duvidasCount > 0 && (
-              <div
-                className="bg-amber-500/80"
-                style={{ width: `${(duvidasCount / totalCount) * 100}%` }}
-              />
-            )}
-            {naoDominadasCount > 0 && (
-              <div
-                className="bg-slate-600/60"
-                style={{ width: `${(naoDominadasCount / totalCount) * 100}%` }}
-              />
-            )}
-          </div>
-        )}
-
-        {sharedEmojiLegend.length > 0 && (
-          <div className="flex items-center gap-2 flex-wrap pt-1">
-            <span className="text-[11px] text-amber-300/75 font-normal">Mesma resolução e raciocínio:</span>
-            {sharedEmojiLegend.map((g, i) => (
-              <span
-                key={`${g.emoji}-${i}`}
-                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/15 bg-amber-500/[0.05] px-2 py-0.5 text-[11px] text-amber-200/90 tabular-nums"
-              >
-                <span>{g.emoji}</span>
-                <span className="text-slate-300">{g.nums.join(", ")}</span>
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Colunas ativas (apenas colunas com questões para evitar espaços vazios) */}
-      <div className={`grid gap-3 ${gridColsClass}`}>
-        {activeColumns.map(({ col, colRows, colAllItems }) => {
-          const nonEmptyCategories = visibleCategories.filter(cat => colRows[cat.key].length > 0);
-
-          return (
-            <section
-              key={col.key}
-              className="flex flex-col rounded-2xl border border-white/[0.07] bg-[#202020] px-4 py-3"
-            >
-              {/* Cabeçalho compacto da Coluna */}
-              <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] pb-2.5">
-                <div className="flex items-center gap-2 min-w-0">
-                  {col.icon}
-                  <h5 className={`text-[13px] font-normal truncate ${col.accentText}`}>
-                    {col.title}
-                  </h5>
-                </div>
-                <span className={`text-[12px] font-normal tabular-nums shrink-0 ${col.accentText}`}>
-                  {colAllItems.length}
-                </span>
-              </div>
-
-              {/* Linhas por classificação (somente as que possuem questões) */}
-              <div className="flex flex-1 flex-col divide-y divide-white/[0.05]">
-                {nonEmptyCategories.map((cat) => {
-                  const items = colRows[cat.key];
-                  return (
-                    <div key={cat.key} className="flex items-center gap-3 py-2.5">
-                      <div className="flex w-[80px] sm:w-[96px] shrink-0 items-center justify-between gap-1.5">
-                        <span
-                          className="flex items-center gap-1.5 text-[12px] font-normal truncate"
-                          style={{ color: cat.textColor }}
-                        >
-                          {cat.icon ? (
-                            <span className="text-[11px] leading-none shrink-0">{cat.icon}</span>
-                          ) : (
-                            <span
-                              className="h-2 w-2 rounded-full shrink-0"
-                              style={{ backgroundColor: cat.color }}
-                            />
-                          )}
-                          <span className="truncate">{cat.label}</span>
-                        </span>
-                        <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                          {items.length}
-                        </span>
-                      </div>
-
-                      <div className="w-px self-stretch shrink-0 bg-white/[0.07]" />
-
-                      <div className="flex flex-1 flex-wrap items-center gap-1.5">
-                        {items.map((item) => {
-                          const stats = getMapRowLookup(resultadosMap, item.id);
-                          const isDuvida = hasMapId(duvidasIds, item.id);
-                          const statusTexto =
-                            stats?.ultimo === "acerto"
-                              ? "Acertou"
-                              : stats?.ultimo === "erro"
-                              ? "Errou"
-                              : isDuvida
-                              ? "Em Dúvida"
-                              : "Pendente";
-
-                          const tileClasses =
-                            stats?.ultimo === "acerto"
-                              ? "bg-[#16a34a]/80 border border-emerald-400/35 text-white hover:brightness-110"
-                              : stats?.ultimo === "erro"
-                              ? "bg-[#b91c1c]/80 border border-rose-400/35 text-white hover:brightness-110"
-                              : isDuvida
-                              ? "bg-[#ca8a04]/90 border border-amber-300/35 text-[#111827] hover:brightness-110"
-                              : "border border-white/[0.10] bg-slate-800/70 text-slate-200 hover:border-indigo-400/50 hover:bg-slate-700/80 hover:text-white";
-
-                          const numShort = item.numero ? `Q${item.numero}` : "";
-                          const tags = item.tagEmojis && item.tagEmojis.length > 0
-                            ? item.tagEmojis
-                            : extractQuestionTagEmojis("", undefined, item.topic);
-                          const tooltipParts = [
-                            cat.label,
-                            numShort || null,
-                            item.topic || null,
-                            tags.length > 0 ? `${tags.join(" ")} (Mesma resolução e raciocínio)` : null,
-                            statusTexto,
-                          ].filter(Boolean);
-
-                          const colIndex = colAllItems.findIndex(q => q.id === item.id);
-
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onMouseEnter={() => {
-                                preloadImageUrls(item.imageUrls);
-                                preloadImageUrls(item.respostaImageUrls);
-                                fetchQuestaoFullData(item.id).then(res => {
-                                  preloadImageUrls(res.imgs);
-                                  preloadImageUrls(res.rImgs);
-                                }).catch(() => {});
-                              }}
-                              onClick={() => setZoomSession({ items: colAllItems, index: colIndex >= 0 ? colIndex : 0 })}
-                              title={tooltipParts.join(" · ")}
-                              aria-label={tooltipParts.join(" - ")}
-                              className={`inline-flex h-7 min-w-[30px] items-center justify-center gap-1 rounded-lg px-2 text-[11.5px] font-normal tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-sky-400/60 ${tileClasses}`}
-                            >
-                              {stats?.ultimo === "acerto" && <Check size={10} strokeWidth={2.5} className="shrink-0" />}
-                              {stats?.ultimo === "erro" && <X size={10} strokeWidth={2.5} className="shrink-0" />}
-                              {isDuvida && stats?.ultimo !== "acerto" && stats?.ultimo !== "erro" && (
-                                <span className="text-[10.5px] font-normal leading-none shrink-0">?</span>
-                              )}
-                              <span>{item.numero ? item.numero.slice(0, 4) : "·"}</span>
-                              {tags.length > 0 && (
-                                <span className="text-[10px] leading-none shrink-0">{tags[0]}</span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-
-      {activeZoomQuestion && zoomSession && (
-        <ZoomedQuestaoWrapper
-          questao={activeZoomQuestion}
-          user={user}
-          duvidasIds={duvidasIds}
-          onToggleDuvida={onToggleDuvida}
-          onAnswered={onAnswered}
-          onClose={() => setZoomSession(null)}
-          onNext={() =>
-            setZoomSession(prev =>
-              prev && prev.index < prev.items.length - 1
-                ? { ...prev, index: prev.index + 1 }
-                : prev
-            )
-          }
-          onPrev={() =>
-            setZoomSession(prev =>
-              prev && prev.index > 0
-                ? { ...prev, index: prev.index - 1 }
-                : prev
-            )
-          }
-          hasNext={zoomSession.index < zoomSession.items.length - 1}
-          hasPrev={zoomSession.index > 0}
-        />
-      )}
-    </div>
-  );
-}
-
 const CasoCard = memo(function CasoCard({ 
   caso, 
   depth = 0, 
@@ -3930,7 +3287,6 @@ const CasoCard = memo(function CasoCard({
   statusFiltro = "todas",
   feitasHojeIds = [],
   isAdmin = false,
-  showQuestionMap = false,
   expandSignal,
   onMoveUp,
   onMoveDown,
@@ -3941,7 +3297,6 @@ const CasoCard = memo(function CasoCard({
   onPrintCaso,
   rootBlockId,
   parentBlockId,
-  treeMode = false,
 }: { 
   caso: Caso; 
   depth?: number; 
@@ -3954,7 +3309,6 @@ const CasoCard = memo(function CasoCard({
   statusFiltro?: "todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros";
   feitasHojeIds?: string[];
   isAdmin?: boolean;
-  showQuestionMap?: boolean;
   expandSignal?: { mode: "expand" | "collapse"; seq: number } | null;
   onMoveUp?: (id: string) => void;
   onMoveDown?: (id: string) => void;
@@ -3965,7 +3319,6 @@ const CasoCard = memo(function CasoCard({
   onPrintCaso?: (caso: Caso, questoes?: Questao[]) => void;
   rootBlockId?: string;
   parentBlockId?: string;
-  treeMode?: boolean;
 }) {
   const [openState, setOpenState] = useState<{ open: boolean; seq: number }>({ open: false, seq: 0 });
   const open = expandSignal && expandSignal.seq > openState.seq ? expandSignal.mode === "expand" : openState.open;
@@ -4486,14 +3839,6 @@ const CasoCard = memo(function CasoCard({
     });
   }, [questoes, effectiveStatus, resultadosMap, overrides]);
 
-  const originalCategoryById = useMemo(() => {
-    const map = new Map<string, CategoryKey>();
-    for (const q of questoes) {
-      map.set(q.id, q.categoryKey);
-    }
-    return map;
-  }, [questoes]);
-
   const filteredQuestoes = useMemo(() => {
     if (classificacaoFiltro === "todas") return sortedQuestoes;
     return sortedQuestoes.filter(q => {
@@ -4632,19 +3977,8 @@ const CasoCard = memo(function CasoCard({
           }
         }
       }}
-      className={
-        treeMode
-          ? `flex flex-col select-none ${isDraggingOver ? "bg-indigo-600/15 rounded-lg" : ""}`
-          : `flex flex-col gap-1 ${
-              isSubcaso
-                ? "rounded-xl border border-indigo-400/[0.12] bg-indigo-950/[0.10] px-2.5 py-2"
-                : "rounded-xl"
-            } ${
-              isDraggingOver ? "ring-2 ring-indigo-500/40 bg-indigo-500/10" : ""
-            }`
-      }
+      className={`flex flex-col select-none ${isDraggingOver ? "bg-indigo-600/15 rounded-lg" : ""}`}
     >
-      {treeMode ? (
         <div
           onClick={() => setOpenState({ open: !open, seq: expandSignal?.seq ?? openState.seq })}
           className={`flex items-center justify-between gap-2.5 px-3 py-1.5 min-h-[38px] rounded-xl cursor-pointer transition-colors group ${
@@ -4806,148 +4140,16 @@ const CasoCard = memo(function CasoCard({
             </div>
           </div>
         </div>
-      ) : (
-        <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 py-2 px-3 sm:px-3.5 min-h-[42px] rounded-xl group transition-colors ${
-          hasErrosInCaso ? "bg-rose-500/[0.035] border border-rose-500/18" : open ? "bg-white/[0.025]" : "hover:bg-white/[0.025]"
-        }`}>
-          {isAdmin && (
-            <span 
-              className="cursor-grab active:cursor-grabbing p-0.5 text-slate-600 hover:text-indigo-300 shrink-0 select-none" 
-              title="Arrastar para reordenar caso"
-            >
-              <GripVertical size={13} />
-            </span>
-          )}
-
-          <button
-            onClick={() => setOpenState({ open: !open, seq: expandSignal?.seq ?? openState.seq })}
-            className="flex items-center gap-2.5 text-left flex-1 min-w-[160px]"
-          >
-            <span className="text-[10px] text-slate-500 w-4 h-4 flex items-center justify-center shrink-0 select-none">
-              {loading ? (
-                <Loader2 size={11} className="animate-spin text-indigo-400" />
-              ) : (
-                <ChevronRight size={13} className={`text-slate-500 shrink-0 transition-transform duration-150 ${open ? "rotate-90 text-indigo-300" : ""}`} />
-              )}
-            </span>
-            {isSubcaso && (
-              <Folder size={14} className="text-indigo-400/80 shrink-0" />
-            )}
-            <span className={`font-normal truncate ${hasErrosInCaso ? "text-rose-200" : isSubcaso ? "text-indigo-100/95 group-hover:text-white" : "text-slate-200 group-hover:text-white"} ${depth === 0 ? "text-[14px] sm:text-[14.5px]" : "text-[13px] sm:text-[13.5px]"}`}>
-              {caso.nome}
-            </span>
-            {isSubcaso && (
-              <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-500/12 text-[10.5px] font-normal text-indigo-300/85 shrink-0">
-                Subcaso
-              </span>
-            )}
-
-            {hasErrosInCaso && (
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-normal text-rose-300 bg-rose-500/10 shrink-0 ml-1 tabular-nums">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
-                {errosInCaso} {errosInCaso === 1 ? "erro" : "erros"}
-              </span>
-            )}
-          </button>
-
-          {isAdmin && (
-            <div className="flex items-center gap-0.5 opacity-80 sm:opacity-35 sm:group-hover:opacity-100 transition-opacity ml-1 sm:ml-2">
-              <button
-                onClick={(e) => { e.stopPropagation(); onMoveUp?.(caso.id); }}
-                disabled={isFirst}
-                title="Mover caso para cima"
-                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
-              >
-                <ArrowUp size={11} />
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); onMoveDown?.(caso.id); }}
-                disabled={isLast}
-                title="Mover caso para baixo"
-                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-300 hover:bg-white/[0.06] disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
-              >
-                <ArrowDown size={11} />
-              </button>
-            </div>
-          )}
-
-          <div className="flex items-center gap-1.5 shrink-0 ml-auto sm:ml-1">
-            {isAdmin && rootBlockId && (
-              <div className="flex items-center gap-1 opacity-85 sm:opacity-45 sm:group-hover:opacity-100 transition-opacity mr-0.5">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openCreateSubcaso(rootBlockId, caso.id, caso.nome);
-                  }}
-                  title={`Criar subcaso dentro de "${caso.nome}"`}
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-normal text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] transition-colors"
-                >
-                  <FolderPlus size={12} />
-                  <span className="hidden lg:inline">Subcaso</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openCreateQuestao(rootBlockId, caso.id);
-                  }}
-                  title={`Nova questão dentro de "${caso.nome}"`}
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-normal text-slate-400 hover:text-emerald-300 hover:bg-white/[0.06] transition-colors"
-                >
-                  <FilePlus2 size={12} />
-                  <span className="hidden lg:inline">Questão</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void deleteCaso(rootBlockId, parentBlockId || rootBlockId, caso.id, caso.nome);
-                  }}
-                  title={`Remover "${caso.nome}"`}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onPrintCaso?.(caso, questoes);
-              }}
-              title={`Imprimir caso "${caso.nome}" (com gabarito no final)`}
-              className="opacity-80 sm:opacity-45 hover:opacity-100 sm:group-hover:opacity-85 p-1.5 text-slate-400 hover:text-indigo-300 hover:bg-white/[0.06] rounded-lg transition-colors"
-            >
-              <Printer size={13} />
-            </button>
-            <BlocoStatsBadge 
-              blockId={caso.id} 
-              resultadosMap={resultadosMap} 
-              duvidasIds={duvidasIds}
-            />
-          </div>
-        </div>
-      )}
 
       {open && (
-        <div className={
-          treeMode
-            ? "flex flex-col gap-1.5 pt-1.5 pb-0.5 ml-2 pl-3 border-l border-white/[0.08]"
-            : `flex flex-col gap-2 border-l my-1.5 ${
-                isSubcaso
-                  ? "ml-3 pl-3 sm:ml-8 sm:pl-5 border-indigo-400/20"
-                  : "ml-2.5 pl-3 sm:ml-6 sm:pl-5 border-white/[0.08]"
-              }`
-        }>
+        <div className="flex flex-col gap-1.5 pt-1.5 pb-0.5 ml-2 pl-3 border-l border-white/[0.08]">
           {loading && !loaded ? (
-            <div className={`flex items-center gap-2 text-xs text-slate-400 py-2 ${treeMode ? "pl-6" : ""}`}>
+            <div className={`flex items-center gap-2 text-xs text-slate-400 py-2 pl-6`}>
               <Loader2 size={12} className="animate-spin text-indigo-400" />
               Carregando...
             </div>
           ) : !hasContent ? (
-            <div className={`flex items-center gap-2.5 flex-wrap py-2 px-2 ${treeMode ? "pl-6" : ""}`}>
+            <div className={`flex items-center gap-2.5 flex-wrap py-2 px-2 pl-6`}>
               <span className="text-xs text-slate-500 italic">
                 {classificacaoFiltro !== "todas" ? "Nenhuma questão com esta classificação neste caso." : "Sem questões registradas."}
               </span>
@@ -4970,7 +4172,7 @@ const CasoCard = memo(function CasoCard({
                 </>
               )}
             </div>
-          ) : treeMode ? (
+          ) : (
             <>
               {subcasos.map((sub, idx) => (
                   <TreeBranchItem
@@ -4991,7 +4193,6 @@ const CasoCard = memo(function CasoCard({
                     statusFiltro={statusFiltro}
                     feitasHojeIds={feitasHojeIds}
                     isAdmin={isAdmin}
-                    showQuestionMap={showQuestionMap}
                     expandSignal={expandSignal}
                     onMoveUp={(id) => handleMoveSubcaso(id, "up")}
                     onMoveDown={(id) => handleMoveSubcaso(id, "down")}
@@ -5002,27 +4203,11 @@ const CasoCard = memo(function CasoCard({
                     onPrintCaso={onPrintCaso}
                     rootBlockId={rootBlockId}
                     parentBlockId={caso.id}
-                    treeMode={treeMode}
                   />
                 </TreeBranchItem>
               ))}
 
-              {hasDirectQuestoes && showQuestionMap && (
-                <div className="pl-6 sm:pl-7">
-                  <CasoProgressMap
-                    questoes={filteredQuestoes}
-                    originalCategoryById={originalCategoryById}
-                    casoNome={caso.nome}
-                    user={user}
-                    duvidasIds={duvidasIds}
-                    onToggleDuvida={onToggleDuvida}
-                    onAnswered={onAnswered}
-                    resultadosMap={resultadosMap}
-                  />
-                </div>
-              )}
-
-              {hasDirectQuestoes && !showQuestionMap && questaoRenderEntries.map((entry, entryIdx) => {
+              {hasDirectQuestoes && questaoRenderEntries.map((entry, entryIdx) => {
                 const isFirstItem = !hasSubcasos && entryIdx === 0;
                 const isLastItem = entryIdx === questaoRenderEntries.length - 1;
 
@@ -5090,7 +4275,6 @@ const CasoCard = memo(function CasoCard({
                                   rootBlockId={rootBlockId}
                                   casoId={caso.id}
                                   casoNome={caso.nome}
-                                  treeMode={treeMode}
                                 />
                               </TreeBranchItem>
                             ))}
@@ -5132,185 +4316,10 @@ const CasoCard = memo(function CasoCard({
                       rootBlockId={rootBlockId}
                       casoId={caso.id}
                       casoNome={caso.nome}
-                      treeMode={treeMode}
                     />
                   </TreeBranchItem>
                 );
               })}
-            </>
-          ) : (
-            <>
-              {hasSubcasos && (
-                <div className="flex flex-col gap-2.5">
-                  {hasDirectQuestoes && (
-                    <div className="flex items-center gap-2 px-1 pt-1 text-[11px] font-normal text-indigo-300/80">
-                      <Folder size={12} className="text-indigo-400 shrink-0" />
-                      <span>Subcasos ({subcasos.length})</span>
-                    </div>
-                  )}
-                  <div className="flex flex-col gap-2">
-                    {subcasos.map((sub, idx) => (
-                      <CasoCard 
-                        key={sub.id} 
-                        caso={sub} 
-                        depth={depth + 1} 
-                        user={user} 
-                        duvidasIds={duvidasIds}
-                        onToggleDuvida={onToggleDuvida}
-                        onAnswered={onAnswered}
-                        resultadosMap={resultadosMap}
-                        apenasComErros={apenasComErros}
-                        statusFiltro={statusFiltro}
-                        feitasHojeIds={feitasHojeIds}
-                        isAdmin={isAdmin}
-                        showQuestionMap={showQuestionMap}
-                        expandSignal={expandSignal}
-                        onMoveUp={(id) => handleMoveSubcaso(id, "up")}
-                        onMoveDown={(id) => handleMoveSubcaso(id, "down")}
-                        onDropCaso={handleDropSubcaso}
-                        isFirst={idx === 0}
-                        isLast={idx === subcasos.length - 1}
-                        refreshKey={refreshKey}
-                        onPrintCaso={onPrintCaso}
-                        rootBlockId={rootBlockId}
-                        parentBlockId={caso.id}
-                        treeMode={treeMode}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {hasDirectQuestoes && (
-                <div className={hasSubcasos ? "mt-1.5 pt-3 border-t border-white/[0.06] flex flex-col gap-2" : "flex flex-col gap-1"}>
-                  {hasSubcasos && (
-                    <div className="flex items-center gap-2 px-1 text-[11px] font-normal text-slate-400">
-                      <FileText size={12} className="text-slate-500 shrink-0" />
-                      <span>Questões diretas de &ldquo;{caso.nome}&rdquo; ({filteredQuestoes.length})</span>
-                    </div>
-                  )}
-
-                  <div className={hasSubcasos ? "ml-2.5 pl-3 sm:ml-6 sm:pl-4 border-l border-white/[0.08] flex flex-col gap-1" : "pl-1 sm:pl-2 flex flex-col gap-1"}>
-                    {showQuestionMap && (
-                      <CasoProgressMap
-                        questoes={filteredQuestoes}
-                        originalCategoryById={originalCategoryById}
-                        casoNome={caso.nome}
-                        user={user}
-                        duvidasIds={duvidasIds}
-                        onToggleDuvida={onToggleDuvida}
-                        onAnswered={onAnswered}
-                        resultadosMap={resultadosMap}
-                      />
-                    )}
-
-                    {!showQuestionMap && questaoRenderEntries.map((entry, entryIdx) => {
-                      if (entry.type === "group") {
-                        const isGroupCollapsed = collapsedEmojiGroups.has(entry.key);
-                        return (
-                          <div
-                            key={`emoji-group-${entry.key}`}
-                            className="rounded-xl border border-amber-500/[0.15] bg-amber-500/[0.025] px-2.5 py-1.5 my-1"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => toggleEmojiGroup(entry.key)}
-                              className="w-full flex items-center gap-1.5 text-left rounded-md hover:bg-white/[0.03] px-2 py-1 transition-colors"
-                            >
-                              <ChevronRight
-                                size={11}
-                                className={`text-amber-300/80 shrink-0 transition-transform duration-150 ${!isGroupCollapsed ? "rotate-90" : ""}`}
-                              />
-                              <span className="text-[12px] leading-none shrink-0">{entry.emoji}</span>
-                              <span className="text-[11.5px] font-normal text-amber-200/90 truncate">
-                                Mesma resolução e raciocínio
-                              </span>
-                              <span className="text-[11px] text-amber-200/70 px-1.5 py-0.5 rounded-md bg-amber-500/10 shrink-0 tabular-nums">
-                                {entry.items.length} questões
-                              </span>
-                              <span className="text-[10px] text-slate-500 truncate ml-auto hidden sm:inline tabular-nums">
-                                Q{entry.items.map(i => i.q.numero || "?").slice(0, 8).join(", ")}
-                                {entry.items.length > 8 ? "…" : ""}
-                              </span>
-                            </button>
-
-                            {!isGroupCollapsed && (
-                              <div className="flex flex-col gap-1 mt-1 pl-2.5 ml-2 sm:pl-3.5 sm:ml-3 border-l border-amber-500/20">
-                                {entry.items.map(({ q, flatIdx }, subIdx) => (
-                                  <div
-                                    key={q.id}
-                                    className={subIdx < entry.items.length - 1 ? "border-b border-white/[0.04] pb-0.5" : ""}
-                                  >
-                                    <QuestaoRow
-                                      questao={q}
-                                      user={user}
-                                      isDuvida={duvidasIds.has(q.id)}
-                                      onToggleDuvida={onToggleDuvida}
-                                      onAnswered={onAnswered}
-                                      stats={resultadosMap?.get(q.id)}
-                                      apenasComErros={apenasComErros}
-                                      statusFiltro={statusFiltro}
-                                      feitasHojeIds={feitasHojeIds}
-                                      isAdmin={isAdmin}
-                                      onMoveUp={(id) => handleMoveQuestao(id, "up")}
-                                      onMoveDown={(id) => handleMoveQuestao(id, "down")}
-                                      onDropQuestao={handleDropQuestao}
-                                      isFirst={flatIdx === 0}
-                                      isLast={flatIdx === filteredQuestoes.length - 1}
-                                      onNextQuestion={flatIdx < filteredQuestoes.length - 1 ? () => setZoomedQuestaoIndex(flatIdx + 1) : undefined}
-                                      onPrevQuestion={flatIdx > 0 ? () => setZoomedQuestaoIndex(flatIdx - 1) : undefined}
-                                      hasNextQuestion={flatIdx < filteredQuestoes.length - 1}
-                                      hasPrevQuestion={flatIdx > 0}
-                                      rootBlockId={rootBlockId}
-                                      casoId={caso.id}
-                                      casoNome={caso.nome}
-                                      treeMode={treeMode}
-                                    />
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      }
-
-                      const { q, flatIdx } = entry;
-                      return (
-                        <div
-                          key={q.id}
-                          className={entryIdx < questaoRenderEntries.length - 1 ? "border-b border-white/[0.04] pb-0.5" : ""}
-                        >
-                          <QuestaoRow 
-                            questao={q} 
-                            user={user} 
-                            isDuvida={duvidasIds.has(q.id)}
-                            onToggleDuvida={onToggleDuvida}
-                            onAnswered={onAnswered}
-                            stats={resultadosMap?.get(q.id)}
-                            apenasComErros={apenasComErros}
-                            statusFiltro={statusFiltro}
-                            feitasHojeIds={feitasHojeIds}
-                            isAdmin={isAdmin}
-                            onMoveUp={(id) => handleMoveQuestao(id, "up")}
-                            onMoveDown={(id) => handleMoveQuestao(id, "down")}
-                            onDropQuestao={handleDropQuestao}
-                            isFirst={flatIdx === 0}
-                            isLast={flatIdx === filteredQuestoes.length - 1}
-                            onNextQuestion={flatIdx < filteredQuestoes.length - 1 ? () => setZoomedQuestaoIndex(flatIdx + 1) : undefined}
-                            onPrevQuestion={flatIdx > 0 ? () => setZoomedQuestaoIndex(flatIdx - 1) : undefined}
-                            hasNextQuestion={flatIdx < filteredQuestoes.length - 1}
-                            hasPrevQuestion={flatIdx > 0}
-                            rootBlockId={rootBlockId}
-                            casoId={caso.id}
-                            casoNome={caso.nome}
-                            treeMode={treeMode}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </>
           )}
         </div>
@@ -5345,10 +4354,8 @@ function BlockViewer({
   statusFiltro = "todas",
   feitasHojeIds = [],
   isAdmin = false,
-  showQuestionMap = false,
   refreshKey,
   onPrintCaso,
-  treeMode = false,
 }: { 
   block: NotionBlockRow; 
   user: any;
@@ -5360,10 +4367,8 @@ function BlockViewer({
   statusFiltro?: "todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros";
   feitasHojeIds?: string[];
   isAdmin?: boolean;
-  showQuestionMap?: boolean;
   refreshKey?: number;
   onPrintCaso?: (caso: Caso, questoes?: Questao[]) => void;
-  treeMode?: boolean;
 }) {
   const { overrides, classificacaoFiltro } = useContext(ClassificationContext);
   const builder = useContext(BuilderActionsContext);
@@ -5771,49 +4776,10 @@ function BlockViewer({
       return <p className="text-[12.5px] font-normal text-slate-500 text-center py-8">{msgMap[effectiveStatus] || "Nenhuma questão encontrada com os filtros selecionados."}</p>;
     }
 
-    if (showQuestionMap) {
-      const byCaso = new Map<string, Questao[]>();
-      for (const item of displayFilteredItens) {
-        const label = item.caseLabel || "Geral";
-        const arr = byCaso.get(label) ?? [];
-        arr.push({
-          id: item.id,
-          numero: item.numero,
-          topic: item.topic,
-          categoryKey: item.categoryKey,
-          imageUrls: [],
-          respostaImageUrls: [],
-          caseLabel: label,
-        });
-        byCaso.set(label, arr);
-      }
-      return (
-        <div className="flex flex-col gap-5 my-1">
-          {[...byCaso.entries()].map(([casoLabel, qList]) => (
-            <div key={casoLabel} className="flex flex-col gap-2">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[13.5px] font-normal text-slate-200">{casoLabel}</span>
-                <span className="text-[11.5px] font-normal text-slate-500 tabular-nums">{qList.length} questões</span>
-              </div>
-              <CasoProgressMap
-                questoes={qList}
-                casoNome={casoLabel}
-                user={user}
-                duvidasIds={duvidasIds}
-                onToggleDuvida={onToggleDuvida}
-                onAnswered={onAnswered}
-                resultadosMap={resultadosMap}
-              />
-            </div>
-          ))}
-        </div>
-      );
-    }
-
     return (
-      <div className={treeMode ? "flex flex-col gap-1 my-0.5" : "flex flex-col gap-1.5 pl-4 border-l border-white/[0.08] ml-2 my-2"}>
-        {displayFilteredItens.map((item, idx) => (
-          <div key={item.id} className={!treeMode && idx < displayFilteredItens.length - 1 ? "border-b border-white/[0.04] pb-1.5 mb-0.5" : ""}>
+      <div className="flex flex-col gap-1 my-0.5">
+        {displayFilteredItens.map((item) => (
+          <div key={item.id}>
             <QuestaoRow
               questao={{
                 id: item.id,
@@ -5832,7 +4798,6 @@ function BlockViewer({
               statusFiltro={statusFiltro}
               feitasHojeIds={feitasHojeIds}
               isAdmin={isAdmin}
-              treeMode={treeMode}
             />
           </div>
         ))}
@@ -5841,8 +4806,7 @@ function BlockViewer({
   }
 
   return (
-    <div className={treeMode ? "flex flex-col gap-1 my-0.5" : "flex flex-col gap-3.5"}>
-      {treeMode ? (
+    <div className="flex flex-col gap-1 my-0.5">
         <div className="flex flex-wrap items-center justify-between gap-2 py-1 px-1 mb-0.5">
           {isAdmin && (
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -5909,74 +4873,6 @@ function BlockViewer({
             )}
           </div>
         </div>
-      ) : (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3.5 mb-0.5 border-b border-white/[0.06]">
-          {isAdmin && (
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={() => builder.openCreateCaso(block.block_id, block.nome, casos.map(c => ({ id: c.id, nome: c.nome })))}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/25 text-indigo-200 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0"
-              >
-                <FolderPlus size={13} />
-                <span>+ Novo Caso</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => builder.openCreateQuestao(block.block_id, casos[0]?.id)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/25 text-emerald-200 text-[12px] font-medium transition-colors whitespace-nowrap shrink-0"
-              >
-                <FilePlus2 size={13} />
-                <span>+ Nova Questão</span>
-              </button>
-            </div>
-          )}
-
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap flex-1 sm:justify-end min-w-0">
-            {casos.length > 0 && (
-              <div className="relative flex-1 sm:flex-initial sm:w-64 min-w-[180px]">
-                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
-                <input
-                  type="text"
-                  value={casoSearch}
-                  onChange={e => setCasoSearch(e.target.value)}
-                  placeholder="Buscar caso neste caderno..."
-                  className="w-full bg-[#141414] border border-white/[0.08] focus:border-white/25 rounded-xl pl-8 pr-8 py-2 text-[12px] text-slate-200 placeholder:text-slate-500 focus:outline-none transition-colors"
-                />
-                {casoSearch && (
-                  <button
-                    type="button"
-                    onClick={() => setCasoSearch("")}
-                    aria-label="Limpar busca de casos"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
-                  >
-                    <X size={12} />
-                  </button>
-                )}
-              </div>
-            )}
-
-            {displayCasos.length > 1 && (
-              <div className="flex items-center gap-1 rounded-xl border border-white/[0.07] bg-[#141414] p-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setExpandSignal(prev => ({ mode: "expand", seq: (prev?.seq ?? 0) + 1 }))}
-                  className="rounded-lg px-2.5 py-1.5 text-[11.5px] font-normal text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap"
-                >
-                  Expandir
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setExpandSignal(prev => ({ mode: "collapse", seq: (prev?.seq ?? 0) + 1 }))}
-                  className="rounded-lg px-2.5 py-1.5 text-[11.5px] font-normal text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap"
-                >
-                  Recolher
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
 
       {casos.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-8 gap-2.5 text-center">
@@ -6003,11 +4899,10 @@ function BlockViewer({
           </button>
         </div>
       ) : (
-        <div className={treeMode ? "flex flex-col gap-1.5 pt-1 ml-2 pl-3 border-l border-white/[0.08]" : "flex flex-col gap-1.5"}>
+        <div className="flex flex-col gap-1.5 pt-1 ml-2 pl-3 border-l border-white/[0.08]">
           {displayCasos.map((caso, idx) => {
             const casoCardEl = (
               <CasoCard 
-                key={treeMode ? undefined : caso.id}
                 caso={caso} 
                 user={user} 
                 duvidasIds={duvidasIds}
@@ -6018,7 +4913,6 @@ function BlockViewer({
                 statusFiltro={statusFiltro}
                 feitasHojeIds={feitasHojeIds}
                 isAdmin={isAdmin}
-                showQuestionMap={showQuestionMap}
                 expandSignal={expandSignal}
                 onMoveUp={(id) => handleMoveCaso(id, "up")}
                 onMoveDown={(id) => handleMoveCaso(id, "down")}
@@ -6029,10 +4923,9 @@ function BlockViewer({
                 onPrintCaso={onPrintCaso}
                 rootBlockId={block.block_id}
                 parentBlockId={block.block_id}
-                treeMode={treeMode}
               />
             );
-            return treeMode ? (
+            return (
               <TreeBranchItem
                 key={caso.id}
                 isFirst={idx === 0}
@@ -6041,8 +4934,6 @@ function BlockViewer({
               >
                 {casoCardEl}
               </TreeBranchItem>
-            ) : (
-              casoCardEl
             );
           })}
         </div>
@@ -6274,589 +5165,6 @@ function TotalBancoStatsBadge({ blocks }: { blocks: NotionBlockRow[] }) {
   );
 }
 
-// Face/ícone e cor de cada nível de dificuldade, usado no badge do bloquinho
-const FACE_EMOJI: Record<CategoryKey, string> = {
-  bonus: "🎉", faceis: "😊", atencao: "🔵", lacuna: "⛳", media: "😐", dificil: "😞", ultrahard: "🟣",
-  dominada: "🏆", treinar: "🧠", revisar: "🔁",
-};
-
-function QuestaoBloquinho({
-  q,
-  stats,
-  isDuvida,
-  isSelected,
-  onClick,
-}: {
-  q: QuestaoResumo;
-  stats?: QuestaoStats;
-  isDuvida: boolean;
-  isSelected: boolean;
-  onClick: () => void;
-}) {
-  const catInfo = CATEGORIES.find(c => c.key === q.categoryKey);
-  const pct = stats && stats.total > 0 ? Math.round((stats.corretas / stats.total) * 100) : null;
-  const tier: "green" | "amber" | "red" | "neutral" = pct === null ? "neutral" : pct >= 70 ? "green" : pct >= 40 ? "amber" : "red";
-  const tierClasses = {
-    green: "border-emerald-400/20 bg-emerald-500/[0.04] hover:bg-emerald-500/[0.08]",
-    amber: "border-amber-400/20 bg-amber-500/[0.04] hover:bg-amber-500/[0.08]",
-    red: "border-rose-400/20 bg-rose-500/[0.04] hover:bg-rose-500/[0.08]",
-    neutral: "border-white/[0.07] bg-[#242424] hover:bg-[#2a2a2a]",
-  }[tier];
-  const pctColor = { green: "#4ade80", amber: "#fbbf24", red: "#f87171", neutral: "#64748b" }[tier];
-  const barColor = { green: "#22c55e", amber: "#f59e0b", red: "#ef4444", neutral: "#475569" }[tier];
-
-  return (
-    <button
-      onClick={onClick}
-      title={q.topic || `Questão ${q.numero}`}
-      className={`relative flex flex-col gap-1.5 p-2.5 rounded-xl border text-left transition-colors shrink-0 w-[96px] ${tierClasses} ${
-        isSelected ? "ring-1 ring-indigo-400/70 bg-indigo-500/[0.08]" : ""
-      }`}
-    >
-      <div className="flex items-center justify-between gap-1">
-        <span className="text-[13px] font-normal text-slate-100 leading-none tabular-nums">{q.numero || "?"}</span>
-        {catInfo && (
-          <span
-            className="text-[10px] leading-none shrink-0"
-            title={catInfo.label}
-          >
-            {FACE_EMOJI[q.categoryKey]}
-          </span>
-        )}
-      </div>
-      {q.topic && (
-        <span className="text-[9.5px] font-normal text-slate-400 truncate leading-tight">{q.topic}</span>
-      )}
-      {pct !== null ? (
-        <div className="flex flex-col gap-1 mt-0.5">
-          <span className="text-[10px] font-normal tabular-nums" style={{ color: pctColor }}>{pct}%</span>
-          <div className="h-0.5 bg-white/[0.08] rounded-full overflow-hidden">
-            <div className="h-full rounded-full" style={{ width: `${pct}%`, background: barColor }} />
-          </div>
-        </div>
-      ) : (
-        <span className="text-[9.5px] font-normal text-slate-600 mt-0.5">sem tentativa</span>
-      )}
-      {isDuvida && (
-        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400 border border-[#202020]" />
-      )}
-    </button>
-  );
-}
-
-function GabaritoBloco({
-  block,
-  user,
-  resultadosMap,
-  duvidasIds,
-  onToggleDuvida,
-  onAnswered,
-  isAdmin = false,
-}: {
-  block: NotionBlockRow;
-  user: any;
-  resultadosMap: Map<string, QuestaoStats>;
-  duvidasIds: Set<string>;
-  onToggleDuvida: (questaoId: string, marcar: boolean) => Promise<void>;
-  onAnswered: () => void;
-  isAdmin?: boolean;
-}) {
-  const { builderRefreshSeq } = useContext(BuilderActionsContext);
-  const [detalhes, setDetalhes] = useState<QuestaoDetalhesResult | null>(null);
-  const [selecionada, setSelecionada] = useState<QuestaoResumo | null>(null);
-  const [expandido, setExpandido] = useState<Set<string>>(new Set());
-
-  const toggleExpandido = (caseLabel: string) => {
-    setExpandido(prev => {
-      const next = new Set(prev);
-      if (next.has(caseLabel)) next.delete(caseLabel); else next.add(caseLabel);
-      return next;
-    });
-  };
-
-  useEffect(() => {
-    let active = true;
-    setDetalhes(null);
-    setSelecionada(null);
-    setExpandido(new Set());
-    collectQuestaoDetails(block.block_id)
-      .then(res => { if (active) setDetalhes(res); })
-      .catch(() => { if (active) setDetalhes({ itens: [], caseIcons: {} }); });
-    return () => { active = false; };
-  }, [block.block_id, builderRefreshSeq]);
-
-  if (detalhes === null) {
-    return (
-      <div className="flex items-center gap-2 text-[12px] font-normal text-slate-500 py-5 px-2">
-        <Loader2 size={13} className="animate-spin text-indigo-400" /> Carregando gabarito...
-      </div>
-    );
-  }
-  if (detalhes.itens.length === 0) {
-    return <p className="text-[12px] font-normal text-slate-500 py-5 px-2">Nenhuma questão encontrada neste caderno.</p>;
-  }
-
-  const { itens, caseIcons } = detalhes;
-
-  // Agrupa por caso, preservando a ordem de aparição na árvore
-  const grupos = new Map<string, QuestaoResumo[]>();
-  for (const it of itens) {
-    if (!grupos.has(it.caseLabel)) grupos.set(it.caseLabel, []);
-    grupos.get(it.caseLabel)!.push(it);
-  }
-
-  return (
-    <div className="flex flex-col gap-3 p-4 bg-[#202020] rounded-2xl border border-white/[0.07]">
-      <h4 className="text-[12.5px] font-normal text-slate-300 flex items-center gap-2 mb-0.5">
-        <LayoutGrid size={13} className="text-indigo-400" /> Desempenho por Caso
-      </h4>
-
-      <div className="relative flex flex-col gap-2.5 pl-1">
-        {/* Linha do tempo vertical conectando os casos */}
-        <div className="absolute left-[17px] top-4 bottom-4 w-px bg-white/[0.06]" />
-
-        {[...grupos.entries()].map(([caseLabel, qs], idx) => {
-          const isOpen = expandido.has(caseLabel);
-          const customIcon = caseIcons[caseLabel];
-          let cAcertos = 0, cErros = 0, cDuvidas = 0;
-          for (const q of qs) {
-            const st = resultadosMap.get(q.id)?.ultimo;
-            if (st === "acerto") cAcertos++;
-            else if (st === "erro") cErros++;
-            if (duvidasIds.has(q.id)) cDuvidas++;
-          }
-          const cRespondidas = cAcertos + cErros;
-          const cPct = cRespondidas > 0 ? Math.round((cAcertos / cRespondidas) * 100) : null;
-          const pctColor =
-            cPct === null
-              ? "text-slate-500"
-              : cPct >= 70
-              ? "text-emerald-400/90"
-              : cPct >= 50
-              ? "text-amber-400/90"
-              : "text-rose-400/90";
-
-          return (
-            <div key={caseLabel} className="relative flex flex-col gap-2">
-              <button
-                onClick={() => toggleExpandido(caseLabel)}
-                className="relative z-10 w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-white/[0.07] bg-[#242424] hover:border-white/[0.14] transition-colors text-left"
-              >
-                <span className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-xs shrink-0">
-                  {customIcon && customIcon !== "📁" ? customIcon : <Folder size={13} className="text-indigo-400/85" />}
-                </span>
-                <span className="flex-1 text-[12.5px] font-normal text-slate-200 truncate">
-                  <span className="text-slate-500 tabular-nums mr-1">{idx + 1}.</span> {caseLabel}
-                </span>
-                <div className="flex items-center gap-2.5 text-[11px] font-normal shrink-0 tabular-nums">
-                  <span className="text-slate-400">{qs.length} quest.</span>
-                  <span className="text-emerald-400/90 flex items-center gap-0.5"><Check size={10} />{cAcertos}</span>
-                  <span className="text-rose-400/90 flex items-center gap-0.5"><X size={10} />{cErros}</span>
-                  {cDuvidas > 0 && <span className="text-amber-400/90 flex items-center gap-0.5"><Flag size={9} />{cDuvidas}</span>}
-                  <span className={`${pctColor}`}>{cPct === null ? "—" : `${cPct}%`}</span>
-                </div>
-                <ChevronDown size={13} className={`text-slate-500 shrink-0 transition-transform duration-150 ${isOpen ? "rotate-180" : ""}`} />
-              </button>
-
-              {isOpen && (
-                <div className="flex flex-wrap gap-2 pl-10 pb-1.5">
-                  {qs.map(q => (
-                    <QuestaoBloquinho
-                      key={q.id}
-                      q={q}
-                      stats={resultadosMap.get(q.id)}
-                      isDuvida={duvidasIds.has(q.id)}
-                      isSelected={selecionada?.id === q.id}
-                      onClick={() => setSelecionada(selecionada?.id === q.id ? null : q)}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {selecionada && (
-        <div className="border border-white/[0.10] rounded-2xl bg-[#242424] p-3 mt-1">
-          <QuestaoRow
-            key={selecionada.id}
-            questao={{
-              id: selecionada.id,
-              numero: selecionada.numero,
-              topic: selecionada.topic,
-              categoryKey: selecionada.categoryKey,
-              imageUrls: [],
-              respostaImageUrls: [],
-            }}
-            user={user}
-            isDuvida={duvidasIds.has(selecionada.id)}
-            onToggleDuvida={onToggleDuvida}
-            onAnswered={onAnswered}
-            startOpen
-            isAdmin={isAdmin}
-          />
-        </div>
-      )}
-    </div>
-  );
-}
-
-const NotionBlockRowItem = memo(function NotionBlockRowItem({
-  block,
-  user,
-  onDelete,
-  duvidasIds,
-  onToggleDuvida,
-  onAnswered,
-  resultadosMap,
-  apenasComErros,
-  statusFiltro = "todas",
-  feitasHojeIds = [],
-  isAdmin = false,
-  onMoveUp,
-  onMoveDown,
-  onDropBlock,
-  onUpdateOrdem,
-  isFirst = false,
-  isLast = false,
-  onSelect,
-  showQuestionMap = false,
-  onPrintCaderno,
-  onPrintCaso,
-}: {
-  block: NotionBlockRow;
-  user: any;
-  onDelete: (id: string) => void;
-  duvidasIds: Set<string>;
-  onToggleDuvida: (questaoId: string, marcar: boolean) => Promise<void>;
-  onAnswered: () => void;
-  resultadosMap: Map<string, QuestaoStats>;
-  apenasComErros?: boolean;
-  statusFiltro?: "todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros";
-  feitasHojeIds?: string[];
-  isAdmin?: boolean;
-  onMoveUp?: (id: string) => void;
-  onMoveDown?: (id: string) => void;
-  onDropBlock?: (draggedId: string, targetId: string) => void;
-  onUpdateOrdem?: (id: string, newOrdem: number | null) => void;
-  isFirst?: boolean;
-  isLast?: boolean;
-  onSelect?: (block: NotionBlockRow) => void;
-  showQuestionMap?: boolean;
-  onPrintCaderno?: (block: NotionBlockRow) => void;
-  onPrintCaso?: (caso: Caso, questoes?: Questao[]) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [showGabarito, setShowGabarito] = useState(false);
-  const [showMenu, setShowMenu] = useState(false);
-  const [blockIcon, setBlockIcon] = useState<string>("📝");
-  const [blockStats, setBlockStats] = useState<{ acertos: number; erros: number; duvidas: number; total: number } | null>(null);
-  const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const [editingOrdem, setEditingOrdem] = useState<string | number | null>(block.ordem ?? null);
-
-  useEffect(() => {
-    setEditingOrdem(block.ordem ?? null);
-  }, [block.ordem]);
-
-  const handleSaveOrdem = () => {
-    if (editingOrdem === null || editingOrdem === "" || isNaN(Number(editingOrdem))) {
-      onUpdateOrdem?.(block.id, null);
-    } else {
-      const val = Number(editingOrdem);
-      if (val !== block.ordem) {
-        onUpdateOrdem?.(block.id, val);
-      }
-    }
-  };
-
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const clean = block.block_id.replace(/-/g, "");
-        // 1. Buscar primeiro no cache local / Supabase
-        const localIcon = getLocalNotionCache(`icon_${clean}`);
-        if (localIcon?.data && typeof localIcon.data === "string") {
-          if (active) setBlockIcon(localIcon.data);
-          return;
-        }
-        const sbIcon = await getSupabaseNotionCache(`icon_${clean}`);
-        if (sbIcon?.data && typeof sbIcon.data === "string") {
-          setLocalNotionCache(`icon_${clean}`, sbIcon.data);
-          if (active) setBlockIcon(sbIcon.data);
-          return;
-        }
-
-        // 2. Somente se não houver no Supabase e o Notion estiver ativo, consultar o Notion
-        if (!(await isNotionEnabled())) return;
-        const res = await fetch(`/api/notion/blocks/${clean}`);
-        const data = await res.json().catch(() => ({}));
-        if (res.status === 404 || data?.code === "object_not_found" || data?.archived || data?.in_trash) {
-          emitNotionIdChangeAlert({
-            id: `caderno:${clean}`,
-            tipo: "caderno_nao_encontrado",
-            cadernoId: block.block_id,
-            cadernoNome: block.nome,
-            antigoId: block.block_id,
-            detectedAt: new Date().toISOString(),
-            mensagem: `O bloco do caderno "${block.nome}" (${block.block_id.slice(0, 8)}) foi alterado ou removido no Notion.`,
-          });
-          return;
-        }
-        if (res.ok && data.icon?.type === "emoji" && data.icon.emoji) {
-          setLocalNotionCache(`icon_${clean}`, data.icon.emoji);
-          setSupabaseNotionCache(`icon_${clean}`, data.icon.emoji).catch(() => {});
-          if (active) setBlockIcon(data.icon.emoji);
-        }
-      } catch (e) {
-        console.error("Erro ao carregar ícone do Notion:", e);
-      }
-    })();
-    return () => { active = false; };
-  }, [block.block_id, block.nome]);
-
-  const isFilteringErros = statusFiltro === "erros" || apenasComErros;
-
-  if (isFilteringErros && blockStats !== null && blockStats.erros === 0) {
-    return null;
-  }
-
-  // A marcação em vermelho SÓ aparece quando o usuário está filtrando por erros especificamente
-  const showRedHighlight = isFilteringErros && blockStats !== null && blockStats.erros > 0;
-
-  return (
-    <div
-      draggable={isAdmin}
-      onDragStart={(e) => {
-        if (!isAdmin) return;
-        e.dataTransfer.setData("text/plain", block.id);
-        e.dataTransfer.effectAllowed = "move";
-      }}
-      onDragOver={(e) => {
-        if (isAdmin) {
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "move";
-          setIsDraggingOver(true);
-        }
-      }}
-      onDragLeave={() => setIsDraggingOver(false)}
-      onDrop={(e) => {
-        if (isAdmin) {
-          e.preventDefault();
-          setIsDraggingOver(false);
-          const draggedId = e.dataTransfer.getData("text/plain");
-          if (draggedId && draggedId !== block.id && onDropBlock) {
-            onDropBlock(draggedId, block.id);
-          }
-        }
-      }}
-      className={`relative flex flex-col gap-2 px-3.5 py-2.5 sm:py-3 rounded-xl border transition-colors ${
-        showMenu ? "z-50" : "z-0"
-      } ${
-        isDraggingOver ? "ring-1 ring-indigo-400/50 bg-indigo-500/10" : ""
-      } ${
-        showRedHighlight
-          ? "bg-rose-500/[0.04] border-rose-500/25"
-          : "bg-[#242424] border-white/[0.07] hover:border-white/[0.14] hover:bg-[#282828]"
-      }`}
-    >
-      {/* Header do Card */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
-        <button
-          onClick={() => onSelect ? onSelect(block) : setOpen(v => !v)}
-          className="flex items-center gap-2.5 text-left flex-1 min-w-0 group overflow-hidden min-h-[36px] sm:min-h-0"
-        >
-          <span className="w-4 h-4 flex items-center justify-center shrink-0 select-none text-slate-500 group-hover:text-indigo-300 transition-colors">
-            {onSelect ? (
-              <ArrowRight size={13} />
-            ) : (
-              <ChevronRight size={13} className={`transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
-            )}
-          </span>
-          <span className="text-[14px] shrink-0 select-none leading-none">
-            {blockIcon && blockIcon !== "📝" ? blockIcon : <BookMarked size={13} className="text-indigo-400/80" />}
-          </span>
-          <div className="flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-2 min-w-0 overflow-hidden">
-            <span className={`text-[13.5px] font-medium truncate transition-colors ${
-              showRedHighlight ? "text-rose-200" : "text-slate-100 group-hover:text-white"
-            }`}>
-              {block.nome}
-            </span>
-            {block.descricao && (
-              <span className="text-[11px] text-slate-500 font-normal truncate shrink min-w-0">
-                <span className="hidden sm:inline mr-1.5 text-slate-700" aria-hidden="true">·</span>
-                {block.descricao}
-              </span>
-            )}
-          </div>
-        </button>
-
-        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 flex-nowrap whitespace-nowrap pl-6 sm:pl-0">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onPrintCaderno?.(block);
-            }}
-            title={`Imprimir caderno "${block.nome}" inteiro (com gabarito no final)`}
-            className="w-8 h-8 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg border border-white/[0.06] bg-white/[0.02] text-slate-400 hover:text-indigo-300 hover:bg-white/[0.07] hover:border-white/[0.14] transition-colors"
-          >
-            <Printer size={12} />
-          </button>
-          <BlocoStatsBadge 
-            block={block} 
-            resultadosMap={resultadosMap} 
-            duvidasIds={duvidasIds}
-            onStatsLoaded={setBlockStats}
-          />
-
-          {/* Menu de 3 Pontinhos (Admin) */}
-          {isAdmin && (
-            <div className="relative shrink-0">
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowMenu(v => !v);
-                }}
-                title="Opções do Caderno (Admin)"
-                className={`w-7 h-7 flex items-center justify-center rounded-lg border transition-colors ${
-                  showMenu
-                    ? "bg-indigo-500/20 border-indigo-400/40 text-indigo-200"
-                    : "bg-white/[0.02] border-white/[0.06] text-slate-500 hover:text-slate-200 hover:border-white/[0.14]"
-                }`}
-              >
-                <MoreVertical size={13} />
-              </button>
-
-              {showMenu && (
-                <>
-                  <div 
-                    className="fixed inset-0 z-40" 
-                    onClick={(e) => { e.stopPropagation(); setShowMenu(false); }} 
-                  />
-                  
-                  <div 
-                    className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-2.5rem)] z-50 bg-[#242424] border border-white/[0.10] rounded-2xl p-3.5 shadow-xl flex flex-col gap-3"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
-                      <span className="text-[11.5px] font-normal text-indigo-300 flex items-center gap-1.5">
-                        Opções de Admin
-                      </span>
-                      <button 
-                        onClick={() => setShowMenu(false)}
-                        className="text-slate-500 hover:text-slate-300 p-0.5"
-                      >
-                        <X size={13} />
-                      </button>
-                    </div>
-
-                    {/* Campo de Alterar Ordem */}
-                    <div className="flex flex-col gap-1.5 bg-[#191919] p-3 rounded-xl border border-white/[0.06]">
-                      <label className="text-[11px] font-normal text-slate-400">
-                        Ordem no Banco (Supabase)
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="number"
-                          value={editingOrdem ?? ""}
-                          onChange={(e) => setEditingOrdem(e.target.value === "" ? "" : Number(e.target.value))}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              handleSaveOrdem();
-                              setShowMenu(false);
-                            }
-                          }}
-                          placeholder="Ex: 1"
-                          className="w-full text-center text-[12px] font-mono font-normal text-indigo-200 bg-black/40 border border-indigo-400/25 rounded-lg py-1.5 focus:outline-none focus:border-indigo-400/50 tabular-nums"
-                        />
-                        <button
-                          onClick={() => {
-                            handleSaveOrdem();
-                            setShowMenu(false);
-                          }}
-                          className="px-3 py-1.5 bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/30 text-indigo-100 rounded-lg text-[11px] font-normal transition-colors shrink-0"
-                        >
-                          Salvar
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Botões Mover Para Cima / Baixo */}
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => { onMoveUp?.(block.id); }}
-                        disabled={isFirst}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-[#191919] hover:bg-white/[0.06] border border-white/[0.06] rounded-xl text-[11px] font-normal text-slate-300 disabled:opacity-30 disabled:hover:bg-[#191919] transition-colors"
-                      >
-                        <ArrowUp size={12} className="text-indigo-400" /> Subir
-                      </button>
-                      <button
-                        onClick={() => { onMoveDown?.(block.id); }}
-                        disabled={isLast}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-1.5 bg-[#191919] hover:bg-white/[0.06] border border-white/[0.06] rounded-xl text-[11px] font-normal text-slate-300 disabled:opacity-30 disabled:hover:bg-[#191919] transition-colors"
-                      >
-                        <ArrowDown size={12} className="text-indigo-400" /> Descer
-                      </button>
-                    </div>
-
-                    {/* Botão Excluir Caderno */}
-                    <div className="border-t border-white/[0.06] pt-2.5">
-                      <button
-                        onClick={() => {
-                          setShowMenu(false);
-                          onDelete(block.id);
-                        }}
-                        className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-300 rounded-xl text-[11px] font-normal transition-colors"
-                      >
-                        <Trash2 size={12} /> Excluir Caderno
-                      </button>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {showGabarito && (
-        <div className="mt-1.5">
-          <GabaritoBloco
-            block={block}
-            user={user}
-            resultadosMap={resultadosMap}
-            duvidasIds={duvidasIds}
-            onToggleDuvida={onToggleDuvida}
-            onAnswered={onAnswered}
-            isAdmin={isAdmin}
-          />
-        </div>
-      )}
-
-      {open && (
-        <div className="mt-2 pl-4 border-l border-white/[0.08]">
-          <BlockViewer 
-            block={block} 
-            user={user} 
-            duvidasIds={duvidasIds}
-            onToggleDuvida={onToggleDuvida}
-            onAnswered={onAnswered}
-            resultadosMap={resultadosMap}
-            apenasComErros={apenasComErros}
-            statusFiltro={statusFiltro}
-            feitasHojeIds={feitasHojeIds}
-            isAdmin={isAdmin}
-            showQuestionMap={showQuestionMap}
-            onPrintCaso={onPrintCaso}
-          />
-        </div>
-      )}
-    </div>
-  );
-});
-
 const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
   block,
   user,
@@ -6875,7 +5183,6 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
   onUpdateOrdem,
   isFirst = false,
   isLast = false,
-  onSelect,
   onPrintCaderno,
   onPrintCaso,
   expandSignal,
@@ -6898,7 +5205,6 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
   onUpdateOrdem?: (id: string, newOrdem: number | null) => void;
   isFirst?: boolean;
   isLast?: boolean;
-  onSelect?: (block: NotionBlockRow) => void;
   onPrintCaderno?: (block: NotionBlockRow) => void;
   onPrintCaso?: (caso: Caso, questoes?: Questao[]) => void;
   expandSignal?: { mode: "expand" | "collapse"; seq: number } | null;
@@ -7066,20 +5372,6 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
                     </button>
                   )}
 
-                  {onSelect && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMenu(false);
-                        onSelect(block);
-                      }}
-                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
-                    >
-                      <Maximize2 size={12} className="text-slate-300 shrink-0" />
-                      <span>Abrir em tela cheia</span>
-                    </button>
-                  )}
-
                   {isAdmin && (
                     <div className="flex flex-col gap-2 pt-2 mt-1 border-t border-white/[0.06]">
                       <div className="flex flex-col gap-1.5 bg-[#191919] p-2.5 rounded-xl border border-white/[0.06]">
@@ -7166,7 +5458,6 @@ const NotionTreeCadernoNode = memo(function NotionTreeCadernoNode({
             isAdmin={isAdmin}
             refreshKey={refreshKey}
             onPrintCaso={onPrintCaso}
-            treeMode
           />
         </div>
       )}
@@ -7190,7 +5481,6 @@ const NotionTreeMateriaNode = memo(function NotionTreeMateriaNode({
   onMoveDown,
   onDropBlock,
   onUpdateOrdem,
-  onSelect,
   onPrintCaderno,
   onPrintCaso,
   expandSignal,
@@ -7211,7 +5501,6 @@ const NotionTreeMateriaNode = memo(function NotionTreeMateriaNode({
   onMoveDown?: (id: string) => void;
   onDropBlock?: (draggedId: string, targetId: string) => void;
   onUpdateOrdem?: (id: string, newOrdem: number | null) => void;
-  onSelect?: (block: NotionBlockRow) => void;
   onPrintCaderno?: (block: NotionBlockRow) => void;
   onPrintCaso?: (caso: Caso, questoes?: Questao[]) => void;
   expandSignal?: { mode: "expand" | "collapse"; seq: number } | null;
@@ -7286,7 +5575,6 @@ const NotionTreeMateriaNode = memo(function NotionTreeMateriaNode({
                 onUpdateOrdem={onUpdateOrdem}
                 isFirst={index === 0}
                 isLast={index === blocks.length - 1}
-                onSelect={onSelect}
                 onPrintCaderno={onPrintCaderno}
                 onPrintCaso={onPrintCaso}
                 expandSignal={expandSignal}
@@ -7304,7 +5592,6 @@ const NotionTreeMateriaNode = memo(function NotionTreeMateriaNode({
 export default function NotionQuestionTab({ user }: { user: any }) {
   const [antiBrilho, toggleAntiBrilho] = useAntiBrilhoMode();
   const [blocks, setBlocks] = useState<NotionBlockRow[]>([]);
-  const [selectedBlock, setSelectedBlock] = useState<NotionBlockRow | null>(null);
   const [loadingBlocks, setLoadingBlocks] = useState(true);
   const [duvidasIds, setDuvidasIds] = useState<Set<string>>(new Set());
   const [classificationOverrides, setClassificationOverrides] = useState<Map<string, CategoryKey>>(new Map());
@@ -7517,14 +5804,15 @@ export default function NotionQuestionTab({ user }: { user: any }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [materiaFiltro, setMateriaFiltro] = useState("Todas");
   const [cadernoFiltro, setCadernoFiltro] = useState("Todos");
-  const [notionViewMode, setNotionViewMode] = useState<"arvore" | "quadros" | "lista" | "mapa">("arvore");
+  const cadernoAtivo = useMemo(
+    () => (cadernoFiltro === "Todos" ? null : blocks.find(b => b.id === cadernoFiltro || b.block_id === cadernoFiltro) ?? null),
+    [blocks, cadernoFiltro]
+  );
   const [treeExpandSignal, setTreeExpandSignal] = useState<{ mode: "expand" | "collapse"; seq: number } | null>(null);
-  const [materiasListaAbertas, setMateriasListaAbertas] = useState<Set<string>>(() => new Set());
   const [statusFiltro, setStatusFiltro] = useState<"todas" | "erros" | "nao_feitas" | "feitas_hoje" | "mais_erros">("todas");
   const [classificacaoFiltro, setClassificacaoFiltro] = useState<string>("todas");
   const [showFiltersPanel, setShowFiltersPanel] = useState(false);
   const [showHeaderActionsMenu, setShowHeaderActionsMenu] = useState(false);
-  const [showSelectedActionsMenu, setShowSelectedActionsMenu] = useState(false);
   const [saving, setSaving] = useState(false); const [saveErr, setSaveErr] = useState("");
 
   const fetchBlocks = useCallback(async () => {
@@ -7961,7 +6249,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
       if (!isAdmin) return;
       setQuestaoModal({
         isOpen: true,
-        defaultRootBlockId: rootBlockId || selectedBlock?.block_id || blocks[0]?.block_id,
+        defaultRootBlockId: rootBlockId || cadernoAtivo?.block_id || blocks[0]?.block_id,
         defaultCasoId,
         editingQuestao: null,
       });
@@ -8040,7 +6328,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         setSaveErr(e?.message || "Erro ao remover caso.");
       }
     },
-  }), [builderRefreshSeq, blocks, isAdmin, selectedBlock?.block_id, triggerBuilderRefresh]);
+  }), [builderRefreshSeq, blocks, isAdmin, cadernoAtivo?.block_id, triggerBuilderRefresh]);
 
   const handleDelete = async (id: string) => {
     if (!isAdmin) return;
@@ -8440,7 +6728,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                     type="button"
                     onClick={() => {
                       setShowHeaderActionsMenu(false);
-                      builderContextValue.openCreateQuestao(selectedBlock?.block_id ?? blocks[0]?.block_id);
+                      builderContextValue.openCreateQuestao(cadernoAtivo?.block_id ?? blocks[0]?.block_id);
                     }}
                     className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] text-emerald-300 hover:bg-emerald-500/10 text-left transition-colors"
                   >
@@ -8661,7 +6949,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         </div>
       )}
 
-      {!selectedBlock && !loadingBlocks && blocks.length > 0 && (
+      {!loadingBlocks && blocks.length > 0 && (
         <div className="flex flex-col gap-2 pb-2.5 border-b border-white/[0.06] relative z-20">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
             <div className="flex items-center gap-2 flex-1 min-w-0 flex-wrap sm:flex-nowrap">
@@ -8723,88 +7011,21 @@ export default function NotionQuestionTab({ user }: { user: any }) {
               )}
             </div>
 
-            <div className="flex items-center gap-2 justify-between sm:justify-end shrink-0 flex-wrap">
-              <div className="flex items-center gap-0.5 rounded-lg bg-white/[0.03] p-0.5 shrink-0 overflow-x-auto no-scrollbar">
-                <button
-                  type="button"
-                  onClick={() => setNotionViewMode("arvore")}
-                  aria-pressed={notionViewMode === "arvore"}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] transition-colors whitespace-nowrap ${
-                    notionViewMode === "arvore"
-                      ? "bg-white/[0.09] text-slate-100"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  <FolderTree size={12} /> Árvore
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNotionViewMode("quadros")}
-                  aria-pressed={notionViewMode === "quadros"}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] transition-colors whitespace-nowrap ${
-                    notionViewMode === "quadros"
-                      ? "bg-white/[0.09] text-slate-100"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  <LayoutGrid size={12} /> Quadros
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNotionViewMode("lista")}
-                  aria-pressed={notionViewMode === "lista"}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] transition-colors whitespace-nowrap ${
-                    notionViewMode === "lista"
-                      ? "bg-white/[0.09] text-slate-100"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  <ListTree size={12} /> Lista
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNotionViewMode("mapa")}
-                  aria-pressed={notionViewMode === "mapa"}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] transition-colors whitespace-nowrap ${
-                    notionViewMode === "mapa"
-                      ? "bg-white/[0.09] text-slate-100"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  <BarChart3 size={12} /> Mapa
-                </button>
-              </div>
-
-              {notionViewMode !== "quadros" && (
-                <div className="flex items-center gap-1 shrink-0 text-[11.5px]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (notionViewMode === "arvore") {
-                        setTreeExpandSignal(prev => ({ mode: "expand", seq: (prev?.seq ?? 0) + 1 }));
-                      } else {
-                        setMateriasListaAbertas(new Set(blocksPorMateria.keys()));
-                      }
-                    }}
-                    className="rounded-md px-2 py-1 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] transition-colors whitespace-nowrap"
-                  >
-                    Expandir
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (notionViewMode === "arvore") {
-                        setTreeExpandSignal(prev => ({ mode: "collapse", seq: (prev?.seq ?? 0) + 1 }));
-                      } else {
-                        setMateriasListaAbertas(new Set());
-                      }
-                    }}
-                    className="rounded-md px-2 py-1 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] transition-colors whitespace-nowrap"
-                  >
-                    Recolher
-                  </button>
-                </div>
-              )}
+            <div className="flex items-center gap-1 shrink-0 text-[11.5px]">
+              <button
+                type="button"
+                onClick={() => setTreeExpandSignal(prev => ({ mode: "expand", seq: (prev?.seq ?? 0) + 1 }))}
+                className="rounded-md px-2 py-1 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] transition-colors whitespace-nowrap"
+              >
+                Expandir
+              </button>
+              <button
+                type="button"
+                onClick={() => setTreeExpandSignal(prev => ({ mode: "collapse", seq: (prev?.seq ?? 0) + 1 }))}
+                className="rounded-md px-2 py-1 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] transition-colors whitespace-nowrap"
+              >
+                Recolher
+              </button>
             </div>
           </div>
 
@@ -8851,14 +7072,8 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                 onChange={e => {
                   const val = e.target.value;
                   setCadernoFiltro(val);
-                  if (val === "Todos") {
-                    setSelectedBlock(null);
-                  } else {
-                    const found = blocks.find(b => b.id === val || b.block_id === val);
-                    if (found) setSelectedBlock(found);
-                  }
                 }}
-                aria-label="Abrir caderno específico"
+                aria-label="Filtrar por caderno"
                 className="h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 text-[11.5px] text-slate-200 focus:outline-none cursor-pointer max-w-[200px]"
               >
                 <option value="Todos" style={{ backgroundColor: "#191919", color: "#e2e8f0" }}>
@@ -8881,211 +7096,7 @@ export default function NotionQuestionTab({ user }: { user: any }) {
         </div>
       )}
 
-      {selectedBlock ? (
-        <div className="flex flex-col gap-3 relative z-10">
-          {/* Header limpo da visão dedicada do caderno */}
-          <div className={`flex items-center justify-between gap-2.5 pb-2.5 border-b border-white/[0.06] flex-wrap relative ${showSelectedActionsMenu ? "z-40" : "z-20"}`}>
-            <div className="flex items-center gap-2 min-w-0">
-              <button
-                onClick={() => {
-                  setSelectedBlock(null);
-                  setCadernoFiltro("Todos");
-                }}
-                title="Voltar aos Cadernos"
-                aria-label="Voltar aos Cadernos"
-                className="flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors shrink-0"
-              >
-                <ChevronLeft size={16} />
-              </button>
-
-              <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
-                <h3 className="text-[15px] sm:text-base font-medium text-slate-100 truncate">
-                  {selectedBlock.nome}
-                </h3>
-                {selectedBlock.materia && (
-                  <span className="text-[12px] text-slate-500 shrink-0">
-                    · {selectedBlock.materia}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-              <div className="flex items-center gap-0.5 rounded-lg bg-white/[0.03] p-0.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setNotionViewMode("quadros")}
-                  aria-pressed={notionViewMode !== "mapa"}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] transition-colors whitespace-nowrap ${
-                    notionViewMode !== "mapa"
-                      ? "bg-white/[0.09] text-slate-100"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  <ListTree size={12} /> Caderno
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNotionViewMode("mapa")}
-                  aria-pressed={notionViewMode === "mapa"}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] transition-colors whitespace-nowrap ${
-                    notionViewMode === "mapa"
-                      ? "bg-white/[0.09] text-slate-100"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  <BarChart3 size={12} /> Mapa
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowFiltersPanel(v => !v)}
-                aria-expanded={showFiltersPanel}
-                className={`flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-[11.5px] transition-colors whitespace-nowrap ${
-                  showFiltersPanel || statusFiltro !== "todas" || classificacaoFiltro !== "todas"
-                    ? "bg-indigo-500/15 text-indigo-200"
-                    : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]"
-                }`}
-              >
-                <Filter size={12} />
-                <span>Filtros</span>
-              </button>
-
-              <div className="relative shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setShowSelectedActionsMenu(v => !v)}
-                  aria-expanded={showSelectedActionsMenu}
-                  className={`flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-[11.5px] transition-colors whitespace-nowrap ${
-                    showSelectedActionsMenu
-                      ? "bg-white/[0.10] text-white"
-                      : "text-slate-300 hover:text-white bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.07]"
-                  }`}
-                >
-                  <MoreHorizontal size={13} />
-                  <span>Opções</span>
-                </button>
-
-                {showSelectedActionsMenu && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-40"
-                      onClick={() => setShowSelectedActionsMenu(false)}
-                    />
-                    <div className="absolute right-0 top-full mt-1.5 w-48 z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowSelectedActionsMenu(false);
-                          handlePrintCaderno(selectedBlock);
-                        }}
-                        className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
-                      >
-                        <Printer size={13} className="text-indigo-300 shrink-0" />
-                        <span>Imprimir caderno</span>
-                      </button>
-                      {isAdmin && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowSelectedActionsMenu(false);
-                              builderContextValue.openCreateCaso(selectedBlock.block_id, selectedBlock.nome);
-                            }}
-                            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
-                          >
-                            <Plus size={13} className="text-indigo-300 shrink-0" />
-                            <span>Adicionar caso</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowSelectedActionsMenu(false);
-                              builderContextValue.openCreateQuestao(selectedBlock.block_id);
-                            }}
-                            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12px] text-emerald-300 hover:bg-emerald-500/10 text-left transition-colors"
-                          >
-                            <FilePlus2 size={13} className="shrink-0" />
-                            <span>Nova questão</span>
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {(showFiltersPanel || statusFiltro !== "todas" || classificacaoFiltro !== "todas") && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/[0.06] relative z-20">
-              <div className="flex items-center gap-0.5 rounded-lg bg-white/[0.03] p-0.5 overflow-x-auto no-scrollbar">
-                {[
-                  { id: "todas", label: "Todas" },
-                  { id: "erros", label: "Últs. Erros" },
-                  { id: "mais_erros", label: "Mais Erros" },
-                  { id: "nao_feitas", label: "Não Feitas" },
-                  { id: "feitas_hoje", label: "Feitas Hoje" },
-                ].map(st => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => setStatusFiltro(st.id as any)}
-                    className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors whitespace-nowrap shrink-0 ${
-                      statusFiltro === st.id
-                        ? "bg-white/[0.10] text-white"
-                        : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    {st.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <ClassificationValidationDropdown
-                  value={classificacaoFiltro}
-                  onChange={setClassificacaoFiltro}
-                  compact
-                />
-                {(statusFiltro !== "todas" || classificacaoFiltro !== "todas") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStatusFiltro("todas");
-                      setClassificacaoFiltro("todas");
-                    }}
-                    className="flex items-center gap-1 px-2 h-8 rounded-lg text-[11.5px] text-slate-400 hover:text-slate-100 transition-colors"
-                  >
-                    <X size={12} />
-                    Limpar
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Conteúdo do caderno selecionado */}
-          <div className="bg-[#202020] border border-white/[0.07] rounded-xl p-4 sm:p-5">
-            <BlockViewer
-              block={selectedBlock}
-              user={user}
-              duvidasIds={duvidasIds}
-              onToggleDuvida={handleToggleDuvida}
-              onAnswered={handleAnswered}
-              resultadosMap={resultadosMap}
-              statusFiltro={statusFiltro}
-              feitasHojeIds={feitasHojeIds}
-              isAdmin={isAdmin}
-              showQuestionMap={notionViewMode === "mapa"}
-              refreshKey={refreshKey}
-              onPrintCaso={handlePrintCaso}
-            />
-          </div>
-        </div>
-      ) : (
-        <>
+      <>
           {loadingBlocks ? (
             <div className="flex items-center justify-center py-20"><Loader2 className="w-6 h-6 text-indigo-400 animate-spin" /></div>
           ) : blocks.length === 0 ? (
@@ -9111,7 +7122,6 @@ export default function NotionQuestionTab({ user }: { user: any }) {
               </button>
             </div>
           ) : (
-            notionViewMode === "arvore" ? (
               <div className="flex flex-col gap-1.5 relative z-10 min-w-0">
                 <div className="flex flex-col gap-1.5">
                   {[...blocksPorMateria.entries()].map(([materiaName, mBlocks]) => (
@@ -9132,7 +7142,6 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                       onMoveDown={(id) => handleMoveBlock(id, "down")}
                       onDropBlock={handleDropBlock}
                       onUpdateOrdem={handleSingleOrdemChange}
-                      onSelect={(b) => setSelectedBlock(b)}
                       onPrintCaderno={handlePrintCaderno}
                       onPrintCaso={handlePrintCaso}
                       expandSignal={treeExpandSignal}
@@ -9141,136 +7150,8 @@ export default function NotionQuestionTab({ user }: { user: any }) {
                   ))}
                 </div>
               </div>
-            ) : notionViewMode !== "quadros" ? (
-              <div className="flex flex-col gap-3 relative z-10">
-                {[...blocksPorMateria.entries()].map(([materiaName, mBlocks]) => {
-                  const isOpen = materiasListaAbertas.has(materiaName);
-                  return (
-                    <section key={materiaName} className="rounded-2xl border border-white/[0.07] bg-[#202020]">
-                      <button type="button" aria-expanded={isOpen} onClick={() => setMateriasListaAbertas(prev => {
-                        const next = new Set(prev);
-                        if (next.has(materiaName)) next.delete(materiaName); else next.add(materiaName);
-                        return next;
-                      })} className="flex w-full flex-wrap items-center justify-between gap-2.5 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.025]">
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          <ChevronRight size={14} className={`shrink-0 text-slate-500 transition-transform duration-150 ${isOpen ? "rotate-90 text-indigo-300" : ""}`} />
-                          <span className="truncate text-[14px] font-medium text-slate-100">{materiaName}</span>
-                          <span className="shrink-0 text-[11.5px] font-normal text-slate-500 tabular-nums">
-                            <span className="text-slate-700 mr-1.5" aria-hidden="true">·</span>
-                            {mBlocks.length} {mBlocks.length === 1 ? "caderno" : "cadernos"}
-                          </span>
-                        </span>
-                        <MateriaStatsBadge blocks={mBlocks} resultadosMap={resultadosMap} duvidasIds={duvidasIds} />
-                      </button>
-                      {isOpen && <div className="flex flex-col gap-2 border-t border-white/[0.06] p-3 sm:p-4">
-                        {notionViewMode === "mapa" ? mBlocks.map((block, index) => (
-                          <NotionBlockRowItem
-                            key={block.id}
-                            block={block}
-                            user={user}
-                            onDelete={handleDelete}
-                            duvidasIds={duvidasIds}
-                            onToggleDuvida={handleToggleDuvida}
-                            onAnswered={handleAnswered}
-                            resultadosMap={resultadosMap}
-                            statusFiltro={statusFiltro}
-                            feitasHojeIds={feitasHojeIds}
-                            isAdmin={isAdmin}
-                            onMoveUp={(id) => handleMoveBlock(id, "up")}
-                            onMoveDown={(id) => handleMoveBlock(id, "down")}
-                            onDropBlock={handleDropBlock}
-                            onUpdateOrdem={handleSingleOrdemChange}
-                            isFirst={index === 0}
-                            isLast={index === mBlocks.length - 1}
-                            showQuestionMap
-                            onPrintCaderno={handlePrintCaderno}
-                            onPrintCaso={handlePrintCaso}
-                          />
-                        )) : mBlocks.map((block, index) => (
-                          <NotionBlockRowItem
-                            key={block.id}
-                            block={block}
-                            user={user}
-                            onDelete={handleDelete}
-                            duvidasIds={duvidasIds}
-                            onToggleDuvida={handleToggleDuvida}
-                            onAnswered={handleAnswered}
-                            resultadosMap={resultadosMap}
-                            statusFiltro={statusFiltro}
-                            feitasHojeIds={feitasHojeIds}
-                            isAdmin={isAdmin}
-                            onMoveUp={(id) => handleMoveBlock(id, "up")}
-                            onMoveDown={(id) => handleMoveBlock(id, "down")}
-                            onDropBlock={handleDropBlock}
-                            onUpdateOrdem={handleSingleOrdemChange}
-                            isFirst={index === 0}
-                            isLast={index === mBlocks.length - 1}
-                            onSelect={(b) => setSelectedBlock(b)}
-                            onPrintCaderno={handlePrintCaderno}
-                            onPrintCaso={handlePrintCaso}
-                          />
-                        ))}
-                      </div>}
-                    </section>
-                  );
-                })}
-              </div>
-            ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 relative z-10">
-              {[...blocksPorMateria.entries()].map(([materiaName, mBlocks]) => (
-                <div 
-                  key={materiaName} 
-                  className="flex flex-col bg-[#202020] border border-white/[0.07] rounded-2xl p-4 sm:p-5 gap-3.5 transition-colors hover:border-white/[0.12]"
-                >
-                  <div className="flex flex-col gap-2 border-b border-white/[0.06] pb-3">
-                    <div className="flex items-baseline justify-between gap-2 min-w-0">
-                      <h3 className="text-[14px] font-semibold text-slate-100 truncate">
-                        {materiaName}
-                      </h3>
-                      <span className="text-[11px] font-normal text-slate-500 tabular-nums shrink-0">
-                        {mBlocks.length} caderno{mBlocks.length > 1 ? "s" : ""}
-                      </span>
-                    </div>
-                    <MateriaStatsBadge
-                      blocks={mBlocks}
-                      resultadosMap={resultadosMap}
-                      duvidasIds={duvidasIds}
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    {mBlocks.map((block, index) => (
-                      <NotionBlockRowItem
-                        key={block.id}
-                        block={block}
-                        user={user}
-                        onDelete={handleDelete}
-                        duvidasIds={duvidasIds}
-                        onToggleDuvida={handleToggleDuvida}
-                        onAnswered={handleAnswered}
-                        resultadosMap={resultadosMap}
-                        statusFiltro={statusFiltro}
-                        feitasHojeIds={feitasHojeIds}
-                        isAdmin={isAdmin}
-                        onMoveUp={(id) => handleMoveBlock(id, "up")}
-                        onMoveDown={(id) => handleMoveBlock(id, "down")}
-                        onDropBlock={handleDropBlock}
-                        onUpdateOrdem={handleSingleOrdemChange}
-                        isFirst={index === 0}
-                        isLast={index === mBlocks.length - 1}
-                        onSelect={(b) => setSelectedBlock(b)}
-                        onPrintCaderno={handlePrintCaderno}
-                        onPrintCaso={handlePrintCaso}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-            )
           )}
-        </>
-      )}
+      </>
     </div>
 
     <CreateCasoModal
