@@ -10,8 +10,14 @@
     "smoke_test_user": []
   },
   "activePlanIdByUser": {},
-  "activitiesByUser": {},
+  "activitiesByUser": {
+    "__smoke_sess__": []
+  },
   "questionLogsByUser": {
-    "__smoke_qlog__": []
+    "__smoke_qlog__": [],
+    "__smoke_sess__": []
+  },
+  "questionSessionsByUser": {
+    "__smoke_sess__": []
   }
 }

@@ -793,7 +793,35 @@ export interface StudyQuestionLogItem {
   isCorrect: boolean;
   timerSessionId?: string | null;
   activityId?: string | null;
+  sessionId?: string | null;
   dateKey: string; // YYYY-MM-DD
+  createdAt: string; // ISO
+}
+
+export interface StudyQuestionSessionDisciplineSummary {
+  disciplineId: string;
+  disciplineName: string;
+  total: number;
+  correct: number;
+  wrong: number;
+  topics: string[];
+}
+
+/** Sessão consolidada do contador de questões (para histórico, análise e vínculo em atividades). */
+export interface StudyQuestionSessionRecord {
+  id: string;
+  title: string;
+  dateKey: string; // YYYY-MM-DD
+  startedAt: string; // ISO
+  endedAt: string; // ISO
+  durationSeconds: number;
+  totalQuestions: number;
+  correctCount: number;
+  wrongCount: number;
+  disciplineBreakdown: StudyQuestionSessionDisciplineSummary[];
+  notes?: string;
+  activityIds?: string[];
+  timerSessionId?: string | null;
   createdAt: string; // ISO
 }
 

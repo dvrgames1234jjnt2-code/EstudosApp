@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -10,11 +10,11 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Filter,
   Folder,
   FolderOpen,
   FolderTree,
   List,
+  MoreVertical,
   Pencil,
   Plus,
   RotateCcw,
@@ -207,14 +207,15 @@ export default function StudyExecutionAndHistoryView({
   const [historyViewMode, setHistoryViewMode] = useState<'tree' | 'list'>('tree');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [showFiltersPanel, setShowFiltersPanel] = useState(false);
-  const [collapsedNodes, setCollapsedNodes] = useState<Record<string, boolean>>({});
-  const [topicRankingOpen, setTopicRankingOpen] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
+  const [topicRankingOpen, setTopicRankingOpen] = useState(false);
   const [topicRankingSort, setTopicRankingSort] = useState<'count' | 'time'>('count');
   const [topicRankingOnlyRevisions, setTopicRankingOnlyRevisions] = useState(false);
   const [topicRankingExpanded, setTopicRankingExpanded] = useState(false);
-  const [weakPointRankingOpen, setWeakPointRankingOpen] = useState(true);
+  const [weakPointRankingOpen, setWeakPointRankingOpen] = useState(false);
   const [weakPointRankingExpanded, setWeakPointRankingExpanded] = useState(false);
+  const menuContainerRef = useRef<HTMLDivElement>(null);
 
   const [activityModalOpen, setActivityModalOpen] = useState(false);
   const [activityModalMode, setActivityModalMode] = useState<'completed' | 'planned'>('completed');
@@ -239,6 +240,29 @@ export default function StudyExecutionAndHistoryView({
     onClearPreselection();
   }, [preselectedExecution, onClearPreselection]);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        menuContainerRef.current &&
+        !menuContainerRef.current.contains(event.target as Node)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [menuOpen]);
+
   const todayKey = useMemo(() => formatLocalDateKey(new Date()), []);
 
   const openEditRecord = (act: StudyActivityRecord) => {
@@ -256,7 +280,7 @@ export default function StudyExecutionAndHistoryView({
   };
 
   const toggleTreeNode = (nodeKey: string) => {
-    setCollapsedNodes((prev) => ({
+    setExpandedNodes((prev) => ({
       ...prev,
       [nodeKey]: !prev[nodeKey],
     }));
@@ -345,16 +369,16 @@ export default function StudyExecutionAndHistoryView({
     [completedActivities, disciplineById]
   );
 
-  const expandAllTree = () => setCollapsedNodes({});
-  const collapseAllTree = () => {
+  const expandAllTree = () => {
     const next: Record<string, boolean> = {
       'root:planned': true,
       'root:completed': true,
     };
     for (const grp of plannedTree) next[`disc:planned:${grp.disciplineId}`] = true;
     for (const grp of completedTree) next[`disc:completed:${grp.disciplineId}`] = true;
-    setCollapsedNodes(next);
+    setExpandedNodes(next);
   };
+  const collapseAllTree = () => setExpandedNodes({});
 
   const last7FromKey = useMemo(() => shiftLocalDateKey(todayKey, -6), [todayKey]);
   const monthStartKey = useMemo(() => `${todayKey.slice(0, 7)}-01`, [todayKey]);
@@ -993,296 +1017,303 @@ export default function StudyExecutionAndHistoryView({
           )}
         </div>
 
-        {/* Barra de Busca, Filtros e Visualização (estilo Cadernos) */}
-        <div className="flex flex-col gap-2.5 pb-3 border-b border-white/[0.06]">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 flex-1 min-w-0 flex-wrap sm:flex-nowrap">
-              <div className="relative flex-1 min-w-[200px] sm:max-w-[320px]">
-                <Search
-                  size={14}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-[#737b8a] pointer-events-none"
-                />
-                <input
-                  type="text"
-                  value={historySearch}
-                  onChange={(e) => setHistorySearch(e.target.value)}
-                  placeholder="Buscar assunto, ponto fraco ou disciplina..."
-                  className="w-full h-9 bg-[#15161a] border border-white/[0.08] focus:border-white/25 rounded-lg pl-9 pr-8 text-[13px] text-slate-200 placeholder:text-[#6f7785] focus:outline-none transition-colors"
-                />
-                {historySearch && (
-                  <button
-                    type="button"
-                    onClick={() => setHistorySearch('')}
-                    aria-label="Limpar busca"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-
+        {/* Barra limpa: Busca + Menu 3 pontinhos */}
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.06]">
+          <div className="relative flex-1 min-w-0 max-w-[360px]">
+            <Search
+              size={14}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-[#737b8a] pointer-events-none"
+            />
+            <input
+              type="text"
+              value={historySearch}
+              onChange={(e) => setHistorySearch(e.target.value)}
+              placeholder="Buscar assunto, ponto fraco ou disciplina..."
+              className="w-full h-9 bg-[#15161a] border border-white/[0.08] focus:border-white/25 rounded-lg pl-9 pr-8 text-[13px] text-slate-200 placeholder:text-[#6f7785] focus:outline-none transition-colors"
+            />
+            {historySearch && (
               <button
                 type="button"
-                onClick={() => setShowFiltersPanel((v) => !v)}
-                aria-expanded={showFiltersPanel}
-                className={`flex items-center gap-1.5 px-3 h-9 rounded-lg text-[12.5px] transition-colors whitespace-nowrap shrink-0 ${
-                  showFiltersPanel || activeFilterCount > 0
-                    ? 'bg-indigo-500/15 text-indigo-200 border border-indigo-400/30'
-                    : 'bg-[#15161a] border border-white/[0.08] text-slate-300 hover:text-white hover:bg-white/[0.05]'
-                }`}
+                onClick={() => setHistorySearch('')}
+                aria-label="Limpar busca"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
               >
-                <Filter size={13} />
-                <span>Filtros</span>
-                {activeFilterCount > 0 && (
-                  <span className="text-[11.5px] font-medium text-indigo-300 tabular-nums">
-                    ({activeFilterCount})
-                  </span>
-                )}
+                <X size={13} />
               </button>
-
-              <div className="hidden sm:flex items-center gap-0.5 rounded-lg bg-[#15161a] border border-white/[0.07] p-0.5 text-[12px]">
-                <button
-                  type="button"
-                  onClick={() => setHistoryScope('all')}
-                  className={`px-2.5 py-1.5 rounded-md font-normal transition-colors whitespace-nowrap ${
-                    historyScope === 'all'
-                      ? 'bg-[#262932] text-[#eef0f4]'
-                      : 'text-[#8e95a3] hover:text-[#e2e5ec]'
-                  }`}
-                >
-                  Todas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHistoryScope('planned')}
-                  className={`px-2.5 py-1.5 rounded-md font-normal transition-colors whitespace-nowrap ${
-                    historyScope === 'planned'
-                      ? 'bg-[#2a241c] text-[#d8c4a5]'
-                      : 'text-[#8e95a3] hover:text-[#d8c4a5]'
-                  }`}
-                >
-                  Programadas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHistoryScope('completed')}
-                  className={`px-2.5 py-1.5 rounded-md font-normal transition-colors whitespace-nowrap ${
-                    historyScope === 'completed'
-                      ? 'bg-[#1d2722] text-[#bcd3c6]'
-                      : 'text-[#8e95a3] hover:text-[#bcd3c6]'
-                  }`}
-                >
-                  Realizadas
-                </button>
-              </div>
-
-              {activeFilterCount > 0 && (
-                <button
-                  type="button"
-                  onClick={clearAllHistoryFilters}
-                  className="flex items-center gap-1 px-2.5 h-9 rounded-lg text-[12px] text-slate-400 hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <RotateCcw size={12} />
-                  <span>Limpar</span>
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {historyViewMode === 'tree' && (
-                <div className="flex items-center gap-1 text-[12px]">
-                  <button
-                    type="button"
-                    onClick={expandAllTree}
-                    className="rounded-md px-2.5 py-1.5 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] transition-colors whitespace-nowrap"
-                  >
-                    Expandir
-                  </button>
-                  <button
-                    type="button"
-                    onClick={collapseAllTree}
-                    className="rounded-md px-2.5 py-1.5 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] transition-colors whitespace-nowrap"
-                  >
-                    Recolher
-                  </button>
-                </div>
-              )}
-
-              <div className="inline-flex rounded-lg bg-[#15161a] border border-white/[0.07] p-0.5 text-[12px]">
-                <button
-                  type="button"
-                  onClick={() => setHistoryViewMode('tree')}
-                  className={`px-2.5 py-1.5 rounded-md font-normal inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    historyViewMode === 'tree'
-                      ? 'bg-[#262932] text-[#eef0f4]'
-                      : 'text-[#8e95a3] hover:text-[#e2e5ec]'
-                  }`}
-                >
-                  <FolderTree size={13} />
-                  <span>Árvore</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHistoryViewMode('list')}
-                  className={`px-2.5 py-1.5 rounded-md font-normal inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    historyViewMode === 'list'
-                      ? 'bg-[#262932] text-[#eef0f4]'
-                      : 'text-[#8e95a3] hover:text-[#e2e5ec]'
-                  }`}
-                >
-                  <List size={13} />
-                  <span>Lista</span>
-                </button>
-              </div>
-            </div>
+            )}
           </div>
 
-          {showFiltersPanel && (
-            <div className="flex flex-wrap items-center gap-2.5 pt-2">
-              <div className="flex sm:hidden items-center gap-0.5 rounded-lg bg-[#15161a] border border-white/[0.07] p-0.5 text-[11.5px]">
-                {(
-                  [
-                    { id: 'all', label: 'Todas' },
-                    { id: 'planned', label: 'Programadas' },
-                    { id: 'completed', label: 'Realizadas' },
-                  ] as const
-                ).map((sc) => (
+          <div className="relative shrink-0" ref={menuContainerRef}>
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              aria-label="Filtros e opções de visualização"
+              title="Filtros e opções"
+              className={`relative w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
+                menuOpen || activeFilterCount > 0
+                  ? 'bg-white/[0.08] text-slate-100 border border-white/[0.14]'
+                  : 'bg-[#15161a] border border-white/[0.08] text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
+              }`}
+            >
+              <MoreVertical size={16} />
+              {activeFilterCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-indigo-400" />
+              )}
+            </button>
+
+            {menuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-2 w-[300px] sm:w-[320px] rounded-xl bg-[#16171d] border border-white/[0.1] shadow-2xl p-3.5 space-y-3.5 z-40"
+              >
+                {/* Escopo */}
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] uppercase tracking-wider text-slate-400">
+                    Escopo
+                  </span>
+                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#111216] border border-white/[0.06] p-0.5 text-[11.5px]">
+                    {(
+                      [
+                        { id: 'all', label: 'Todas' },
+                        { id: 'planned', label: 'Programadas' },
+                        { id: 'completed', label: 'Realizadas' },
+                      ] as const
+                    ).map((sc) => (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        onClick={() => setHistoryScope(sc.id)}
+                        className={`px-2 py-1.5 rounded-md transition-colors truncate ${
+                          historyScope === sc.id
+                            ? 'bg-[#262932] text-[#eef0f4]'
+                            : 'text-[#8e95a3] hover:text-[#e2e5ec]'
+                        }`}
+                      >
+                        {sc.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Disciplina */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="activities-disc-filter"
+                    className="block text-[11px] uppercase tracking-wider text-slate-400"
+                  >
+                    Disciplina
+                  </label>
+                  <select
+                    id="activities-disc-filter"
+                    value={historyDiscFilter}
+                    onChange={(e) => setHistoryDiscFilter(e.target.value)}
+                    className="w-full h-8 bg-[#111216] border border-white/[0.08] rounded-lg px-2.5 text-[12px] text-slate-200 focus:outline-none cursor-pointer"
+                  >
+                    <option value="all" style={{ backgroundColor: '#191919', color: '#e2e8f0' }}>
+                      Todas as disciplinas
+                    </option>
+                    {disciplines.map((d) => (
+                      <option
+                        key={d.id}
+                        value={d.id}
+                        style={{ backgroundColor: '#191919', color: '#e2e8f0' }}
+                      >
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Bloco */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="activities-block-filter"
+                    className="block text-[11px] uppercase tracking-wider text-slate-400"
+                  >
+                    Bloco de estudo
+                  </label>
+                  <select
+                    id="activities-block-filter"
+                    value={historyBlockFilter}
+                    onChange={(e) =>
+                      setHistoryBlockFilter(e.target.value as StudyBlockType | 'all')
+                    }
+                    className="w-full h-8 bg-[#111216] border border-white/[0.08] rounded-lg px-2.5 text-[12px] text-slate-200 focus:outline-none cursor-pointer"
+                  >
+                    <option value="all" style={{ backgroundColor: '#191919', color: '#e2e8f0' }}>
+                      Todos os blocos
+                    </option>
+                    {STUDY_BLOCK_OPTIONS.map((opt) => (
+                      <option
+                        key={opt.id}
+                        value={opt.id}
+                        style={{ backgroundColor: '#191919', color: '#e2e8f0' }}
+                      >
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Período */}
+                <div className="space-y-1.5">
+                  <span className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-slate-400">
+                    <Calendar size={11} />
+                    <span>Período</span>
+                  </span>
+                  <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#111216] border border-white/[0.06] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDateFrom('');
+                        setDateTo('');
+                      }}
+                      className={`py-1 rounded-md transition-colors ${
+                        !dateFrom && !dateTo
+                          ? 'bg-[#262932] text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Tudo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDateFrom(todayKey);
+                        setDateTo(todayKey);
+                      }}
+                      className={`py-1 rounded-md transition-colors ${
+                        dateFrom === todayKey && dateTo === todayKey
+                          ? 'bg-[#262932] text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Hoje
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDateFrom(last7FromKey);
+                        setDateTo(todayKey);
+                      }}
+                      className={`py-1 rounded-md transition-colors ${
+                        dateFrom === last7FromKey && dateTo === todayKey
+                          ? 'bg-[#262932] text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      7 dias
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDateFrom(monthStartKey);
+                        setDateTo(todayKey);
+                      }}
+                      className={`py-1 rounded-md transition-colors ${
+                        dateFrom === monthStartKey && dateTo === todayKey
+                          ? 'bg-[#262932] text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Mês
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                    <input
+                      type="date"
+                      value={dateFrom}
+                      onChange={(e) => setDateFrom(e.target.value)}
+                      aria-label="Data inicial"
+                      className="h-8 rounded-lg bg-[#111216] border border-white/[0.08] px-2 text-[11.5px] text-slate-200 focus:outline-none focus:border-white/25"
+                    />
+                    <input
+                      type="date"
+                      value={dateTo}
+                      onChange={(e) => setDateTo(e.target.value)}
+                      aria-label="Data final"
+                      className="h-8 rounded-lg bg-[#111216] border border-white/[0.08] px-2 text-[11.5px] text-slate-200 focus:outline-none focus:border-white/25"
+                    />
+                  </div>
+                </div>
+
+                {/* Visualização e Árvore */}
+                <div className="pt-2 border-t border-white/[0.07] space-y-2">
+                  <span className="block text-[11px] uppercase tracking-wider text-slate-400">
+                    Visualização
+                  </span>
+                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#111216] border border-white/[0.06] p-0.5 text-[11.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setHistoryViewMode('tree')}
+                      className={`py-1.5 rounded-md inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        historyViewMode === 'tree'
+                          ? 'bg-[#262932] text-[#eef0f4]'
+                          : 'text-[#8e95a3] hover:text-[#e2e5ec]'
+                      }`}
+                    >
+                      <FolderTree size={12} />
+                      <span>Árvore</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHistoryViewMode('list')}
+                      className={`py-1.5 rounded-md inline-flex items-center justify-center gap-1.5 transition-colors ${
+                        historyViewMode === 'list'
+                          ? 'bg-[#262932] text-[#eef0f4]'
+                          : 'text-[#8e95a3] hover:text-[#e2e5ec]'
+                      }`}
+                    >
+                      <List size={12} />
+                      <span>Lista</span>
+                    </button>
+                  </div>
+
+                  {historyViewMode === 'tree' && (
+                    <div className="grid grid-cols-2 gap-1.5 pt-0.5 text-[11.5px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          expandAllTree();
+                          setMenuOpen(false);
+                        }}
+                        className="h-8 rounded-lg bg-[#111216] hover:bg-white/[0.05] border border-white/[0.07] text-slate-300 hover:text-white transition-colors"
+                      >
+                        Expandir tudo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          collapseAllTree();
+                          setMenuOpen(false);
+                        }}
+                        className="h-8 rounded-lg bg-[#111216] hover:bg-white/[0.05] border border-white/[0.07] text-slate-300 hover:text-white transition-colors"
+                      >
+                        Recolher tudo
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {activeFilterCount > 0 && (
                   <button
-                    key={sc.id}
                     type="button"
-                    onClick={() => setHistoryScope(sc.id)}
-                    className={`px-2.5 py-1 rounded-md transition-colors ${
-                      historyScope === sc.id
-                        ? 'bg-[#262932] text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
+                    onClick={() => {
+                      clearAllHistoryFilters();
+                      setMenuOpen(false);
+                    }}
+                    className="w-full h-8 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[12px] text-slate-300 hover:text-white inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
-                    {sc.label}
+                    <RotateCcw size={12} />
+                    <span>Limpar filtros ({activeFilterCount})</span>
                   </button>
-                ))}
+                )}
               </div>
-
-              <select
-                value={historyDiscFilter}
-                onChange={(e) => setHistoryDiscFilter(e.target.value)}
-                aria-label="Filtrar por disciplina"
-                className="h-9 bg-[#15161a] border border-white/[0.08] rounded-lg px-3 text-[12.5px] text-slate-200 focus:outline-none cursor-pointer"
-              >
-                <option value="all" style={{ backgroundColor: '#191919', color: '#e2e8f0' }}>
-                  Todas as disciplinas
-                </option>
-                {disciplines.map((d) => (
-                  <option
-                    key={d.id}
-                    value={d.id}
-                    style={{ backgroundColor: '#191919', color: '#e2e8f0' }}
-                  >
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={historyBlockFilter}
-                onChange={(e) =>
-                  setHistoryBlockFilter(e.target.value as StudyBlockType | 'all')
-                }
-                aria-label="Filtrar por bloco"
-                className="h-9 bg-[#15161a] border border-white/[0.08] rounded-lg px-3 text-[12.5px] text-slate-200 focus:outline-none cursor-pointer"
-              >
-                <option value="all" style={{ backgroundColor: '#191919', color: '#e2e8f0' }}>
-                  Todos os blocos
-                </option>
-                {STUDY_BLOCK_OPTIONS.map((opt) => (
-                  <option
-                    key={opt.id}
-                    value={opt.id}
-                    style={{ backgroundColor: '#191919', color: '#e2e8f0' }}
-                  >
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-
-              <div className="flex items-center gap-1 rounded-lg bg-[#15161a] border border-white/[0.07] p-0.5 text-[12px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDateFrom('');
-                    setDateTo('');
-                  }}
-                  className={`px-2.5 py-1.5 rounded-md transition-colors ${
-                    !dateFrom && !dateTo
-                      ? 'bg-[#262932] text-white'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  Todo período
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDateFrom(todayKey);
-                    setDateTo(todayKey);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-md transition-colors ${
-                    dateFrom === todayKey && dateTo === todayKey
-                      ? 'bg-[#262932] text-white'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  Hoje
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDateFrom(last7FromKey);
-                    setDateTo(todayKey);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-md transition-colors ${
-                    dateFrom === last7FromKey && dateTo === todayKey
-                      ? 'bg-[#262932] text-white'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  7 dias
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDateFrom(monthStartKey);
-                    setDateTo(todayKey);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-md transition-colors ${
-                    dateFrom === monthStartKey && dateTo === todayKey
-                      ? 'bg-[#262932] text-white'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  Mês
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5 text-[12px] text-slate-400">
-                <Calendar size={13} className="text-slate-500 shrink-0" />
-                <input
-                  type="date"
-                  value={dateFrom}
-                  onChange={(e) => setDateFrom(e.target.value)}
-                  aria-label="Data inicial"
-                  className="h-9 rounded-lg bg-[#15161a] border border-white/[0.08] px-2.5 text-[12px] text-slate-200 focus:outline-none focus:border-white/25"
-                />
-                <span>–</span>
-                <input
-                  type="date"
-                  value={dateTo}
-                  onChange={(e) => setDateTo(e.target.value)}
-                  aria-label="Data final"
-                  className="h-9 rounded-lg bg-[#15161a] border border-white/[0.08] px-2.5 text-[12px] text-slate-200 focus:outline-none focus:border-white/25"
-                />
-              </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* ── ÁRVORE DE ATIVIDADES (ESTILO CADERNOS) ── */}
@@ -1316,7 +1347,7 @@ export default function StudyExecutionAndHistoryView({
             )
               .filter((sec) => sec.visible)
               .map((sec) => {
-                const rootCollapsed = Boolean(collapsedNodes[sec.rootKey]);
+                const rootExpanded = Boolean(expandedNodes[sec.rootKey]);
                 const rootTotalSeconds = sec.items.reduce(
                   (sum, a) => sum + Math.max(0, a.durationSeconds || 0),
                   0
@@ -1326,21 +1357,21 @@ export default function StudyExecutionAndHistoryView({
                     {/* Nível 1: Raiz (estilo Matéria do Cadernos) */}
                     <div
                       onClick={() => toggleTreeNode(sec.rootKey)}
-                      className="flex items-center justify-between gap-3 px-3 py-2.5 min-h-[44px] rounded-xl cursor-pointer transition-colors group bg-white/[0.025] hover:bg-white/[0.05]"
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 min-h-[46px] rounded-xl cursor-pointer transition-colors group bg-white/[0.03] hover:bg-white/[0.055] border border-white/[0.07]"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="w-4 h-4 flex items-center justify-center text-slate-400 group-hover:text-white shrink-0">
                           <ChevronDown
                             size={15}
                             className={`transition-transform duration-150 ${
-                              rootCollapsed ? '-rotate-90' : ''
+                              rootExpanded ? '' : '-rotate-90'
                             }`}
                           />
                         </span>
-                        {rootCollapsed ? (
-                          <Folder size={17} className={`${sec.folderCls} shrink-0`} />
-                        ) : (
+                        {rootExpanded ? (
                           <FolderOpen size={17} className={`${sec.folderCls} shrink-0`} />
+                        ) : (
+                          <Folder size={17} className={`${sec.folderCls} shrink-0`} />
                         )}
                         <span className={`text-[15px] font-medium tracking-wide truncate ${sec.accentCls}`}>
                           {sec.title}
@@ -1372,11 +1403,11 @@ export default function StudyExecutionAndHistoryView({
                       </div>
                     </div>
 
-                    {/* Nível 2: Pastas das Disciplinas (estilo Cadernos/Casos) */}
-                    {!rootCollapsed && (
-                      <div className="flex flex-col gap-1.5 my-1 pt-1 ml-3 pl-3.5 border-l border-white/[0.08]">
+                    {/* Nível 2: Pastas das Disciplinas (pai dos registros) */}
+                    {rootExpanded && (
+                      <div className="flex flex-col gap-1.5 my-1.5 pt-0.5 ml-3 pl-3.5 border-l border-white/[0.08]">
                         {sec.groups.length === 0 ? (
-                          <div className="py-4 px-3 flex items-center gap-3.5 text-[13px] font-normal text-slate-400">
+                          <div className="py-3.5 px-3 flex items-center gap-3.5 text-[13px] font-normal text-slate-400">
                             <img
                               src={penguinFolderImg.src}
                               alt="Pinguim organizador"
@@ -1399,17 +1430,17 @@ export default function StudyExecutionAndHistoryView({
                         ) : (
                           sec.groups.map((discGroup) => {
                             const discKey = `disc:${sec.kind}:${discGroup.disciplineId}`;
-                            const discCollapsed = Boolean(collapsedNodes[discKey]);
+                            const discExpanded = Boolean(expandedNodes[discKey]);
                             const discColorMeta = getDisciplineColorMeta(discGroup.color);
                             const totalDiscItems = Math.max(1, discGroup.totalCount);
                             return (
                               <div key={discKey} className="flex flex-col">
                                 <div
                                   onClick={() => toggleTreeNode(discKey)}
-                                  className={`flex items-center justify-between gap-2.5 px-3 py-2 min-h-[40px] rounded-xl cursor-pointer transition-colors group ${
-                                    !discCollapsed
-                                      ? 'bg-white/[0.045] hover:bg-white/[0.065]'
-                                      : 'bg-white/[0.02] hover:bg-white/[0.045]'
+                                  className={`flex items-center justify-between gap-2.5 px-3 py-2 min-h-[42px] rounded-xl border cursor-pointer transition-colors group ${
+                                    discExpanded
+                                      ? 'bg-white/[0.05] border-white/[0.1] hover:bg-white/[0.07]'
+                                      : 'bg-white/[0.025] border-white/[0.06] hover:bg-white/[0.05]'
                                   }`}
                                 >
                                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1417,17 +1448,17 @@ export default function StudyExecutionAndHistoryView({
                                       <ChevronDown
                                         size={14}
                                         className={`transition-transform duration-150 ${
-                                          discCollapsed ? '-rotate-90' : ''
+                                          discExpanded ? '' : '-rotate-90'
                                         }`}
                                       />
                                     </span>
-                                    {discCollapsed ? (
-                                      <Folder
+                                    {discExpanded ? (
+                                      <FolderOpen
                                         size={15}
                                         className="text-amber-400 fill-amber-400/80 shrink-0"
                                       />
                                     ) : (
-                                      <FolderOpen
+                                      <Folder
                                         size={15}
                                         className="text-amber-400 fill-amber-400/80 shrink-0"
                                       />
@@ -1494,9 +1525,9 @@ export default function StudyExecutionAndHistoryView({
                                   </div>
                                 </div>
 
-                                {/* Nível 3: Atividades dentro da Disciplina */}
-                                {!discCollapsed && (
-                                  <div className="flex flex-col gap-1.5 pt-1.5 pb-1 ml-3 pl-3.5 border-l border-white/[0.08]">
+                                {/* Nível 3: Filhos compactos e sem borda em relação ao pai */}
+                                {discExpanded && (
+                                  <div className="flex flex-col gap-0.5 pt-1 pb-0.5 ml-4 pl-3 border-l border-white/[0.07]">
                                     {discGroup.items.map((act) => {
                                       const blockMeta = getStudyBlockMeta(act.blockType);
                                       const blockVisual = BLOCK_CARD_VISUALS[act.blockType];
@@ -1508,21 +1539,21 @@ export default function StudyExecutionAndHistoryView({
                                       return (
                                         <div
                                           key={act.id}
-                                          className="group flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-xl bg-white/[0.02] hover:bg-white/[0.045] border border-white/[0.05] hover:border-white/[0.10] px-3.5 py-2.5 min-h-[48px] transition-colors"
+                                          className="group flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-md border-0 bg-transparent hover:bg-white/[0.045] px-2.5 py-1.5 min-h-[32px] transition-colors"
                                         >
-                                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                                          <div className="flex items-center gap-2 min-w-0 flex-1">
                                             <img
                                               src={blockVisual.imageSrc}
                                               alt={blockMeta.label}
                                               referrerPolicy="no-referrer"
-                                              className="w-9 h-9 rounded-lg object-cover border border-white/[0.08] shrink-0"
+                                              className="w-5 h-5 rounded object-cover shrink-0 opacity-90"
                                             />
-                                            <div className="min-w-0 flex-1 space-y-0.5">
-                                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                                                <span className="text-[14px] font-normal text-slate-100 truncate">
+                                            <div className="min-w-0 flex-1">
+                                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
+                                                <span className="text-[12px] font-normal text-slate-300 group-hover:text-slate-100 truncate">
                                                   {act.subject}
                                                 </span>
-                                                <span className="text-[12px] font-normal text-slate-400 whitespace-nowrap tabular-nums">
+                                                <span className="text-[10.5px] font-normal text-slate-500 whitespace-nowrap tabular-nums">
                                                   · {blockMeta.label}
                                                   {actTopics.length >= 2 &&
                                                     ` · ${actTopics.length} assuntos`}
@@ -1536,7 +1567,7 @@ export default function StudyExecutionAndHistoryView({
                                                 </span>
                                               </div>
                                               {hasTopicBreakdown && (
-                                                <div className="text-[11.5px] font-mono text-slate-400 truncate tabular-nums">
+                                                <div className="text-[10.5px] font-mono text-slate-500 truncate tabular-nums">
                                                   {actTopics
                                                     .map((t) =>
                                                       t.durationSeconds > 0
@@ -1547,8 +1578,8 @@ export default function StudyExecutionAndHistoryView({
                                                 </div>
                                               )}
                                               {actWeakPoints.length > 0 && (
-                                                <div className="text-[11.5px] text-amber-300/90 flex items-center gap-1.5 truncate">
-                                                  <AlertTriangle size={11} className="shrink-0" />
+                                                <div className="text-[10.5px] text-amber-300/80 flex items-center gap-1 truncate">
+                                                  <AlertTriangle size={10} className="shrink-0" />
                                                   <span className="truncate">
                                                     Pontos fracos: {actWeakPoints.join(' · ')}
                                                   </span>
@@ -1557,19 +1588,19 @@ export default function StudyExecutionAndHistoryView({
                                             </div>
                                           </div>
 
-                                          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                                          <div className="flex items-center gap-1 shrink-0 ml-auto">
                                             {sec.kind === 'planned' && onStartTimerForActivity && (
                                               <button
                                                 type="button"
                                                 onClick={() => onStartTimerForActivity(act)}
-                                                className={`px-2.5 py-1.5 rounded-lg border text-[12px] font-normal inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                                                className={`px-2 py-0.5 rounded text-[11px] font-normal inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
                                                   activeTimerActivityId === act.id
-                                                    ? 'border-[#4e5970] bg-[#29303d] text-[#eceef2]'
-                                                    : 'border-[#373d4a] bg-[#22262f] hover:bg-[#2a2f3a] text-[#cfd5e0]'
+                                                    ? 'bg-[#29303d] text-[#eceef2]'
+                                                    : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#cfd5e0]'
                                                 }`}
                                                 title="Iniciar cronômetro"
                                               >
-                                                <Timer size={12} />
+                                                <Timer size={11} />
                                                 <span>Iniciar</span>
                                               </button>
                                             )}
@@ -1579,10 +1610,10 @@ export default function StudyExecutionAndHistoryView({
                                                 onClick={() =>
                                                   onUpdateActivity(act.id, { actualDate: todayKey })
                                                 }
-                                                className="px-2.5 py-1.5 rounded-lg border border-[#364a3e] bg-[#1d2722] hover:bg-[#24322b] text-[12px] font-normal text-[#b4cbbd] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                                                className="px-2 py-0.5 rounded bg-[#1d2722] hover:bg-[#24322b] text-[11px] font-normal text-[#b4cbbd] inline-flex items-center gap-1 whitespace-nowrap transition-colors"
                                                 title="Concluir hoje"
                                               >
-                                                <Check size={12} />
+                                                <Check size={11} />
                                                 <span>Concluir</span>
                                               </button>
                                             )}
@@ -1590,19 +1621,19 @@ export default function StudyExecutionAndHistoryView({
                                               <button
                                                 type="button"
                                                 onClick={() => openEditRecord(act)}
-                                                className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] transition-colors"
+                                                className="w-6 h-6 flex items-center justify-center rounded text-slate-500 hover:text-slate-100 hover:bg-white/[0.06] transition-colors"
                                                 title="Editar"
                                               >
-                                                <Pencil size={13} />
+                                                <Pencil size={12} />
                                               </button>
                                             )}
                                             <button
                                               type="button"
                                               onClick={() => onDeleteActivity(act.id)}
-                                              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-300 hover:bg-white/[0.06] transition-colors"
+                                              className="w-6 h-6 flex items-center justify-center rounded text-slate-500 hover:text-rose-300 hover:bg-white/[0.06] transition-colors"
                                               title="Excluir"
                                             >
-                                              <Trash2 size={13} />
+                                              <Trash2 size={12} />
                                             </button>
                                           </div>
                                         </div>

@@ -14,6 +14,7 @@ import {
   type StudyPlanEntry,
   type StudyPlanStatus,
   type StudyQuestionLogItem,
+  type StudyQuestionSessionRecord,
   type StudyTimeSession,
 } from '@/types/studyPlanner';
 import {
@@ -98,6 +99,7 @@ interface StudyPlannerTabProps {
     activePlanId?: string | null;
     activities?: StudyActivityRecord[];
     questionLogs?: StudyQuestionLogItem[];
+    questionSessions?: StudyQuestionSessionRecord[];
   }) => void;
 }
 
@@ -181,6 +183,7 @@ export default function StudyPlannerTab({
     activePlanId?: string | null;
     activities?: StudyActivityRecord[];
     questionLogs?: StudyQuestionLogItem[];
+    questionSessions?: StudyQuestionSessionRecord[];
   }) => {
     if (sharedBundle && onSharedBundleChange) {
       onSharedBundleChange(bundle);

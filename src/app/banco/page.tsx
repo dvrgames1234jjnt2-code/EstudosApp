@@ -64,18 +64,21 @@ import {
   type StudyPlanEntry,
   type StudyPlanStatus,
   type StudyQuestionLogItem,
+  type StudyQuestionSessionDisciplineSummary,
+  type StudyQuestionSessionRecord,
   type StudyTimeSession,
 } from "../../types/studyPlanner";
 import {
   apiAdvanceCycleIndex,
   apiChangeStudyStatus,
-  apiCreateActivityRecord,
+  apiClearActiveQuestionLogs,
   apiCreateStudyEntry,
   apiDeleteQuestionLogAttempt,
+  apiDeleteQuestionSession,
   apiDeleteStudyEntry,
-  apiLinkQuestionLogsToActivity,
   apiLogQuestionAttempt,
   apiLogStudySession,
+  apiSaveQuestionSession,
   apiSaveStudyCycleConfig,
   apiUpdateStudyEntry,
   fetchStudyPlannerBundle,
@@ -86,16 +89,19 @@ import {
   readPendingCompletedSession,
   readPlansCache,
   readQuestionLogsCache,
+  readQuestionSessionsCache,
   readStudyCycleCache,
   readStudyPlannerCache,
   saveActiveTimerState,
   savePendingCompletedSession,
   saveQuestionLogsCache,
+  saveQuestionSessionsCache,
   saveStudyCycleCache,
   type CreateStudyEntryInput,
 } from "../../services/studyPlannerClient";
 import FloatingQuestionCounter, {
   type CounterViewMode,
+  type SaveCounterSessionInput,
 } from "../../components/banco/FloatingQuestionCounter";
 import { type StartIntelligentTimerOptions } from "../../components/banco/StudyIntelligentTimer";
 import {
@@ -327,6 +333,7 @@ export default function BancoPage() {
   const [plannerActivePlanId, setPlannerActivePlanId] = useState<string | null>(null);
   const [plannerActivities, setPlannerActivities] = useState<StudyActivityRecord[]>([]);
   const [questionLogs, setQuestionLogs] = useState<StudyQuestionLogItem[]>([]);
+  const [questionSessions, setQuestionSessions] = useState<StudyQuestionSessionRecord[]>([]);
   const [counterViewMode, setCounterViewMode] = useState<CounterViewMode>("collapsed");
   const [activeTimer, setActiveTimer] = useState<ActiveTimerState | null>(null);
   const [pendingCompletion, setPendingCompletion] = useState<CompletedPendingSession | null>(null);
@@ -497,6 +504,11 @@ export default function BancoPage() {
         Array.isArray(bundle.questionLogs)
           ? bundle.questionLogs
           : readQuestionLogsCache(plannerUserKey)
+      );
+      setQuestionSessions(
+        Array.isArray(bundle.questionSessions)
+          ? bundle.questionSessions
+          : readQuestionSessionsCache(plannerUserKey)
       );
       const restoredTimer = readActiveTimerState(plannerUserKey);
       setActiveTimer(restoredTimer);
@@ -1077,6 +1089,57 @@ export default function BancoPage() {
     saveActiveTimerState(plannerUserKey, null);
     setPendingCompletion(pending);
     savePendingCompletedSession(plannerUserKey, pending);
+
+    // Se houve questões marcadas no contador durante o cronômetro, grava também no histórico de sessões do contador
+    if (loggedDone > 0) {
+      const bdMap = new Map<string, StudyQuestionSessionDisciplineSummary>();
+      for (const q of sessionQuestionLogs) {
+        const key = q.disciplineId || q.disciplineName.toLowerCase();
+        const prev = bdMap.get(key);
+        if (prev) {
+          prev.total += 1;
+          if (q.isCorrect) prev.correct += 1;
+          else prev.wrong += 1;
+          if (q.topic) prev.topics = normalizeTopicNames([...prev.topics, q.topic]);
+        } else {
+          bdMap.set(key, {
+            disciplineId: q.disciplineId,
+            disciplineName: q.disciplineName,
+            total: 1,
+            correct: q.isCorrect ? 1 : 0,
+            wrong: q.isCorrect ? 0 : 1,
+            topics: q.topic ? [q.topic] : [],
+          });
+        }
+      }
+      const breakdown = Array.from(bdMap.values());
+      const title =
+        pending.subjectTitle?.trim() ||
+        (pending.discipline ? `Questões · ${pending.discipline}` : "Sessão cronometrada");
+      void apiSaveQuestionSession(plannerUserKey, {
+        session: {
+          title,
+          dateKey: formatLocalDateKey(new Date()),
+          startedAt: activeTimer.startedAt,
+          endedAt: nowIso,
+          durationSeconds: activeSeconds,
+          totalQuestions: loggedDone,
+          correctCount: loggedCorrect,
+          wrongCount: loggedDone - loggedCorrect,
+          disciplineBreakdown: breakdown,
+          timerSessionId: activeTimer.sessionId,
+        },
+        logIds: sessionQuestionLogs.map((q) => q.id),
+        alsoCreateActivities: false,
+      })
+        .then((bundle) => {
+          if (Array.isArray(bundle.questionLogs)) setQuestionLogs(bundle.questionLogs);
+          if (Array.isArray(bundle.questionSessions)) {
+            setQuestionSessions(bundle.questionSessions);
+          }
+        })
+        .catch(() => {});
+    }
   }, [activeTimer, plannerUserKey, questionLogs]);
 
   const handleCancelStudyTimer = useCallback(() => {
@@ -1091,12 +1154,16 @@ export default function BancoPage() {
       activePlanId?: string | null;
       activities?: StudyActivityRecord[];
       questionLogs?: StudyQuestionLogItem[];
+      questionSessions?: StudyQuestionSessionRecord[];
     }) => {
       if (Array.isArray(bundle.disciplines)) setPlannerDisciplines(bundle.disciplines);
       if (Array.isArray(bundle.plans)) setPlannerPlans(bundle.plans);
       if (bundle.activePlanId !== undefined) setPlannerActivePlanId(bundle.activePlanId ?? null);
       if (Array.isArray(bundle.activities)) setPlannerActivities(bundle.activities);
       if (Array.isArray(bundle.questionLogs)) setQuestionLogs(bundle.questionLogs);
+      if (Array.isArray(bundle.questionSessions)) {
+        setQuestionSessions(bundle.questionSessions);
+      }
     },
     []
   );
@@ -1123,6 +1190,7 @@ export default function BancoPage() {
         isCorrect: input.isCorrect,
         timerSessionId: input.timerSessionId ?? null,
         activityId: input.activityId ?? null,
+        sessionId: null,
         dateKey,
         createdAt: nowIso,
       };
@@ -1143,7 +1211,7 @@ export default function BancoPage() {
     [plannerUserKey]
   );
 
-  const handleUndoCounterQuestion = useCallback(
+  const handleDeleteCounterLog = useCallback(
     async (logId: string) => {
       setQuestionLogs((prev) => {
         const next = prev.filter((q) => q.id !== logId);
@@ -1162,48 +1230,95 @@ export default function BancoPage() {
     [plannerUserKey]
   );
 
-  const handleSaveStandaloneCounterActivity = useCallback(
-    async (input: {
-      disciplineId: string;
-      disciplineName: string;
-      topic?: string;
-      questionsDone: number;
-      questionsCorrect: number;
-      logIds: string[];
-    }) => {
-      const nowIso = new Date().toISOString();
-      const dateKey = formatLocalDateKey(new Date());
-      const created = await apiCreateActivityRecord(plannerUserKey, {
-        planId: plannerActivePlanId,
-        disciplineId: input.disciplineId,
-        disciplineName: input.disciplineName,
-        subject: input.topic?.trim() || "Prática de questões",
-        ...(input.topic?.trim()
-          ? { topics: [{ name: input.topic.trim(), durationSeconds: 60 }] }
-          : {}),
-        blockType: "questoes",
-        durationSeconds: 60,
-        pausedSeconds: 0,
-        mood: "disciplinado",
-        plannedDate: null,
-        actualDate: dateKey,
-        startedAt: nowIso,
-        endedAt: nowIso,
-        questionsDone: input.questionsDone,
-        questionsCorrect: input.questionsCorrect,
+  const handleClearCounterLogs = useCallback(
+    async (opts: { timerSessionId?: string | null; logIds?: string[] }) => {
+      const idSet = new Set(opts.logIds ?? []);
+      setQuestionLogs((prev) => {
+        const next = prev.filter((q) => {
+          if (opts.timerSessionId) return q.timerSessionId !== opts.timerSessionId;
+          if (idSet.size > 0) return !idSet.has(q.id);
+          return Boolean(q.timerSessionId || q.activityId || q.sessionId);
+        });
+        saveQuestionLogsCache(plannerUserKey, next);
+        return next;
       });
-      handleSharedPlannerBundleChange(created);
-      const createdId = created.activity?.id;
-      if (createdId && input.logIds.length > 0) {
-        const linked = await apiLinkQuestionLogsToActivity(
-          plannerUserKey,
-          input.logIds,
-          createdId
-        );
-        handleSharedPlannerBundleChange(linked);
+      try {
+        const bundle = await apiClearActiveQuestionLogs(plannerUserKey, opts);
+        handleSharedPlannerBundleChange(bundle);
+      } catch {
+        // mantém limpeza local
       }
     },
+    [plannerUserKey, handleSharedPlannerBundleChange]
+  );
+
+  const handleSaveCounterSession = useCallback(
+    async (input: SaveCounterSessionInput) => {
+      const localSessId = `qsess_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      const nowIso = new Date().toISOString();
+      const logIdSet = new Set(input.logIds);
+      const optimisticSess: StudyQuestionSessionRecord = {
+        id: localSessId,
+        title: input.title,
+        dateKey: input.dateKey,
+        startedAt: input.startedAt,
+        endedAt: input.endedAt,
+        durationSeconds: input.durationSeconds,
+        totalQuestions: input.totalQuestions,
+        correctCount: input.correctCount,
+        wrongCount: input.wrongCount,
+        disciplineBreakdown: input.disciplineBreakdown,
+        notes: input.notes,
+        timerSessionId: input.timerSessionId ?? null,
+        createdAt: nowIso,
+      };
+      setQuestionSessions((prev) => {
+        const next = [optimisticSess, ...prev];
+        saveQuestionSessionsCache(plannerUserKey, next);
+        return next;
+      });
+      setQuestionLogs((prev) => {
+        const next = prev.map((q) =>
+          logIdSet.has(q.id) ? { ...q, sessionId: localSessId } : q
+        );
+        saveQuestionLogsCache(plannerUserKey, next);
+        return next;
+      });
+
+      const bundle = await apiSaveQuestionSession(plannerUserKey, {
+        session: optimisticSess,
+        logIds: input.logIds,
+        alsoCreateActivities: input.alsoCreateActivities,
+        blockType: input.blockType,
+        planId: plannerActivePlanId,
+      });
+      handleSharedPlannerBundleChange(bundle);
+    },
     [plannerUserKey, plannerActivePlanId, handleSharedPlannerBundleChange]
+  );
+
+  const handleDeleteCounterSession = useCallback(
+    async (sessionId: string, deleteLogs = true) => {
+      setQuestionSessions((prev) => {
+        const next = prev.filter((s) => s.id !== sessionId);
+        saveQuestionSessionsCache(plannerUserKey, next);
+        return next;
+      });
+      if (deleteLogs) {
+        setQuestionLogs((prev) => {
+          const next = prev.filter((q) => q.sessionId !== sessionId);
+          saveQuestionLogsCache(plannerUserKey, next);
+          return next;
+        });
+      }
+      try {
+        const bundle = await apiDeleteQuestionSession(plannerUserKey, sessionId, deleteLogs);
+        handleSharedPlannerBundleChange(bundle);
+      } catch {
+        // mantém remoção local
+      }
+    },
+    [plannerUserKey, handleSharedPlannerBundleChange]
   );
 
   const handleLinkPendingToExistingEntry = useCallback(
@@ -3120,13 +3235,16 @@ export default function BancoPage() {
       <FloatingQuestionCounter
         disciplines={plannerDisciplines}
         questionLogs={questionLogs}
+        questionSessions={questionSessions}
         activeTimer={activeTimer}
         viewMode={counterViewMode}
         onChangeViewMode={setCounterViewMode}
         todayKey={todayDateKey}
         onLogQuestion={handleLogCounterQuestion}
-        onUndoLastLog={handleUndoCounterQuestion}
-        onSaveStandaloneActivity={handleSaveStandaloneCounterActivity}
+        onDeleteLog={handleDeleteCounterLog}
+        onClearActiveLogs={handleClearCounterLogs}
+        onSaveSession={handleSaveCounterSession}
+        onDeleteSession={handleDeleteCounterSession}
         onNotice={showAnswerNotice}
       />
 
