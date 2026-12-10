@@ -294,47 +294,59 @@ export function ImportJsonModal({ isOpen, onClose, onSuccess }: ImportJsonModalP
       const dupGran = new Map<string, number>();
       const dupTec = new Map<string, number>();
 
+      const chunkIds = (arr: string[], size = 100) => {
+        const out: string[][] = [];
+        for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+        return out;
+      };
+
       if (idsQc.length > 0) {
-        const { data: existingIdq, error: idqErr } = await supabasePublic
-          .from("questoes")
-          .select('id, "Idq"')
-          .in('"Idq"', idsQc);
-        if (!idqErr && existingIdq) {
-          for (const row of existingIdq) {
-            if ((row as any).Idq) dupQc.set(String((row as any).Idq), row.id);
+        for (const chunk of chunkIds(idsQc)) {
+          const { data: existingIdq, error: idqErr } = await supabasePublic
+            .from("questoes")
+            .select('id, "Idq"')
+            .in("Idq", chunk);
+          if (!idqErr && existingIdq) {
+            for (const row of existingIdq) {
+              if ((row as any).Idq) dupQc.set(String((row as any).Idq), row.id);
+            }
           }
-        }
-        const { data: existingQc, error: qcErr } = await supabasePublic
-          .from("questoes")
-          .select('id, "ID_Qconcursos"')
-          .in('"ID_Qconcursos"', idsQc);
-        if (!qcErr && existingQc) {
-          for (const row of existingQc) {
-            if (row["ID_Qconcursos"]) dupQc.set(String(row["ID_Qconcursos"]), row.id);
+          const { data: existingQc, error: qcErr } = await supabasePublic
+            .from("questoes")
+            .select('id, "ID_Qconcursos"')
+            .in("ID_Qconcursos", chunk);
+          if (!qcErr && existingQc) {
+            for (const row of existingQc) {
+              if (row["ID_Qconcursos"]) dupQc.set(String(row["ID_Qconcursos"]), row.id);
+            }
           }
         }
       }
 
       if (idsGran.length > 0) {
-        const { data: existingGran, error: granErr } = await supabasePublic
-          .from("questoes")
-          .select('id, "Idg"')
-          .in('"Idg"', idsGran);
-        if (!granErr && existingGran) {
-          for (const row of existingGran) {
-            if ((row as any).Idg) dupGran.set(String((row as any).Idg), row.id);
+        for (const chunk of chunkIds(idsGran)) {
+          const { data: existingGran, error: granErr } = await supabasePublic
+            .from("questoes")
+            .select('id, "Idg"')
+            .in("Idg", chunk);
+          if (!granErr && existingGran) {
+            for (const row of existingGran) {
+              if ((row as any).Idg) dupGran.set(String((row as any).Idg), row.id);
+            }
           }
         }
       }
 
       if (idsTec.length > 0) {
-        const { data: existingTec, error: tecErr } = await supabasePublic
-          .from("questoes")
-          .select('id, "Idtec"')
-          .in('"Idtec"', idsTec);
-        if (!tecErr && existingTec) {
-          for (const row of existingTec) {
-            if ((row as any).Idtec) dupTec.set(String((row as any).Idtec), row.id);
+        for (const chunk of chunkIds(idsTec)) {
+          const { data: existingTec, error: tecErr } = await supabasePublic
+            .from("questoes")
+            .select('id, "Idtec"')
+            .in("Idtec", chunk);
+          if (!tecErr && existingTec) {
+            for (const row of existingTec) {
+              if ((row as any).Idtec) dupTec.set(String((row as any).Idtec), row.id);
+            }
           }
         }
       }

@@ -263,17 +263,52 @@ export function normalizarQuestao(row: any): BancoQuestionComPath {
   };
 }
 
+const SUPABASE_PAGE_SIZE = 1000;
+
+export interface SupabaseErrorLike {
+  message?: string;
+  code?: string;
+  details?: string;
+  hint?: string;
+}
+
+export async function fetchAllSupabaseRows<T = Record<string, unknown>>(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: SupabaseErrorLike | null }>
+): Promise<{ data: T[]; error: SupabaseErrorLike | null }> {
+  const all: T[] = [];
+  let from = 0;
+
+  while (true) {
+    const to = from + SUPABASE_PAGE_SIZE - 1;
+    const { data, error } = await fetchPage(from, to);
+    if (error) {
+      return { data: all, error };
+    }
+    const batch = Array.isArray(data) ? data : [];
+    all.push(...batch);
+    if (batch.length < SUPABASE_PAGE_SIZE) {
+      break;
+    }
+    from += SUPABASE_PAGE_SIZE;
+  }
+
+  return { data: all, error: null };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
-// Buscar todas as questões (compatível com a tela atual)
+// Buscar todas as questões (compatível com a tela atual, sem limite de 1000 linhas)
 // ─────────────────────────────────────────────────────────────────────────────
 export async function fetchQuestoes(): Promise<BancoQuestionComPath[]> {
-  const { data, error } = await supabasePublic
-    .from('questoes')
-    .select('*')
-    .order('id', { ascending: true });
+  const { data, error } = await fetchAllSupabaseRows((from, to) =>
+    supabasePublic
+      .from('questoes')
+      .select('*')
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
 
   if (error) throw error;
-  return (data || []).map(normalizarQuestao);
+  return data.map(normalizarQuestao);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -295,27 +330,36 @@ export async function fetchQuestoesPorOrganizacao(
     ids = [orgId];
   }
 
-  const { data, error } = await supabasePublic
-    .from('questoes')
-    .select('*')
-    .in('organizacao_id', ids)
-    .order('id', { ascending: true });
+  if (ids.length === 0) return [];
+
+  const { data, error } = await fetchAllSupabaseRows((from, to) =>
+    supabasePublic
+      .from('questoes')
+      .select('*')
+      .in('organizacao_id', ids)
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
 
   if (error) throw error;
-  return (data || []).map(normalizarQuestao);
+  return data.map(normalizarQuestao);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Buscar lista plana de nós da hierarquia
+// Buscar lista plana de nós da hierarquia (sem limite de 1000 linhas)
 // ─────────────────────────────────────────────────────────────────────────────
 export async function fetchOrgNodes(): Promise<OrgNode[]> {
-  const { data, error } = await supabase
-    .from('organizacao_nos')
-    .select('id, nome, tipo, parent_id, ordem, created_at, updated_at')
-    .order('ordem', { ascending: true });
+  const { data, error } = await fetchAllSupabaseRows<OrgNode>((from, to) =>
+    supabase
+      .from('organizacao_nos')
+      .select('id, nome, tipo, parent_id, ordem, created_at, updated_at')
+      .order('ordem', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
 
   if (error) throw error;
-  return (data || []) as OrgNode[];
+  return data;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -380,8 +424,8 @@ export async function resolverCaminhoOrg(
         query = query.is('parent_id', null);
       }
 
-      const resBusca: any = await query.maybeSingle();
-      const found = resBusca?.data;
+      const resBusca: any = await query.order('ordem', { ascending: true }).limit(1);
+      const found = Array.isArray(resBusca?.data) ? resBusca.data[0] : resBusca?.data;
 
       if (found?.id) {
         const foundId: string = String(found.id);
@@ -436,15 +480,19 @@ export async function resolverCaminhoOrg(
 export async function detectarDuplicatasQconcursos(): Promise<
   { ID_Qconcursos: string; ids: number[] }[]
 > {
-  const { data, error } = await supabase
-    .from('questoes')
-    .select('id, "ID_Qconcursos"')
-    .not('"ID_Qconcursos"', 'is', null);
+  const { data, error } = await fetchAllSupabaseRows((from, to) =>
+    supabase
+      .from('questoes')
+      .select('id, "ID_Qconcursos"')
+      .not('"ID_Qconcursos"', 'is', null)
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
 
   if (error) throw error;
 
   const mapa = new Map<string, number[]>();
-  for (const row of data || []) {
+  for (const row of data) {
     const key = String(row['ID_Qconcursos']);
     if (!mapa.has(key)) mapa.set(key, []);
     mapa.get(key)!.push(row.id);

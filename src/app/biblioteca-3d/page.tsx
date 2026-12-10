@@ -28,7 +28,7 @@ import Book3DScene from "../../components/biblioteca/Book3DScene";
 import OpenBookReader from "../../components/biblioteca/OpenBookReader";
 import type { Caderno3DItem, Caso3DGroup } from "../../components/biblioteca/types";
 import { BOOK_PALETTES } from "../../components/biblioteca/bookTextureGenerator";
-import { normalizarQuestao } from "../../lib/questionService";
+import { fetchAllSupabaseRows, normalizarQuestao } from "../../lib/questionService";
 
 export default function Biblioteca3DPage() {
   const router = useRouter();
@@ -62,12 +62,15 @@ export default function Biblioteca3DPage() {
     try {
       let rawRows: any[] = [];
       if (isSupabaseConfigured) {
-        const { data: qData, error: qErr } = await supabasePublic
-          .from("questoes")
-          .select("*")
-          .order("id", { ascending: true });
+        const { data: qData, error: qErr } = await fetchAllSupabaseRows((from, to) =>
+          supabasePublic
+            .from("questoes")
+            .select("*")
+            .order("id", { ascending: true })
+            .range(from, to)
+        );
 
-        if (!qErr && Array.isArray(qData) && qData.length > 0) {
+        if (!qErr && qData.length > 0) {
           rawRows = qData;
         } else if (qErr && !isSupabaseFetchError(qErr)) {
           throw qErr;
@@ -132,17 +135,21 @@ export default function Biblioteca3DPage() {
     }
 
     try {
-      const { data, error } = await supabase
-        .from("historico_respostas")
-        .select("questao_id, resposta_usuario, correto, data, horario, status")
-        .eq("User", userId);
+      const { data, error } = await fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from("historico_respostas")
+          .select("questao_id, resposta_usuario, correto, data, horario, status")
+          .eq("User", userId)
+          .order("questao_id", { ascending: true })
+          .range(from, to)
+      );
 
       if (error) {
         buildFromRows(readLocal());
         return;
       }
 
-      buildFromRows(data || []);
+      buildFromRows(data);
     } catch {
       buildFromRows(readLocal());
     }

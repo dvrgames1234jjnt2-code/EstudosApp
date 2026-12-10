@@ -48,6 +48,7 @@ import QuestionResolver from "./QuestionResolver";
 import { supabase, supabasePublic } from "../../lib/supabase";
 import {
   compareQuestoesByOrdem,
+  fetchAllSupabaseRows,
   getQuestionIds,
   isQuestaoAnulada,
   matchesPlataforma,
@@ -2101,23 +2102,31 @@ export default function CadernosTab({
     });
   }, []);
 
-  // ── 1. Carregar nós da hierarquia (organizacao_nos) ──
+  // ── 1. Carregar nós da hierarquia (organizacao_nos, sem limite de 1000 linhas) ──
   const carregarNos = useCallback(async () => {
     try {
-      let res = await supabasePublic
-        .from("organizacao_nos")
-        .select("*")
-        .order("ordem", { ascending: true });
-
-      if (res.error && supabase) {
-        res = await supabase
+      let res = await fetchAllSupabaseRows<OrgNodeDB>((from, to) =>
+        supabasePublic
           .from("organizacao_nos")
           .select("*")
-          .order("ordem", { ascending: true });
+          .order("ordem", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
+
+      if (res.error && supabase) {
+        res = await fetchAllSupabaseRows<OrgNodeDB>((from, to) =>
+          supabase
+            .from("organizacao_nos")
+            .select("*")
+            .order("ordem", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to)
+        );
       }
 
-      if (!res.error && res.data) {
-        const loaded = res.data as OrgNodeDB[];
+      if (!res.error) {
+        const loaded = res.data;
         setDbNodes(loaded);
         onOrgNodesChanged?.(loaded);
       }
@@ -2127,10 +2136,15 @@ export default function CadernosTab({
   }, [onOrgNodesChanged]);
 
   useEffect(() => {
-    if (initialOrgNodes && initialOrgNodes.length > 0 && dbNodes.length === 0) {
-      setDbNodes(initialOrgNodes);
+    if (initialOrgNodes && initialOrgNodes.length > 0) {
+      setDbNodes((prev) => {
+        if (prev.length === initialOrgNodes.length && prev[0]?.id === initialOrgNodes[0]?.id && prev[prev.length - 1]?.id === initialOrgNodes[initialOrgNodes.length - 1]?.id) {
+          return prev;
+        }
+        return initialOrgNodes;
+      });
     }
-  }, [initialOrgNodes, dbNodes.length]);
+  }, [initialOrgNodes]);
 
   useEffect(() => {
     if (!initialOrgNodes || initialOrgNodes.length === 0) {
@@ -2360,8 +2374,14 @@ export default function CadernosTab({
     // Busca nós atuais de organizacao_nos para garantir hierarquia fresca
     let allNodes: { id: string | number; parent_id?: string | number | null }[] = [];
     try {
-      const res = await supabase.from("organizacao_nos").select("id, parent_id");
-      if (res.data) allNodes = res.data;
+      const res = await fetchAllSupabaseRows<{ id: string | number; parent_id?: string | number | null }>((from, to) =>
+        supabase
+          .from("organizacao_nos")
+          .select("id, parent_id")
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
+      if (!res.error && res.data.length > 0) allNodes = res.data;
     } catch (_) {
       allNodes = dbNodes;
     }

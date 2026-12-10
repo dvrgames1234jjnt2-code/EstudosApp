@@ -110,7 +110,7 @@ import {
   normalizeSimuladosConfig,
   type SimuladosConfig,
 } from "../../lib/simuladosConfig";
-import { normalizarQuestao, sortQuestoesByOrdem, isQuestaoAnulada } from "../../lib/questionService";
+import { fetchAllSupabaseRows, normalizarQuestao, sortQuestoesByOrdem, isQuestaoAnulada } from "../../lib/questionService";
 import { PWAInstallButton } from "../../components/PWAInstallButton";
 
 const QuestionsTable = dynamic(() => import("../../components/banco/QuestionsTable"), { ssr: false });
@@ -408,11 +408,19 @@ export default function BancoPage() {
   const fetchOrgNodes = useCallback(async () => {
     if (!isSupabaseConfigured) return;
     try {
-      const { data } = await supabase
-        .from("organizacao_nos")
-        .select("*")
-        .order("ordem", { ascending: true });
-      if (data) setOrgNodes(data);
+      const { data, error } = await fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from("organizacao_nos")
+          .select("*")
+          .order("ordem", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
+      if (!error && data.length > 0) {
+        setOrgNodes(data);
+      } else if (!error) {
+        setOrgNodes([]);
+      }
     } catch (err) {
       if (!isSupabaseFetchError(err)) {
         console.error("Erro ao carregar nós de organização:", err);
@@ -1482,11 +1490,14 @@ export default function BancoPage() {
     try {
       let rawRows: any[] = [];
       if (isSupabaseConfigured) {
-        const { data, error } = await supabasePublic
-          .from("questoes")
-          .select("*")
-          .order("id", { ascending: true });
-        if (!error && Array.isArray(data) && data.length > 0) {
+        const { data, error } = await fetchAllSupabaseRows((from, to) =>
+          supabasePublic
+            .from("questoes")
+            .select("*")
+            .order("id", { ascending: true })
+            .range(from, to)
+        );
+        if (!error && data.length > 0) {
           rawRows = data;
         } else if (error && !isSupabaseFetchError(error)) {
           throw error;
@@ -1568,17 +1579,25 @@ export default function BancoPage() {
     }
 
     try {
-      let { data, error } = await supabase
-        .from("historico_respostas")
-        .select("id, questao_id, resposta_usuario, correto, data, horario, status, classificacao, created_at")
-        .eq("User", userId);
+      let { data, error } = await fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from("historico_respostas")
+          .select("id, questao_id, resposta_usuario, correto, data, horario, status, classificacao, created_at")
+          .eq("User", userId)
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
 
       if (error && isMissingSupabaseColumnError(error)) {
-        const fallback = await supabase
-          .from("historico_respostas")
-          .select("questao_id, resposta_usuario, correto, data, horario, status")
-          .eq("User", userId);
-        data = (fallback.data ?? []) as any;
+        const fallback = await fetchAllSupabaseRows((from, to) =>
+          supabase
+            .from("historico_respostas")
+            .select("questao_id, resposta_usuario, correto, data, horario, status")
+            .eq("User", userId)
+            .order("questao_id", { ascending: true })
+            .range(from, to)
+        );
+        data = fallback.data as any;
         error = fallback.error;
       }
 
@@ -1625,10 +1644,14 @@ export default function BancoPage() {
     }
 
     try {
-      const { data, error } = await supabase
-        .from("duvidas")
-        .select("questao_id")
-        .eq("user_id", userId);
+      const { data, error } = await fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from("duvidas")
+          .select("questao_id")
+          .eq("user_id", userId)
+          .order("questao_id", { ascending: true })
+          .range(from, to)
+      );
       if (error) {
         if (isMissingTableError(error) || isSupabaseFetchError(error)) {
           setDuvidas(readLocalDuvidas());
@@ -1722,10 +1745,14 @@ export default function BancoPage() {
     }
 
     try {
-      const { data, error } = await supabase
-        .from("questao_classificacoes")
-        .select("questao_id, classificacao")
-        .eq("user_id", userId);
+      const { data, error } = await fetchAllSupabaseRows((from, to) =>
+        supabase
+          .from("questao_classificacoes")
+          .select("questao_id, classificacao")
+          .eq("user_id", userId)
+          .order("questao_id", { ascending: true })
+          .range(from, to)
+      );
       if (error) {
         if (isMissingTableError(error) || isSupabaseFetchError(error)) {
           setUserDifficulties(readLocalDiffs());

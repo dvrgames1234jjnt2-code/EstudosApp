@@ -38,6 +38,7 @@ import {
   type CreateStudyEntryInput,
 } from '@/services/studyPlannerClient';
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
+import { fetchAllSupabaseRows } from '@/lib/questionService';
 import { isSupabaseConfigured, isSupabaseFetchError, supabasePublic } from '@/lib/supabase';
 import StudyIntelligentTimer, {
   PendingCompletionDialog,
@@ -199,9 +200,15 @@ export default function StudyPlannerTab({
     let rows: { Materia?: unknown; Disciplina?: unknown }[] = [];
 
     if (isSupabaseConfigured) {
-      const { data, error } = await supabasePublic.from('questoes').select('Materia');
-      if (!error && Array.isArray(data) && data.length > 0) {
-        rows = data as { Materia?: unknown }[];
+      const { data, error } = await fetchAllSupabaseRows<{ Materia?: unknown; Disciplina?: unknown }>((from, to) =>
+        supabasePublic
+          .from('questoes')
+          .select('Materia')
+          .order('id', { ascending: true })
+          .range(from, to)
+      );
+      if (!error && data.length > 0) {
+        rows = data;
       } else if (error && !isSupabaseFetchError(error)) {
         throw new Error(error.message || 'Erro ao buscar matérias do banco.');
       }

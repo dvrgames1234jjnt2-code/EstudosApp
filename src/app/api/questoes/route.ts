@@ -14,13 +14,30 @@ export async function GET() {
       const sb = createClient(url, key, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
-      const { data, error } = await sb
-        .from('questoes')
-        .select('*')
-        .order('id', { ascending: true });
+      const allRows: any[] = [];
+      const pageSize = 1000;
+      let from = 0;
+      let fetchErr: any = null;
 
-      if (!error && Array.isArray(data) && data.length > 0) {
-        return NextResponse.json({ questions: data, source: 'supabase' });
+      while (true) {
+        const { data, error } = await sb
+          .from('questoes')
+          .select('*')
+          .order('id', { ascending: true })
+          .range(from, from + pageSize - 1);
+
+        if (error) {
+          fetchErr = error;
+          break;
+        }
+        const batch = Array.isArray(data) ? data : [];
+        allRows.push(...batch);
+        if (batch.length < pageSize) break;
+        from += pageSize;
+      }
+
+      if (!fetchErr && allRows.length > 0) {
+        return NextResponse.json({ questions: allRows, source: 'supabase' });
       }
     } catch {
       // Fall back to bundled local question bank
