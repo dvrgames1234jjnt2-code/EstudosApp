@@ -27,6 +27,7 @@ import {
   formatDateBrShort,
   formatDurationSeconds,
   getActivityTopics,
+  getActivityWeakPoints,
   getDisciplineColorMeta,
   getMoodMeta,
   getNextAvailableDisciplineColor,
@@ -1348,6 +1349,7 @@ export default function StudyBenchWorkspace({
                   const disc = disciplines.find((d) => d.id === act.disciplineId);
                   const blockMeta = getStudyBlockMeta(act.blockType);
                   const actTopics = getActivityTopics(act);
+                  const actWeakPoints = getActivityWeakPoints(act);
                   const durationSec = act.durationSeconds || 0;
                   const hasDuration = durationSec > 0;
                   const mins = Math.round(durationSec / 60);
@@ -1421,6 +1423,14 @@ export default function StudyBenchWorkspace({
                                   )
                                   .join(' · ')
                               : `${actTopics.length} assuntos`}
+                          </span>
+                        )}
+                        {actWeakPoints.length > 0 && (
+                          <span
+                            className="block text-[10px] text-amber-300/80 truncate"
+                            title={`Pontos fracos: ${actWeakPoints.join(' · ')}`}
+                          >
+                            Pontos fracos: {actWeakPoints.join(' · ')}
                           </span>
                         )}
                       </td>

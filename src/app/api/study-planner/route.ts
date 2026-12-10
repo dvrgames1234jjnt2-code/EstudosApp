@@ -14,6 +14,7 @@ import {
   getDisciplineColorMeta,
   getNextAvailableDisciplineColor,
   getStatusMeta,
+  normalizeTopicNames,
   STUDY_DIFFICULTY_OPTIONS,
   STUDY_MOOD_OPTIONS,
   STUDY_STATUS_OPTIONS,
@@ -34,6 +35,7 @@ import {
   type StudyPlanOrganizationMode,
   type StudyPlanScheduleItem,
   type StudyPlanStatus,
+  type StudyQuestionLogItem,
   type StudySessionActionType,
   type StudyTimeSession,
   type TimerMode,
@@ -48,6 +50,7 @@ interface StudyPlannerStoreData {
   plansByUser?: Record<string, StudyPlan[]>;
   activePlanIdByUser?: Record<string, string | null>;
   activitiesByUser?: Record<string, StudyActivityRecord[]>;
+  questionLogsByUser?: Record<string, StudyQuestionLogItem[]>;
 }
 
 const DATA_DIR = path.join(process.cwd(), '.data');
@@ -287,13 +290,10 @@ function sanitizeDiscipline(raw: Partial<StudyDiscipline>): StudyDiscipline {
       ? raw.coverStyle
       : 'classic';
   const subjects = Array.isArray(raw.subjects)
-    ? Array.from(
-        new Set(
-          raw.subjects
-            .map((s) => String(s ?? '').trim().slice(0, 140))
-            .filter(Boolean)
-        )
-      )
+    ? normalizeTopicNames(raw.subjects.map((s) => String(s ?? '').slice(0, 140)))
+    : [];
+  const weakPoints = Array.isArray(raw.weakPoints)
+    ? normalizeTopicNames(raw.weakPoints.map((w) => String(w ?? '').slice(0, 140))).slice(0, 80)
     : [];
   const coverImageUrl =
     typeof raw.coverImageUrl === 'string' && raw.coverImageUrl.trim()
@@ -309,6 +309,7 @@ function sanitizeDiscipline(raw: Partial<StudyDiscipline>): StudyDiscipline {
     hideCoverTitle: Boolean(raw.hideCoverTitle),
     archived: Boolean(raw.archived),
     subjects,
+    weakPoints,
     createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso,
     updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : nowIso,
   };
@@ -423,6 +424,12 @@ function sanitizeActivityRecord(raw: Partial<StudyActivityRecord>): StudyActivit
           .slice(0, 280)
       : 'Estudo livre');
 
+  const weakPoints = Array.isArray(raw.weakPoints)
+    ? normalizeTopicNames(
+        raw.weakPoints.map((w) => String(w ?? '').slice(0, 140))
+      ).slice(0, 25)
+    : [];
+
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : makeId('act'),
     planId: typeof raw.planId === 'string' && raw.planId ? raw.planId : null,
@@ -441,6 +448,7 @@ function sanitizeActivityRecord(raw: Partial<StudyActivityRecord>): StudyActivit
     startedAt: typeof raw.startedAt === 'string' && raw.startedAt ? raw.startedAt : nowIso,
     endedAt: typeof raw.endedAt === 'string' && raw.endedAt ? raw.endedAt : nowIso,
     notes: raw.notes ? String(raw.notes).trim().slice(0, 500) : undefined,
+    ...(weakPoints.length > 0 ? { weakPoints } : {}),
     cycleRound:
       raw.cycleRound !== undefined && raw.cycleRound !== null
         ? Math.max(1, Math.round(Number(raw.cycleRound) || 1))
@@ -466,6 +474,34 @@ function sortActivities(list: StudyActivityRecord[]): StudyActivityRecord[] {
   });
 }
 
+function sanitizeQuestionLogItem(raw: Partial<StudyQuestionLogItem>): StudyQuestionLogItem {
+  const nowIso = new Date().toISOString();
+  const topicRaw = typeof raw.topic === 'string' ? raw.topic.trim().slice(0, 140) : '';
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : makeId('qlog'),
+    disciplineId: String(raw.disciplineId ?? '').trim(),
+    disciplineName: String(raw.disciplineName ?? '').trim().slice(0, 120) || 'Geral',
+    ...(topicRaw ? { topic: topicRaw } : {}),
+    isCorrect: Boolean(raw.isCorrect),
+    timerSessionId:
+      typeof raw.timerSessionId === 'string' && raw.timerSessionId.trim()
+        ? raw.timerSessionId.trim()
+        : null,
+    activityId:
+      typeof raw.activityId === 'string' && raw.activityId.trim()
+        ? raw.activityId.trim()
+        : null,
+    dateKey: sanitizeDateKey(raw.dateKey) || getTodayDateKey(),
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso,
+  };
+}
+
+function sortQuestionLogs(list: StudyQuestionLogItem[]): StudyQuestionLogItem[] {
+  return [...list]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 2000);
+}
+
 function buildUserBundle(store: StudyPlannerStoreData, userId: string) {
   return {
     entries: sortEntries(store.byUser[userId] ?? []),
@@ -478,6 +514,7 @@ function buildUserBundle(store: StudyPlannerStoreData, userId: string) {
     ),
     activePlanId: store.activePlanIdByUser?.[userId] ?? null,
     activities: sortActivities(store.activitiesByUser?.[userId] ?? []),
+    questionLogs: sortQuestionLogs(store.questionLogsByUser?.[userId] ?? []),
   };
 }
 
@@ -488,6 +525,7 @@ function parseStoreObject(parsed: Partial<StudyPlannerStoreData>): StudyPlannerS
   const plansByUser: Record<string, StudyPlan[]> = {};
   const activePlanIdByUser: Record<string, string | null> = {};
   const activitiesByUser: Record<string, StudyActivityRecord[]> = {};
+  const questionLogsByUser: Record<string, StudyQuestionLogItem[]> = {};
 
   if (parsed && parsed.byUser && typeof parsed.byUser === 'object') {
     for (const [uid, list] of Object.entries(parsed.byUser)) {
@@ -534,6 +572,16 @@ function parseStoreObject(parsed: Partial<StudyPlannerStoreData>): StudyPlannerS
       }
     }
   }
+  if (parsed && parsed.questionLogsByUser && typeof parsed.questionLogsByUser === 'object') {
+    for (const [uid, list] of Object.entries(parsed.questionLogsByUser)) {
+      const cleanUid = sanitizeUserId(uid);
+      if (Array.isArray(list)) {
+        questionLogsByUser[cleanUid] = sortQuestionLogs(
+          list.map((q) => sanitizeQuestionLogItem(q))
+        );
+      }
+    }
+  }
 
   return {
     byUser,
@@ -542,6 +590,7 @@ function parseStoreObject(parsed: Partial<StudyPlannerStoreData>): StudyPlannerS
     plansByUser,
     activePlanIdByUser,
     activitiesByUser,
+    questionLogsByUser,
   };
 }
 
@@ -574,7 +623,8 @@ function userHasAnyDataInStore(store: StudyPlannerStoreData, userId: string): bo
   const disciplines = store.disciplinesByUser?.[userId]?.length ?? 0;
   const plans = store.plansByUser?.[userId]?.length ?? 0;
   const activities = store.activitiesByUser?.[userId]?.length ?? 0;
-  return entries + cycleCount + disciplines + plans + activities > 0;
+  const questionLogs = store.questionLogsByUser?.[userId]?.length ?? 0;
+  return entries + cycleCount + disciplines + plans + activities + questionLogs > 0;
 }
 
 async function hydrateUserFromRemoteIfNeeded(
@@ -614,12 +664,14 @@ async function hydrateUserFromRemoteIfNeeded(
       plans?: Partial<StudyPlan>[];
       activePlanId?: string | null;
       activities?: Partial<StudyActivityRecord>[];
+      questionLogs?: Partial<StudyQuestionLogItem>[];
     };
 
     if (!store.disciplinesByUser) store.disciplinesByUser = {};
     if (!store.plansByUser) store.plansByUser = {};
     if (!store.activePlanIdByUser) store.activePlanIdByUser = {};
     if (!store.activitiesByUser) store.activitiesByUser = {};
+    if (!store.questionLogsByUser) store.questionLogsByUser = {};
 
     if (Array.isArray(remote.entries)) {
       store.byUser[userId] = remote.entries.map((item) => sanitizeEntry(item, userId));
@@ -643,6 +695,11 @@ async function hydrateUserFromRemoteIfNeeded(
         remote.activities.map((a) => sanitizeActivityRecord(a))
       );
     }
+    if (Array.isArray(remote.questionLogs)) {
+      store.questionLogsByUser[userId] = sortQuestionLogs(
+        remote.questionLogs.map((q) => sanitizeQuestionLogItem(q))
+      );
+    }
   } catch {
     // ignore remote hydration failure
   }
@@ -662,6 +719,7 @@ async function readStore(userId?: string): Promise<StudyPlannerStoreData> {
         plansByUser: {},
         activePlanIdByUser: {},
         activitiesByUser: {},
+        questionLogsByUser: {},
       };
     }
   }
@@ -1031,6 +1089,7 @@ export async function POST(req: NextRequest) {
       if (!store.plansByUser) store.plansByUser = {};
       if (!store.activePlanIdByUser) store.activePlanIdByUser = {};
       if (!store.activitiesByUser) store.activitiesByUser = {};
+      if (!store.questionLogsByUser) store.questionLogsByUser = {};
 
       if ((store.disciplinesByUser[userId] ?? []).length === 0 && Array.isArray(body.disciplines) && body.disciplines.length > 0) {
         const sanitizedDiscs = body.disciplines.map((d) =>
@@ -1055,6 +1114,11 @@ export async function POST(req: NextRequest) {
           body.activities.map((a) => sanitizeActivityRecord(a as Partial<StudyActivityRecord>))
         );
       }
+      if ((store.questionLogsByUser[userId] ?? []).length === 0 && Array.isArray(body.questionLogs) && body.questionLogs.length > 0) {
+        store.questionLogsByUser[userId] = sortQuestionLogs(
+          body.questionLogs.map((q) => sanitizeQuestionLogItem(q as Partial<StudyQuestionLogItem>))
+        );
+      }
 
       await writeStore(store, userId);
       return NextResponse.json(buildUserBundle(store, userId));
@@ -1067,10 +1131,12 @@ export async function POST(req: NextRequest) {
     if (!store.plansByUser) store.plansByUser = {};
     if (!store.activePlanIdByUser) store.activePlanIdByUser = {};
     if (!store.activitiesByUser) store.activitiesByUser = {};
+    if (!store.questionLogsByUser) store.questionLogsByUser = {};
 
     const currentDisciplines = [...(store.disciplinesByUser[userId] ?? [])];
     const currentPlans = [...(store.plansByUser[userId] ?? [])];
     const currentActivities = [...(store.activitiesByUser[userId] ?? [])];
+    const currentQuestionLogs = [...(store.questionLogsByUser[userId] ?? [])];
     const normalizeName = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 
     const attachDisciplineToPlan = (plansList: StudyPlan[], targetPlanId: string | null, discId: string): StudyPlan[] => {
@@ -1429,6 +1495,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ plan: updated, ...buildUserBundle(store, userId) });
     }
 
+    const syncWeakPointsToDiscipline = (discId: string, activityWeakPoints?: string[]) => {
+      if (!discId || !activityWeakPoints || activityWeakPoints.length === 0) return;
+      const dIdx = currentDisciplines.findIndex((d) => d.id === discId);
+      if (dIdx < 0) return;
+      const prevDisc = currentDisciplines[dIdx];
+      const merged = normalizeTopicNames([
+        ...(prevDisc.weakPoints ?? []),
+        ...activityWeakPoints,
+      ]).slice(0, 80);
+      if (merged.length !== (prevDisc.weakPoints ?? []).length) {
+        currentDisciplines[dIdx] = {
+          ...prevDisc,
+          weakPoints: merged,
+          updatedAt: nowIso,
+        };
+        if (!store.disciplinesByUser) {
+          store.disciplinesByUser = {};
+        }
+        store.disciplinesByUser[userId] = currentDisciplines;
+      }
+    };
+
     if (action === 'createActivityRecord') {
       const payload = (body.activity ?? {}) as Partial<StudyActivityRecord>;
       const plannedDate = sanitizeDateKey(payload.plannedDate);
@@ -1441,6 +1529,7 @@ export async function POST(req: NextRequest) {
         createdAt: nowIso,
       });
       store.activitiesByUser[userId] = sortActivities([activity, ...currentActivities]);
+      syncWeakPointsToDiscipline(activity.disciplineId, activity.weakPoints);
       await writeStore(store, userId);
       return NextResponse.json({ activity, ...buildUserBundle(store, userId) });
     }
@@ -1461,6 +1550,7 @@ export async function POST(req: NextRequest) {
       });
       currentActivities[idx] = updated;
       store.activitiesByUser[userId] = sortActivities(currentActivities);
+      syncWeakPointsToDiscipline(updated.disciplineId, updated.weakPoints);
       await writeStore(store, userId);
       return NextResponse.json({ activity: updated, ...buildUserBundle(store, userId) });
     }
@@ -1471,6 +1561,46 @@ export async function POST(req: NextRequest) {
         currentActivities.filter((a) => a.id !== activityId)
       );
       await writeStore(store, userId);
+      return NextResponse.json(buildUserBundle(store, userId));
+    }
+
+    if (action === 'logQuestionAttempt') {
+      const payload = (body.questionLog ?? {}) as Partial<StudyQuestionLogItem>;
+      const questionLog = sanitizeQuestionLogItem({
+        ...payload,
+        id: typeof payload.id === 'string' && payload.id.trim() ? payload.id.trim() : makeId('qlog'),
+        dateKey: sanitizeDateKey(payload.dateKey) || clientTodayKey,
+        createdAt: nowIso,
+      });
+      store.questionLogsByUser[userId] = sortQuestionLogs([questionLog, ...currentQuestionLogs]);
+      await writeStore(store, userId);
+      return NextResponse.json({ questionLog, ...buildUserBundle(store, userId) });
+    }
+
+    if (action === 'deleteQuestionLogAttempt') {
+      const logId = String(body.logId ?? '');
+      store.questionLogsByUser[userId] = sortQuestionLogs(
+        currentQuestionLogs.filter((q) => q.id !== logId)
+      );
+      await writeStore(store, userId);
+      return NextResponse.json(buildUserBundle(store, userId));
+    }
+
+    if (action === 'linkQuestionLogsToActivity') {
+      const logIds = Array.isArray(body.logIds)
+        ? new Set(body.logIds.map((id) => String(id)))
+        : new Set<string>();
+      const activityId = typeof body.activityId === 'string' && body.activityId.trim()
+        ? body.activityId.trim()
+        : null;
+      if (logIds.size > 0 && activityId) {
+        store.questionLogsByUser[userId] = sortQuestionLogs(
+          currentQuestionLogs.map((q) =>
+            logIds.has(q.id) ? { ...q, activityId } : q
+          )
+        );
+        await writeStore(store, userId);
+      }
       return NextResponse.json(buildUserBundle(store, userId));
     }
 

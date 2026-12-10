@@ -56,30 +56,47 @@ import {
   type ActiveTimerState,
   type CompletedPendingSession,
   type PomodoroPhase,
+  type StudyActivityRecord,
   type StudyActivityTopicAllocation,
   type StudyCycleConfig,
+  type StudyDiscipline,
+  type StudyPlan,
   type StudyPlanEntry,
   type StudyPlanStatus,
+  type StudyQuestionLogItem,
   type StudyTimeSession,
 } from "../../types/studyPlanner";
 import {
   apiAdvanceCycleIndex,
   apiChangeStudyStatus,
+  apiCreateActivityRecord,
   apiCreateStudyEntry,
+  apiDeleteQuestionLogAttempt,
   apiDeleteStudyEntry,
+  apiLinkQuestionLogsToActivity,
+  apiLogQuestionAttempt,
   apiLogStudySession,
   apiSaveStudyCycleConfig,
   apiUpdateStudyEntry,
   fetchStudyPlannerBundle,
+  readActivePlanIdCache,
   readActiveTimerState,
+  readActivitiesCache,
+  readDisciplinesCache,
   readPendingCompletedSession,
+  readPlansCache,
+  readQuestionLogsCache,
   readStudyCycleCache,
   readStudyPlannerCache,
   saveActiveTimerState,
   savePendingCompletedSession,
+  saveQuestionLogsCache,
   saveStudyCycleCache,
   type CreateStudyEntryInput,
 } from "../../services/studyPlannerClient";
+import FloatingQuestionCounter, {
+  type CounterViewMode,
+} from "../../components/banco/FloatingQuestionCounter";
 import { type StartIntelligentTimerOptions } from "../../components/banco/StudyIntelligentTimer";
 import {
   DEFAULT_SIMULADOS_CONFIG,
@@ -305,6 +322,12 @@ export default function BancoPage() {
   const [studyEntries, setStudyEntries] = useState<StudyPlanEntry[]>([]);
   const [cycleConfig, setCycleConfig] = useState<StudyCycleConfig>(DEFAULT_STUDY_CYCLE_CONFIG);
   const [loadingStudyEntries, setLoadingStudyEntries] = useState(false);
+  const [plannerDisciplines, setPlannerDisciplines] = useState<StudyDiscipline[]>([]);
+  const [plannerPlans, setPlannerPlans] = useState<StudyPlan[]>([]);
+  const [plannerActivePlanId, setPlannerActivePlanId] = useState<string | null>(null);
+  const [plannerActivities, setPlannerActivities] = useState<StudyActivityRecord[]>([]);
+  const [questionLogs, setQuestionLogs] = useState<StudyQuestionLogItem[]>([]);
+  const [counterViewMode, setCounterViewMode] = useState<CounterViewMode>("collapsed");
   const [activeTimer, setActiveTimer] = useState<ActiveTimerState | null>(null);
   const [pendingCompletion, setPendingCompletion] = useState<CompletedPendingSession | null>(null);
   const countdownChimePlayedRef = useRef<string | null>(null);
@@ -448,11 +471,38 @@ export default function BancoPage() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchStudyPlannerBundle(plannerUserKey).then(({ entries, cycleConfig: loadedCycle }) => {
+    fetchStudyPlannerBundle(plannerUserKey).then((bundle) => {
       if (cancelled) return;
-      setStudyEntries(entries);
-      setCycleConfig(loadedCycle);
-      setActiveTimer(readActiveTimerState(plannerUserKey));
+      setStudyEntries(bundle.entries);
+      setCycleConfig(bundle.cycleConfig);
+      setPlannerDisciplines(
+        Array.isArray(bundle.disciplines)
+          ? bundle.disciplines
+          : readDisciplinesCache(plannerUserKey)
+      );
+      setPlannerPlans(
+        Array.isArray(bundle.plans) ? bundle.plans : readPlansCache(plannerUserKey)
+      );
+      setPlannerActivePlanId(
+        bundle.activePlanId !== undefined
+          ? bundle.activePlanId ?? null
+          : readActivePlanIdCache(plannerUserKey)
+      );
+      setPlannerActivities(
+        Array.isArray(bundle.activities)
+          ? bundle.activities
+          : readActivitiesCache(plannerUserKey)
+      );
+      setQuestionLogs(
+        Array.isArray(bundle.questionLogs)
+          ? bundle.questionLogs
+          : readQuestionLogsCache(plannerUserKey)
+      );
+      const restoredTimer = readActiveTimerState(plannerUserKey);
+      setActiveTimer(restoredTimer);
+      if (restoredTimer && !restoredTimer.isPaused) {
+        setCounterViewMode((prev) => (prev === "collapsed" ? "compact" : prev));
+      }
       setPendingCompletion(readPendingCompletedSession(plannerUserKey));
       setLoadingStudyEntries(false);
     });
@@ -577,6 +627,8 @@ export default function BancoPage() {
       };
       setActiveTimer(timer);
       saveActiveTimerState(plannerUserKey, timer);
+      // Ativa sutilmente o contador rápido de questões vinculado à disciplina/tópico do cronômetro
+      setCounterViewMode((prev) => (prev === "expanded" ? "expanded" : "compact"));
     },
     [plannerUserKey]
   );
@@ -969,6 +1021,12 @@ export default function BancoPage() {
           : distributeSecondsAcrossTopics(topicItems, activeSeconds)
         : undefined;
 
+    const sessionQuestionLogs = questionLogs.filter(
+      (q) => q.timerSessionId === activeTimer.sessionId
+    );
+    const loggedDone = sessionQuestionLogs.length;
+    const loggedCorrect = sessionQuestionLogs.filter((q) => q.isCorrect).length;
+
     const completedSession: StudyTimeSession = {
       id: activeTimer.sessionId,
       actionType: activeTimer.actionType,
@@ -986,6 +1044,8 @@ export default function BancoPage() {
         activeTimer.mode === "pomodoro" ? activeTimer.pomodoroShortBreakMinutes : undefined,
       pomodoroCyclesCompleted:
         activeTimer.mode === "pomodoro" ? activeTimer.pomodoroCyclesCompleted : undefined,
+      questionsDone: loggedDone > 0 ? loggedDone : undefined,
+      questionsCorrect: loggedDone > 0 ? loggedCorrect : undefined,
       discipline: activeTimer.discipline,
       subjectHint:
         topicItems.length > 0
@@ -1009,18 +1069,142 @@ export default function BancoPage() {
       topicItems: topicItems.length > 0 ? topicItems : undefined,
       topicAllocations,
       hasLiveTopicTracking,
+      loggedQuestionsDone: loggedDone > 0 ? loggedDone : undefined,
+      loggedQuestionsCorrect: loggedDone > 0 ? loggedCorrect : undefined,
     };
 
     setActiveTimer(null);
     saveActiveTimerState(plannerUserKey, null);
     setPendingCompletion(pending);
     savePendingCompletedSession(plannerUserKey, pending);
-  }, [activeTimer, plannerUserKey]);
+  }, [activeTimer, plannerUserKey, questionLogs]);
 
   const handleCancelStudyTimer = useCallback(() => {
     setActiveTimer(null);
     saveActiveTimerState(plannerUserKey, null);
   }, [plannerUserKey]);
+
+  const handleSharedPlannerBundleChange = useCallback(
+    (bundle: {
+      disciplines?: StudyDiscipline[];
+      plans?: StudyPlan[];
+      activePlanId?: string | null;
+      activities?: StudyActivityRecord[];
+      questionLogs?: StudyQuestionLogItem[];
+    }) => {
+      if (Array.isArray(bundle.disciplines)) setPlannerDisciplines(bundle.disciplines);
+      if (Array.isArray(bundle.plans)) setPlannerPlans(bundle.plans);
+      if (bundle.activePlanId !== undefined) setPlannerActivePlanId(bundle.activePlanId ?? null);
+      if (Array.isArray(bundle.activities)) setPlannerActivities(bundle.activities);
+      if (Array.isArray(bundle.questionLogs)) setQuestionLogs(bundle.questionLogs);
+    },
+    []
+  );
+
+  const todayDateKey = useMemo(() => formatLocalDateKey(new Date()), []);
+
+  const handleLogCounterQuestion = useCallback(
+    async (input: {
+      disciplineId: string;
+      disciplineName: string;
+      topic?: string;
+      isCorrect: boolean;
+      timerSessionId?: string | null;
+      activityId?: string | null;
+    }) => {
+      const localId = `qlog_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      const nowIso = new Date().toISOString();
+      const dateKey = formatLocalDateKey(new Date());
+      const optimistic: StudyQuestionLogItem = {
+        id: localId,
+        disciplineId: input.disciplineId,
+        disciplineName: input.disciplineName,
+        ...(input.topic ? { topic: input.topic } : {}),
+        isCorrect: input.isCorrect,
+        timerSessionId: input.timerSessionId ?? null,
+        activityId: input.activityId ?? null,
+        dateKey,
+        createdAt: nowIso,
+      };
+      setQuestionLogs((prev) => {
+        const next = [optimistic, ...prev];
+        saveQuestionLogsCache(plannerUserKey, next);
+        return next;
+      });
+      try {
+        const bundle = await apiLogQuestionAttempt(plannerUserKey, optimistic);
+        if (Array.isArray(bundle.questionLogs)) {
+          setQuestionLogs(bundle.questionLogs);
+        }
+      } catch {
+        // mantém cache local caso offline
+      }
+    },
+    [plannerUserKey]
+  );
+
+  const handleUndoCounterQuestion = useCallback(
+    async (logId: string) => {
+      setQuestionLogs((prev) => {
+        const next = prev.filter((q) => q.id !== logId);
+        saveQuestionLogsCache(plannerUserKey, next);
+        return next;
+      });
+      try {
+        const bundle = await apiDeleteQuestionLogAttempt(plannerUserKey, logId);
+        if (Array.isArray(bundle.questionLogs)) {
+          setQuestionLogs(bundle.questionLogs);
+        }
+      } catch {
+        // mantém remoção local
+      }
+    },
+    [plannerUserKey]
+  );
+
+  const handleSaveStandaloneCounterActivity = useCallback(
+    async (input: {
+      disciplineId: string;
+      disciplineName: string;
+      topic?: string;
+      questionsDone: number;
+      questionsCorrect: number;
+      logIds: string[];
+    }) => {
+      const nowIso = new Date().toISOString();
+      const dateKey = formatLocalDateKey(new Date());
+      const created = await apiCreateActivityRecord(plannerUserKey, {
+        planId: plannerActivePlanId,
+        disciplineId: input.disciplineId,
+        disciplineName: input.disciplineName,
+        subject: input.topic?.trim() || "Prática de questões",
+        ...(input.topic?.trim()
+          ? { topics: [{ name: input.topic.trim(), durationSeconds: 60 }] }
+          : {}),
+        blockType: "questoes",
+        durationSeconds: 60,
+        pausedSeconds: 0,
+        mood: "disciplinado",
+        plannedDate: null,
+        actualDate: dateKey,
+        startedAt: nowIso,
+        endedAt: nowIso,
+        questionsDone: input.questionsDone,
+        questionsCorrect: input.questionsCorrect,
+      });
+      handleSharedPlannerBundleChange(created);
+      const createdId = created.activity?.id;
+      if (createdId && input.logIds.length > 0) {
+        const linked = await apiLinkQuestionLogsToActivity(
+          plannerUserKey,
+          input.logIds,
+          createdId
+        );
+        handleSharedPlannerBundleChange(linked);
+      }
+    },
+    [plannerUserKey, plannerActivePlanId, handleSharedPlannerBundleChange]
+  );
 
   const handleLinkPendingToExistingEntry = useCallback(
     async (entryId: string, enrichedSession: StudyTimeSession, advanceCycle: boolean) => {
@@ -2480,10 +2664,10 @@ export default function BancoPage() {
         <aside
           aria-label="Navegação principal"
           className={`hidden md:flex shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] bg-[#16171b] border-r border-white/[0.06] flex-col select-none transition-[width] duration-200 ${
-            sidebarSlim ? "w-[54px]" : "w-[186px]"
+            sidebarSlim ? "w-[46px]" : "w-[152px]"
           }`}
         >
-          <nav className="flex flex-col gap-0.5 p-2 flex-1 overflow-y-auto no-scrollbar">
+          <nav className="flex flex-col gap-0.5 p-1.5 flex-1 overflow-y-auto no-scrollbar">
             {navTabs.map((tab) => {
               const Icon = tab.icon;
               const isSelected = effectiveTab === tab.id;
@@ -2501,8 +2685,8 @@ export default function BancoPage() {
                     disabled={isDisabled}
                     title={sidebarSlim ? tab.label : undefined}
                     aria-current={isSelected ? "page" : undefined}
-                    className={`group/item h-8 rounded-lg flex items-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed shrink-0 whitespace-nowrap ${
-                      sidebarSlim ? "justify-center px-0" : "px-2.5 gap-2"
+                    className={`group/item h-7.5 rounded-lg flex items-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed shrink-0 whitespace-nowrap ${
+                      sidebarSlim ? "justify-center px-0" : "px-2 gap-1.5"
                     } ${
                       isSelected
                         ? "bg-blue-500/15 text-blue-200 border border-blue-400/25"
@@ -2510,7 +2694,7 @@ export default function BancoPage() {
                     }`}
                   >
                     <Icon
-                      size={14}
+                      size={13.5}
                       className={`shrink-0 transition-colors ${
                         isSelected
                           ? "text-blue-400"
@@ -2519,10 +2703,10 @@ export default function BancoPage() {
                     />
                     {!sidebarSlim && (
                       <span className="flex items-center justify-between flex-1 min-w-0">
-                        <span className="text-[12px] font-normal truncate">{tab.label}</span>
+                        <span className="text-[11.5px] font-normal truncate">{tab.label}</span>
                         {tab.count !== undefined && (
                           <span
-                            className={`ml-1.5 text-[10px] tabular-nums shrink-0 ${
+                            className={`ml-1 text-[9.5px] tabular-nums shrink-0 ${
                               isSelected ? "text-blue-300" : "text-slate-500"
                             }`}
                           >
@@ -2530,7 +2714,7 @@ export default function BancoPage() {
                           </span>
                         )}
                         {tab.badge && (
-                          <span className="ml-1.5 text-[8px] text-blue-400 shrink-0">
+                          <span className="ml-1 text-[8px] text-blue-400 shrink-0">
                             {tab.badge}
                           </span>
                         )}
@@ -2539,7 +2723,7 @@ export default function BancoPage() {
                   </button>
 
                   {tab.id === "planejamento" && !sidebarSlim && (
-                    <div className="ml-3 pl-2.5 border-l border-white/[0.07] flex flex-col gap-0.5 my-0.5">
+                    <div className="ml-2.5 pl-2 border-l border-white/[0.07] flex flex-col gap-0.5 my-0.5">
                       {(
                         [
                           { id: "bench", label: "Bancada" },
@@ -2558,7 +2742,7 @@ export default function BancoPage() {
                               setActiveTab("planejamento");
                               setPlannerSubTab(sub.id);
                             }}
-                            className={`h-7 px-2 rounded-md text-left text-[11px] flex items-center justify-between transition-colors ${
+                            className={`h-[26px] px-1.5 rounded-md text-left text-[10.5px] flex items-center justify-between transition-colors ${
                               subActive
                                 ? "bg-blue-600/25 text-blue-200 font-medium"
                                 : "text-slate-400 hover:text-white hover:bg-white/[0.04]"
@@ -2587,7 +2771,7 @@ export default function BancoPage() {
               type="button"
               onClick={() => setSidebarSlim((v) => !v)}
               title={sidebarSlim ? "Expandir barra lateral" : "Recolher para ícones"}
-              className="w-full h-7 rounded-md text-[11px] text-slate-400 hover:text-white hover:bg-white/[0.05] flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full h-7 rounded-md text-[10.5px] text-slate-400 hover:text-white hover:bg-white/[0.05] flex items-center justify-center gap-1 transition-colors"
             >
               {sidebarSlim ? (
                 <ChevronRight size={13} />
@@ -2602,7 +2786,7 @@ export default function BancoPage() {
         </aside>
 
         {/* Main */}
-        <main className="flex-1 min-w-0 w-full max-w-[1860px] mx-auto px-2.5 sm:px-5 lg:px-6 py-3 sm:py-4 overflow-x-clip">
+        <main className="flex-1 min-w-0 w-full max-w-none px-2.5 sm:px-4 lg:px-5 py-3 overflow-x-clip">
           {/* ── INÍCIO ── */}
           {effectiveTab === "inicio" && (
             <HomeDashboardTab
@@ -2654,6 +2838,13 @@ export default function BancoPage() {
               onLogManualSession={handleLogManualStudySession}
               onDeleteEntry={handleDeleteStudyEntry}
               onSaveCycleConfig={handleSaveCycleConfig}
+              sharedBundle={{
+                disciplines: plannerDisciplines,
+                plans: plannerPlans,
+                activePlanId: plannerActivePlanId,
+                activities: plannerActivities,
+              }}
+              onSharedBundleChange={handleSharedPlannerBundleChange}
             />
           )}
 
@@ -2926,10 +3117,23 @@ export default function BancoPage() {
           }}
         />
       )}
+      <FloatingQuestionCounter
+        disciplines={plannerDisciplines}
+        questionLogs={questionLogs}
+        activeTimer={activeTimer}
+        viewMode={counterViewMode}
+        onChangeViewMode={setCounterViewMode}
+        todayKey={todayDateKey}
+        onLogQuestion={handleLogCounterQuestion}
+        onUndoLastLog={handleUndoCounterQuestion}
+        onSaveStandaloneActivity={handleSaveStandaloneCounterActivity}
+        onNotice={showAnswerNotice}
+      />
+
       {answerNotice && (
         <div
           role="status"
-          className={`fixed bottom-5 right-5 z-[120] max-w-md px-4 py-2.5 rounded-xl border text-xs font-medium shadow-2xl flex items-center gap-2.5 ${
+          className={`fixed bottom-16 right-4 z-[120] max-w-md px-4 py-2.5 rounded-xl border text-xs font-medium shadow-2xl flex items-center gap-2.5 ${
             answerNotice.tone === "success"
               ? "bg-[#1a241f] border-emerald-500/40 text-emerald-200"
               : answerNotice.tone === "warning"

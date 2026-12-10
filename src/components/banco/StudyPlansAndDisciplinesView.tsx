@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   BookOpen,
   Check,
@@ -19,8 +20,10 @@ import {
   DISCIPLINE_COLOR_OPTIONS,
   findDisciplineUsingColor,
   formatDurationSeconds,
+  getActivityWeakPoints,
   getDisciplineColorMeta,
   getNextAvailableDisciplineColor,
+  normalizeTopicNames,
   type StudyActivityRecord,
   type StudyDiscipline,
   type StudyPlan,
@@ -70,6 +73,8 @@ export default function StudyPlansAndDisciplinesView({
   const [selectedDiscId, setSelectedDiscId] = useState<string | null>(null);
   const [newSubjectInput, setNewSubjectInput] = useState('');
   const [subjectBusy, setSubjectBusy] = useState(false);
+  const [newWeakPointInput, setNewWeakPointInput] = useState('');
+  const [weakPointBusy, setWeakPointBusy] = useState(false);
   const [showArchivedDiscs, setShowArchivedDiscs] = useState(false);
 
   const activeDisciplines = useMemo(
@@ -108,6 +113,24 @@ export default function StudyPlansAndDisciplinesView({
         prev.plannedCount += 1;
       }
       map.set(act.disciplineId, prev);
+    }
+    return map;
+  }, [activities]);
+
+  const weakPointCountsByDiscipline = useMemo(() => {
+    const map = new Map<string, Map<string, number>>();
+    for (const act of activities) {
+      const wps = getActivityWeakPoints(act);
+      if (wps.length === 0) continue;
+      let inner = map.get(act.disciplineId);
+      if (!inner) {
+        inner = new Map<string, number>();
+        map.set(act.disciplineId, inner);
+      }
+      for (const wp of wps) {
+        const key = wp.toLowerCase();
+        inner.set(key, (inner.get(key) ?? 0) + 1);
+      }
     }
     return map;
   }, [activities]);
@@ -191,6 +214,38 @@ export default function StudyPlansAndDisciplinesView({
       await onUpdateDiscipline(selectedDiscipline.id, { subjects: next });
     } finally {
       setSubjectBusy(false);
+    }
+  };
+
+  const handleAddWeakPoint = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedDiscipline) return;
+    const trimmed = newWeakPointInput.trim();
+    if (!trimmed) return;
+    setWeakPointBusy(true);
+    setDiscError(null);
+    try {
+      const next = normalizeTopicNames([...(selectedDiscipline.weakPoints ?? []), trimmed]);
+      await onUpdateDiscipline(selectedDiscipline.id, { weakPoints: next });
+      setNewWeakPointInput('');
+    } catch (err) {
+      setDiscError(err instanceof Error ? err.message : 'Erro ao adicionar ponto fraco.');
+    } finally {
+      setWeakPointBusy(false);
+    }
+  };
+
+  const handleRemoveWeakPoint = async (wpToRemove: string) => {
+    if (!selectedDiscipline) return;
+    setWeakPointBusy(true);
+    try {
+      const targetLower = wpToRemove.trim().toLowerCase();
+      const next = (selectedDiscipline.weakPoints ?? []).filter(
+        (w) => w.trim().toLowerCase() !== targetLower
+      );
+      await onUpdateDiscipline(selectedDiscipline.id, { weakPoints: next });
+    } finally {
+      setWeakPointBusy(false);
     }
   };
 
@@ -652,6 +707,71 @@ export default function StudyPlansAndDisciplinesView({
                         </button>
                       </div>
                     ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-3 pt-2 border-t border-white/[0.06]">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                    <AlertTriangle size={13} className="text-amber-400" />
+                    Pontos Fracos Salvos ({(selectedDiscipline.weakPoints ?? []).length})
+                  </h4>
+                  <span className="text-[10.5px] text-slate-400">
+                    Contagem automática nas atividades
+                  </span>
+                </div>
+
+                <form onSubmit={handleAddWeakPoint} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newWeakPointInput}
+                    onChange={(e) => setNewWeakPointInput(e.target.value)}
+                    placeholder="Adicionar ponto fraco (ex: Fórmula fatorada, Regra de sinais)..."
+                    className="flex-1 min-w-0 rounded-lg bg-[#16181d] border border-white/[0.09] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={weakPointBusy || !newWeakPointInput.trim()}
+                    className="px-3.5 py-2 rounded-lg bg-amber-600/80 hover:bg-amber-500 disabled:opacity-40 text-xs font-medium text-white inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    <Plus size={13} />
+                    Incluir Ponto Fraco
+                  </button>
+                </form>
+
+                {(selectedDiscipline.weakPoints ?? []).length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-white/[0.09] p-4 text-center text-xs text-slate-500">
+                    Nenhum ponto fraco catalogado ainda para esta disciplina.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {(selectedDiscipline.weakPoints ?? []).map((wp) => {
+                      const count =
+                        weakPointCountsByDiscipline
+                          .get(selectedDiscipline.id)
+                          ?.get(wp.trim().toLowerCase()) ?? 0;
+                      return (
+                        <div
+                          key={wp}
+                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#1c1915] border border-amber-500/20 text-xs text-amber-100"
+                        >
+                          <span>{wp}</span>
+                          <span className="text-[10.5px] font-mono tabular-nums text-amber-300/90">
+                            {count}x
+                          </span>
+                          <button
+                            type="button"
+                            disabled={weakPointBusy}
+                            onClick={() => void handleRemoveWeakPoint(wp)}
+                            className="text-slate-500 hover:text-rose-400"
+                            title="Remover ponto fraco"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

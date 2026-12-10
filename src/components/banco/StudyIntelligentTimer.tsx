@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowRight,
   BarChart2,
   Bell,
@@ -50,6 +51,7 @@ import {
   formatDurationSeconds,
   formatTopicsPackageTitle,
   getActivityTopics,
+  getActivityWeakPoints,
   getDisciplineColorMeta,
   getStudyBlockMeta,
   normalizeTopicNames,
@@ -263,8 +265,18 @@ export function PendingCompletionDialog({
   );
   const [moodAfter, setMoodAfter] = useState<StudyMoodType>('disciplinado');
   const [focusAfter, setFocusAfter] = useState<StudyFocusLevel>(4);
-  const [questionsDone, setQuestionsDone] = useState('');
-  const [questionsCorrect, setQuestionsCorrect] = useState('');
+  const [questionsDone, setQuestionsDone] = useState(() =>
+    pendingCompletion.loggedQuestionsDone !== undefined &&
+    pendingCompletion.loggedQuestionsDone > 0
+      ? String(pendingCompletion.loggedQuestionsDone)
+      : ''
+  );
+  const [questionsCorrect, setQuestionsCorrect] = useState(() =>
+    pendingCompletion.loggedQuestionsDone !== undefined &&
+    pendingCompletion.loggedQuestionsDone > 0
+      ? String(pendingCompletion.loggedQuestionsCorrect ?? 0)
+      : ''
+  );
   const [sessionNotes, setSessionNotes] = useState('');
   const [savingFinish, setSavingFinish] = useState(false);
   const [finishError, setFinishError] = useState<string | null>(null);
@@ -323,7 +335,11 @@ export function PendingCompletionDialog({
     return map;
   });
   const [newObjective, setNewObjective] = useState('');
-  const [showExtraDetails, setShowExtraDetails] = useState(false);
+  const [showExtraDetails, setShowExtraDetails] = useState(
+    () => (pendingCompletion.loggedQuestionsDone ?? 0) > 0
+  );
+  const [selectedWeakPoints, setSelectedWeakPoints] = useState<string[]>([]);
+  const [weakPointInput, setWeakPointInput] = useState('');
 
   const selectedActDiscipline = useMemo(
     () =>
@@ -502,6 +518,83 @@ export function PendingCompletionDialog({
     setPackageTopics((prev) => prev.filter((t) => t.trim().toLowerCase() !== key));
   };
 
+  const weakPointTargetDiscipline = useMemo(() => {
+    if (linkMode === 'existing_activity' && chosenActivity) {
+      return (
+        disciplines.find((d) => d.id === chosenActivity.disciplineId) ??
+        selectedActDiscipline
+      );
+    }
+    return selectedActDiscipline;
+  }, [linkMode, chosenActivity, disciplines, selectedActDiscipline]);
+
+  const dialogWeakPointSuggestions = useMemo(() => {
+    const counts = new Map<string, { name: string; count: number }>();
+
+    for (const wp of weakPointTargetDiscipline?.weakPoints ?? []) {
+      const clean = wp.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!counts.has(key)) {
+        counts.set(key, { name: clean, count: 0 });
+      }
+    }
+
+    for (const item of activities) {
+      if (weakPointTargetDiscipline && item.disciplineId !== weakPointTargetDiscipline.id) {
+        continue;
+      }
+      for (const wp of getActivityWeakPoints(item)) {
+        const clean = wp.trim();
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        const existing = counts.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          counts.set(key, { name: clean, count: 1 });
+        }
+      }
+    }
+
+    return Array.from(counts.values())
+      .sort((a, b) => {
+        if (b.count !== a.count) return b.count - a.count;
+        return a.name.localeCompare(b.name, 'pt-BR');
+      })
+      .slice(0, 14);
+  }, [weakPointTargetDiscipline, activities]);
+
+  const effectiveWeakPoints = useMemo(() => {
+    const pending = weakPointInput.trim();
+    return pending
+      ? normalizeTopicNames([...selectedWeakPoints, pending])
+      : selectedWeakPoints;
+  }, [selectedWeakPoints, weakPointInput]);
+
+  const addWeakPointToDialog = (rawName: string) => {
+    const clean = rawName.trim();
+    if (!clean) return;
+    setSelectedWeakPoints((prev) => normalizeTopicNames([...prev, clean]));
+    setWeakPointInput('');
+  };
+
+  const toggleWeakPointInDialog = (wpName: string) => {
+    const key = wpName.trim().toLowerCase();
+    setSelectedWeakPoints((prev) => {
+      const exists = prev.some((w) => w.trim().toLowerCase() === key);
+      if (exists) {
+        return prev.filter((w) => w.trim().toLowerCase() !== key);
+      }
+      return normalizeTopicNames([...prev, wpName]);
+    });
+  };
+
+  const removeWeakPointInDialog = (wpName: string) => {
+    const key = wpName.trim().toLowerCase();
+    setSelectedWeakPoints((prev) => prev.filter((w) => w.trim().toLowerCase() !== key));
+  };
+
   const validateQuestions = () => {
     const qDone = questionsDone.trim()
       ? Math.max(0, Math.round(Number(questionsDone) || 0))
@@ -580,9 +673,15 @@ export function PendingCompletionDialog({
           ? formatTopicsPackageTitle(finalTopics.map((t) => t.name))
           : chosenActivity.subject;
 
+      const mergedWeakPoints = normalizeTopicNames([
+        ...getActivityWeakPoints(chosenActivity),
+        ...effectiveWeakPoints,
+      ]);
+
       await onUpdateActivity(chosenActivity.id, {
         subject: nextSubject,
         ...(finalTopics ? { topics: finalTopics } : {}),
+        ...(mergedWeakPoints.length > 0 ? { weakPoints: mergedWeakPoints } : {}),
         durationSeconds: Math.max(1, nextDuration),
         pausedSeconds: Math.max(0, nextPaused),
         actualDate: chosenActivity.actualDate || todayKey,
@@ -628,6 +727,9 @@ export function PendingCompletionDialog({
         subject: finalSubject,
         ...(computedSessionAllocations.length > 0
           ? { topics: computedSessionAllocations }
+          : {}),
+        ...(effectiveWeakPoints.length > 0
+          ? { weakPoints: effectiveWeakPoints }
           : {}),
         blockType: actBlockType,
         durationSeconds: Math.max(1, pendingCompletion.session.activeSeconds),
@@ -740,6 +842,102 @@ export function PendingCompletionDialog({
           </div>
         </div>
 
+        {/* 2. Pontos Fracos / O que esqueceu (em tópicos salvos) */}
+        <div className="rounded-xl border border-amber-500/20 bg-[#181a1f] p-3.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-medium text-amber-200 inline-flex items-center gap-1.5">
+              <AlertTriangle size={13} className="text-amber-400" />
+              <span>Pontos Fracos / O que esqueceu (opcional — em tópicos)</span>
+            </label>
+            {effectiveWeakPoints.length > 0 && (
+              <span className="text-[10.5px] font-mono text-amber-300 tabular-nums">
+                {effectiveWeakPoints.length} marcado(s)
+              </span>
+            )}
+          </div>
+
+          {selectedWeakPoints.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {selectedWeakPoints.map((wp) => (
+                <span
+                  key={wp}
+                  className="inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-md border border-amber-500/40 bg-amber-500/12 text-[11px] text-amber-100"
+                >
+                  <span>{wp}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeWeakPointInDialog(wp)}
+                    aria-label={`Remover ${wp}`}
+                    className="p-0.5 rounded text-amber-300/75 hover:text-white"
+                  >
+                    <X size={10} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={weakPointInput}
+              onChange={(e) => setWeakPointInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && weakPointInput.trim()) {
+                  e.preventDefault();
+                  addWeakPointToDialog(weakPointInput);
+                }
+              }}
+              placeholder={
+                selectedWeakPoints.length > 0
+                  ? 'Adicionar outro ponto fraco e apertar Enter...'
+                  : 'Ex: Fórmula fatorada (fica salvo para contar recorrência)...'
+              }
+              className="flex-1 min-w-0 h-8 px-3 rounded-lg bg-[#12151c] border border-white/[0.09] text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+            />
+            <button
+              type="button"
+              disabled={!weakPointInput.trim()}
+              onClick={() => addWeakPointToDialog(weakPointInput)}
+              className="h-8 px-2.5 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-35 text-[11px] font-medium text-amber-200 inline-flex items-center gap-1 shrink-0"
+            >
+              <Plus size={11} />
+              <span>Incluir</span>
+            </button>
+          </div>
+
+          {dialogWeakPointSuggestions.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-[10px] text-slate-500 mr-0.5">Já salvos:</span>
+              {dialogWeakPointSuggestions.map((item) => {
+                const selected = selectedWeakPoints.some(
+                  (w) => w.trim().toLowerCase() === item.name.toLowerCase()
+                );
+                return (
+                  <button
+                    key={item.name}
+                    type="button"
+                    onClick={() => toggleWeakPointInDialog(item.name)}
+                    className={`px-2 py-0.5 rounded border text-[10.5px] inline-flex items-center gap-1 transition-colors ${
+                      selected
+                        ? 'border-amber-500/60 bg-amber-500/20 text-amber-100'
+                        : 'border-white/[0.08] bg-[#12151c] text-slate-300 hover:border-amber-500/35 hover:text-white'
+                    }`}
+                  >
+                    {selected && <Check size={9} className="text-amber-300" />}
+                    <span>{item.name}</span>
+                    {item.count > 0 && (
+                      <span className="text-[9.5px] font-mono text-amber-300/80 tabular-nums">
+                        {item.count}x
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {/* Destino do vínculo: Nova Atividade (só tempo + disciplina) ou Atividade Existente */}
         <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#16181d] border border-white/[0.08]">
           <button
@@ -796,7 +994,7 @@ export function PendingCompletionDialog({
               </div>
               <div className="sm:col-span-3">
                 <label className="block text-[11px] text-slate-400 mb-1">
-                  Questões (opc.)
+                  Questões {pendingCompletion.loggedQuestionsDone ? '(contador)' : '(opc.)'}
                 </label>
                 <input
                   type="number"
@@ -809,7 +1007,7 @@ export function PendingCompletionDialog({
               </div>
               <div className="sm:col-span-3">
                 <label className="block text-[11px] text-slate-400 mb-1">
-                  Acertos (opc.)
+                  Acertos {pendingCompletion.loggedQuestionsDone ? '(contador)' : '(opc.)'}
                 </label>
                 <input
                   type="number"

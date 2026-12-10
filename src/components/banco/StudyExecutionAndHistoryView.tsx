@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
   Calendar,
   CalendarClock,
@@ -9,24 +10,25 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Filter,
   Folder,
   FolderOpen,
   FolderTree,
-  Layers,
   List,
-  MoreVertical,
   Pencil,
   Plus,
   RotateCcw,
   Search,
   Timer,
   Trash2,
+  X,
 } from 'lucide-react';
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
   formatDateBrShort,
   formatDurationSeconds,
   getActivityTopics,
+  getActivityWeakPoints,
   getDisciplineColorMeta,
   getStudyBlockMeta,
   STUDY_BLOCK_OPTIONS,
@@ -51,26 +53,6 @@ function shiftLocalDateKey(baseDateKey: string, deltaDays: number): string {
   }
   const d = new Date(parts[0], parts[1] - 1, parts[2] + deltaDays);
   return formatLocalDateKey(d);
-}
-
-function MiniPenguinBadge({ className = 'w-4 h-4' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
-      <ellipse cx="16" cy="17" rx="11" ry="12" fill="#1e293b" />
-      <ellipse cx="16" cy="20" rx="7.2" ry="7.8" fill="#f1f5f9" />
-      <circle cx="12.6" cy="13.2" r="3.4" fill="#f1f5f9" />
-      <circle cx="19.4" cy="13.2" r="3.4" fill="#f1f5f9" />
-      <circle cx="12.8" cy="13" r="1.4" fill="#0f172a" />
-      <circle cx="19.2" cy="13" r="1.4" fill="#0f172a" />
-      <circle cx="12.3" cy="12.4" r="0.5" fill="#ffffff" />
-      <circle cx="18.7" cy="12.4" r="0.5" fill="#ffffff" />
-      <ellipse cx="10.2" cy="15.2" rx="1.6" ry="0.9" fill="#e5a9b5" opacity="0.65" />
-      <ellipse cx="21.8" cy="15.2" rx="1.6" ry="0.9" fill="#e5a9b5" opacity="0.65" />
-      <path d="M13.5 15 L18.5 15 L16 17.8 Z" fill="#d49b4b" />
-      <ellipse cx="11.5" cy="28.2" rx="3" ry="1.4" fill="#d49b4b" />
-      <ellipse cx="20.5" cy="28.2" rx="3" ry="1.4" fill="#d49b4b" />
-    </svg>
-  );
 }
 
 const BLOCK_CARD_VISUALS: Record<
@@ -144,6 +126,8 @@ function buildFolderTree(
       disciplineName: string;
       color?: string;
       totalCount: number;
+      totalSeconds: number;
+      blockCounts: Record<StudyBlockType, number>;
       items: StudyActivityRecord[];
     }
   >();
@@ -158,11 +142,15 @@ function buildFolderTree(
         disciplineName: discName,
         color: disc?.color,
         totalCount: 0,
+        totalSeconds: 0,
+        blockCounts: { revisao: 0, estudo: 0, questoes: 0, retomada: 0 },
         items: [],
       };
       discMap.set(act.disciplineId, bucket);
     }
     bucket.totalCount += 1;
+    bucket.totalSeconds += Math.max(0, act.durationSeconds || 0);
+    bucket.blockCounts[act.blockType] = (bucket.blockCounts[act.blockType] || 0) + 1;
     bucket.items.push(act);
   }
 
@@ -219,13 +207,14 @@ export default function StudyExecutionAndHistoryView({
   const [historyViewMode, setHistoryViewMode] = useState<'tree' | 'list'>('tree');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
-  const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
-  const optionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const [showFiltersPanel, setShowFiltersPanel] = useState(false);
   const [collapsedNodes, setCollapsedNodes] = useState<Record<string, boolean>>({});
   const [topicRankingOpen, setTopicRankingOpen] = useState(true);
   const [topicRankingSort, setTopicRankingSort] = useState<'count' | 'time'>('count');
   const [topicRankingOnlyRevisions, setTopicRankingOnlyRevisions] = useState(false);
   const [topicRankingExpanded, setTopicRankingExpanded] = useState(false);
+  const [weakPointRankingOpen, setWeakPointRankingOpen] = useState(true);
+  const [weakPointRankingExpanded, setWeakPointRankingExpanded] = useState(false);
 
   const [activityModalOpen, setActivityModalOpen] = useState(false);
   const [activityModalMode, setActivityModalMode] = useState<'completed' | 'planned'>('completed');
@@ -244,26 +233,6 @@ export default function StudyExecutionAndHistoryView({
     for (const d of disciplines) map.set(d.id, d);
     return map;
   }, [disciplines]);
-
-  useEffect(() => {
-    if (!optionsMenuOpen) return;
-    const handlePointerDown = (e: MouseEvent) => {
-      if (optionsMenuRef.current && !optionsMenuRef.current.contains(e.target as Node)) {
-        setOptionsMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOptionsMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [optionsMenuOpen]);
 
   useEffect(() => {
     if (!preselectedExecution) return;
@@ -310,7 +279,8 @@ export default function StudyExecutionAndHistoryView({
         !q ||
         act.subject.toLowerCase().includes(q) ||
         act.disciplineName.toLowerCase().includes(q) ||
-        getActivityTopics(act).some((t) => t.name.toLowerCase().includes(q));
+        getActivityTopics(act).some((t) => t.name.toLowerCase().includes(q)) ||
+        getActivityWeakPoints(act).some((w) => w.toLowerCase().includes(q));
       if (!matchesQuery) {
         continue;
       }
@@ -333,7 +303,10 @@ export default function StudyExecutionAndHistoryView({
         const matchesTopic = getActivityTopics(act).some((t) =>
           t.name.toLowerCase().includes(q)
         );
-        if (!matchesSubject && !matchesDisc && !matchesTopic) {
+        const matchesWeakPoint = getActivityWeakPoints(act).some((w) =>
+          w.toLowerCase().includes(q)
+        );
+        if (!matchesSubject && !matchesDisc && !matchesTopic && !matchesWeakPoint) {
           return false;
         }
       }
@@ -515,12 +488,78 @@ export default function StudyExecutionAndHistoryView({
     topicRankingSort,
   ]);
 
+  const weakPointAnalytics = useMemo(() => {
+    const statsMap = new Map<
+      string,
+      {
+        key: string;
+        name: string;
+        disciplineId: string;
+        disciplineName: string;
+        disciplineColor?: string;
+        count: number;
+        lastDate: string;
+        subjects: string[];
+      }
+    >();
+
+    for (const act of activities) {
+      if (historyDiscFilter !== 'all' && act.disciplineId !== historyDiscFilter) continue;
+      if (historyBlockFilter !== 'all' && act.blockType !== historyBlockFilter) continue;
+      const actDateKey = act.actualDate || act.plannedDate || '';
+      if (dateFrom && (!actDateKey || actDateKey < dateFrom)) continue;
+      if (dateTo && (!actDateKey || actDateKey > dateTo)) continue;
+
+      const weakPoints = getActivityWeakPoints(act);
+      if (weakPoints.length === 0) continue;
+
+      const disc = disciplineById.get(act.disciplineId);
+      const discName = disc?.name ?? act.disciplineName ?? 'Disciplina';
+
+      for (const wp of weakPoints) {
+        const cleanName = wp.trim();
+        const lowerName = cleanName.toLowerCase();
+        if (!cleanName) continue;
+
+        const key = `${act.disciplineId}::${lowerName}`;
+        const existing = statsMap.get(key);
+        if (existing) {
+          existing.count += 1;
+          if (actDateKey && (!existing.lastDate || actDateKey > existing.lastDate)) {
+            existing.lastDate = actDateKey;
+          }
+          if (act.subject && !existing.subjects.includes(act.subject)) {
+            existing.subjects.push(act.subject);
+          }
+        } else {
+          statsMap.set(key, {
+            key,
+            name: cleanName,
+            disciplineId: act.disciplineId,
+            disciplineName: discName,
+            disciplineColor: disc?.color,
+            count: 1,
+            lastDate: actDateKey,
+            subjects: act.subject ? [act.subject] : [],
+          });
+        }
+      }
+    }
+
+    const list = Array.from(statsMap.values());
+    list.sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
+      return b.lastDate.localeCompare(a.lastDate);
+    });
+    return list;
+  }, [activities, disciplineById, historyDiscFilter, historyBlockFilter, dateFrom, dateTo]);
+
   return (
-    <div className="space-y-4">
-      {/* ── BLOCOS DE FILTRO COMPACTOS E FOSCOS ── */}
+    <div className="space-y-6">
+      {/* ── BLOCOS DE FILTRO AMPLIADOS E CLEAN ── */}
       {activeDisciplines.length === 0 ? (
-        <section className="rounded-xl bg-[#1c1d21] border border-[#2b2d34] p-6 text-center space-y-3">
-          <p className="text-[13px] font-normal text-[#cfd4de]">
+        <section className="rounded-xl bg-[#1c1d21] border border-[#2b2d34] p-7 text-center space-y-3">
+          <p className="text-[14px] font-normal text-[#cfd4de]">
             Cadastre sua primeira disciplina antes de organizar suas atividades.
           </p>
           <button
@@ -532,7 +571,7 @@ export default function StudyExecutionAndHistoryView({
           </button>
         </section>
       ) : (
-        <section aria-label="Filtrar atividades por bloco" className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <section aria-label="Filtrar atividades por bloco" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           {STUDY_BLOCK_OPTIONS.map((b) => {
             const isFiltered = historyBlockFilter === b.id;
             const visual = BLOCK_CARD_VISUALS[b.id];
@@ -543,32 +582,34 @@ export default function StudyExecutionAndHistoryView({
                 type="button"
                 onClick={() => setHistoryBlockFilter((prev) => (prev === b.id ? 'all' : b.id))}
                 aria-pressed={isFiltered}
-                className={`group relative overflow-hidden rounded-xl border text-left transition-colors duration-150 h-[62px] flex items-stretch ${
+                className={`group relative overflow-hidden rounded-xl border text-left transition-colors duration-150 h-[86px] sm:h-[96px] flex items-stretch ${
                   isFiltered ? visual.activeSurface : visual.idleSurface
                 } ${isFiltered ? visual.activeBorder : visual.idleBorder}`}
               >
-                <div className="relative w-14 shrink-0 overflow-hidden bg-[#141519]">
+                <div className="relative w-24 sm:w-28 shrink-0 overflow-hidden bg-[#141519]">
                   <img
                     src={visual.imageSrc}
                     alt={visual.imageAlt}
                     referrerPolicy="no-referrer"
-                    className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-200 group-hover:scale-[1.03]"
+                    className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-200 group-hover:scale-[1.04]"
                   />
                   <div
-                    className={`pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-r ${
+                    className={`pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-r ${
                       isFiltered ? visual.activeFadeToCls : visual.idleFadeToCls
                     }`}
                   />
                 </div>
 
-                <div className="relative z-10 flex-1 min-w-0 px-3 py-2 flex flex-col justify-center gap-0.5">
-                  <span className="text-[13px] font-normal tracking-[-0.01em] text-[#e6e8ec] leading-tight truncate">
+                <div className="relative z-10 flex-1 min-w-0 px-4 py-3 flex flex-col justify-center gap-1">
+                  <span className="text-[15px] sm:text-[15.5px] font-medium tracking-[-0.01em] text-[#eef0f4] leading-tight truncate">
                     {b.label}
                   </span>
-                  <div className="flex items-center gap-1.5 text-[11px] font-normal tabular-nums">
-                    <span className="text-[#8a909d]">{countForBlock}</span>
+                  <div className="flex items-center gap-1.5 text-[12.5px] font-normal tabular-nums">
+                    <span className="text-[#9aa1ae]">
+                      {countForBlock} {countForBlock === 1 ? 'atividade' : 'atividades'}
+                    </span>
                     {isFiltered && (
-                      <span className={visual.accentTextCls}>· Filtro</span>
+                      <span className={visual.accentTextCls}>· Filtrado</span>
                     )}
                   </div>
                 </div>
@@ -580,7 +621,7 @@ export default function StudyExecutionAndHistoryView({
 
       {/* ── ASSUNTOS MAIS REVISADOS / ESTUDADOS ── */}
       {topicAnalytics.length > 0 && (
-        <section className="rounded-xl bg-[#1c1d21] border border-[#2b2d34] p-4 sm:p-5 space-y-3">
+        <section className="rounded-xl bg-[#1c1d21] border border-[#2b2d34] p-5 sm:p-6 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <button
               type="button"
@@ -588,16 +629,16 @@ export default function StudyExecutionAndHistoryView({
               className="flex items-center gap-2.5 text-left group min-w-0"
             >
               {topicRankingOpen ? (
-                <ChevronDown size={14} className="text-[#888f9c] shrink-0" />
+                <ChevronDown size={15} className="text-[#888f9c] shrink-0" />
               ) : (
-                <ChevronRight size={14} className="text-[#888f9c] shrink-0" />
+                <ChevronRight size={15} className="text-[#888f9c] shrink-0" />
               )}
-              <BarChart3 size={14} className="text-[#8ca8c7] shrink-0" />
+              <BarChart3 size={16} className="text-[#8ca8c7] shrink-0" />
               <div className="min-w-0">
-                <h3 className="text-[13.5px] font-normal tracking-[-0.01em] text-[#e8eaef] truncate">
+                <h3 className="text-[15px] font-medium tracking-[-0.01em] text-[#eef0f4] truncate">
                   {topicRankingOnlyRevisions ? 'Assuntos Mais Revisados' : 'Assuntos Mais Estudados & Revisados'}
                 </h3>
-                <p className="text-[11px] font-normal text-[#858c99] tabular-nums">
+                <p className="text-[12px] font-normal text-[#8b92a0] tabular-nums">
                   {topicAnalytics.length} {topicAnalytics.length === 1 ? 'assunto contabilizado' : 'assuntos contabilizados'} · clique para filtrar
                 </p>
               </div>
@@ -679,7 +720,7 @@ export default function StudyExecutionAndHistoryView({
 
                 return (
                   <>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                       {visibleRows.map((item, idx) => {
                         const discColor = getDisciplineColorMeta(item.disciplineColor);
                         const activeMetric =
@@ -709,7 +750,7 @@ export default function StudyExecutionAndHistoryView({
                                 prev.trim().toLowerCase() === item.name.toLowerCase() ? '' : item.name
                               )
                             }
-                            className={`text-left rounded-lg border px-3 py-2 transition-colors space-y-1.5 ${
+                            className={`text-left rounded-xl border px-3.5 py-2.5 transition-colors space-y-2 ${
                               isFiltered
                                 ? 'bg-[#212731] border-[#4b5b73]'
                                 : 'bg-[#16171b] border-[#262831] hover:border-[#363a47]'
@@ -717,20 +758,20 @@ export default function StudyExecutionAndHistoryView({
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className="text-[10.5px] font-mono text-[#767d8b] tabular-nums w-4 shrink-0">
+                                <span className="text-[11px] font-mono text-[#767d8b] tabular-nums w-5 shrink-0">
                                   {String(idx + 1).padStart(2, '0')}
                                 </span>
                                 <span
-                                  className={`w-2 h-2 rounded-full shrink-0 opacity-85 ${discColor.dotCls}`}
+                                  className={`w-2.5 h-2.5 rounded-full shrink-0 opacity-85 ${discColor.dotCls}`}
                                 />
-                                <span className="text-[12.5px] font-normal text-[#e5e7ec] truncate">
+                                <span className="text-[13.5px] font-normal text-[#e9ebf0] truncate">
                                   {item.name}
                                 </span>
-                                <span className="text-[11px] font-normal text-[#7e8594] truncate hidden sm:inline">
+                                <span className="text-[12px] font-normal text-[#7e8594] truncate hidden sm:inline">
                                   · {item.disciplineName}
                                 </span>
                               </div>
-                              <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums shrink-0">
+                              <div className="flex items-center gap-1.5 text-[12px] font-mono tabular-nums shrink-0">
                                 <span className="text-[#a8bfd6]">
                                   {displayCount}x
                                 </span>
@@ -745,7 +786,7 @@ export default function StudyExecutionAndHistoryView({
                                 </span>
                               </div>
                             </div>
-                            <div className="h-1 w-full rounded-full bg-[#23262f] overflow-hidden">
+                            <div className="h-1.5 w-full rounded-full bg-[#23262f] overflow-hidden">
                               <div
                                 className="h-full rounded-full bg-[#5b7a99] transition-all"
                                 style={{ width: `${barPct}%` }}
@@ -777,356 +818,476 @@ export default function StudyExecutionAndHistoryView({
         </section>
       )}
 
-      {/* ── PASTAS & HISTÓRICO DE ATIVIDADES ── */}
-      <section className="rounded-xl bg-[#1c1d21] border border-[#2b2d34] p-4 sm:p-5 space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <img
-              src={penguinFolderImg.src}
-              alt="Pinguim organizando pastas"
-              referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-lg object-cover border border-[#30333d] shrink-0"
-            />
-            <div className="min-w-0">
-              <h3 className="text-[14.5px] font-normal tracking-[-0.01em] text-[#e8eaef] flex items-center gap-2">
-                <FolderTree size={14} className="text-[#b89f78] shrink-0" />
+      {/* ── PONTOS FRACOS RECORRENTES ── */}
+      {weakPointAnalytics.length > 0 && (
+        <section className="rounded-xl bg-[#1c1d21] border border-[#2b2d34] p-5 sm:p-6 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() => setWeakPointRankingOpen((v) => !v)}
+              className="flex items-center gap-2.5 text-left group min-w-0"
+            >
+              {weakPointRankingOpen ? (
+                <ChevronDown size={15} className="text-[#888f9c] shrink-0" />
+              ) : (
+                <ChevronRight size={15} className="text-[#888f9c] shrink-0" />
+              )}
+              <AlertTriangle size={16} className="text-[#c89d66] shrink-0" />
+              <div className="min-w-0">
+                <h3 className="text-[15px] font-medium tracking-[-0.01em] text-[#eef0f4] truncate">
+                  Pontos Fracos Recorrentes
+                </h3>
+                <p className="text-[12px] font-normal text-[#8b92a0] tabular-nums">
+                  {weakPointAnalytics.length}{' '}
+                  {weakPointAnalytics.length === 1 ? 'ponto fraco registrado' : 'pontos fracos registrados'} · clique para filtrar
+                </p>
+              </div>
+            </button>
+          </div>
+
+          {weakPointRankingOpen && (
+            <div className="space-y-2">
+              {(() => {
+                const visibleRows = weakPointRankingExpanded
+                  ? weakPointAnalytics
+                  : weakPointAnalytics.slice(0, 6);
+                const maxCount = Math.max(1, ...visibleRows.map((r) => r.count));
+
+                return (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {visibleRows.map((item, idx) => {
+                        const discColor = getDisciplineColorMeta(item.disciplineColor);
+                        const barPct = Math.max(8, Math.round((item.count / maxCount) * 100));
+                        const isFiltered =
+                          historySearch.trim().toLowerCase() === item.name.toLowerCase();
+                        const subjectsPreview = item.subjects.slice(0, 2).join(', ');
+
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() =>
+                              setHistorySearch((prev) =>
+                                prev.trim().toLowerCase() === item.name.toLowerCase() ? '' : item.name
+                              )
+                            }
+                            className={`text-left rounded-xl border px-3.5 py-2.5 transition-colors space-y-2 ${
+                              isFiltered
+                                ? 'bg-[#2a241d] border-[#6b573b]'
+                                : 'bg-[#16171b] border-[#262831] hover:border-[#3c362c]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-[11px] font-mono text-[#767d8b] tabular-nums w-5 shrink-0">
+                                  {String(idx + 1).padStart(2, '0')}
+                                </span>
+                                <span
+                                  className={`w-2.5 h-2.5 rounded-full shrink-0 opacity-85 ${discColor.dotCls}`}
+                                />
+                                <span className="text-[13.5px] font-normal text-[#e9ebf0] truncate">
+                                  {item.name}
+                                </span>
+                                <span className="text-[12px] font-normal text-[#7e8594] truncate hidden sm:inline">
+                                  · {item.disciplineName}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[12px] font-mono tabular-nums shrink-0">
+                                <span className="text-[#dcb684]">{item.count}x</span>
+                                {item.lastDate && (
+                                  <>
+                                    <span className="text-[#69707d]">·</span>
+                                    <span className="text-[#9fa6b4]">
+                                      {formatDateBrShort(item.lastDate).slice(0, 5)}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            {subjectsPreview && (
+                              <p className="pl-7 text-[11.5px] text-[#838a98] truncate">
+                                {subjectsPreview}
+                              </p>
+                            )}
+                            <div className="h-1.5 w-full rounded-full bg-[#23262f] overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#b0864f] transition-all"
+                                style={{ width: `${barPct}%` }}
+                              />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {weakPointAnalytics.length > 6 && (
+                      <div className="pt-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setWeakPointRankingExpanded((v) => !v)}
+                          className="text-[11px] text-[#baa281] hover:text-[#e7d6be] transition-colors"
+                        >
+                          {weakPointRankingExpanded
+                            ? 'Mostrar apenas top 6'
+                            : `Ver todos (${weakPointAnalytics.length})`}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ── PASTAS & HISTÓRICO DE ATIVIDADES (ESTILO CADERNOS) ── */}
+      <section className="rounded-xl bg-[#1c1d21] border border-[#2b2d34] p-5 sm:p-6 space-y-5">
+        {/* Cabeçalho com Pinguim em destaque */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border border-white/[0.09] bg-[#141519] shadow-lg shrink-0">
+              <img
+                src={penguinFolderImg.src}
+                alt="Pinguim organizando pastas de estudo"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-center"
+              />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <h3 className="text-lg sm:text-[20px] font-medium tracking-[-0.015em] text-[#eef0f4] flex items-center gap-2.5">
+                <FolderTree size={18} className="text-[#cbb086] shrink-0" />
                 <span>Atividades</span>
               </h3>
-              <p className="text-[11.5px] font-normal text-[#89909d] tabular-nums truncate">
-                {historySummary.plannedCount} programadas · {historySummary.completedCount} realizadas
+              <p className="text-[13px] font-normal text-[#949ba8] tabular-nums">
+                {historySummary.plannedCount}{' '}
+                {historySummary.plannedCount === 1 ? 'programada' : 'programadas'} ·{' '}
+                {historySummary.completedCount}{' '}
+                {historySummary.completedCount === 1 ? 'realizada' : 'realizadas'}
+                {historySummary.totalSeconds > 0 &&
+                  ` · ${formatDurationSeconds(historySummary.totalSeconds)} estudados`}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0" ref={optionsMenuRef}>
-            {activeFilterCount > 0 && (
+          {activeDisciplines.length > 0 && (
+            <div className="flex items-center gap-2.5 shrink-0">
               <button
                 type="button"
-                onClick={clearAllHistoryFilters}
-                className="text-[11.5px] font-normal text-[#a5b3c7] hover:text-[#e2e7ef] transition-colors whitespace-nowrap"
+                onClick={() => openNewRecord('planned')}
+                className="px-3.5 py-2 rounded-lg bg-[#27221b] hover:bg-[#312a21] border border-[#4c4031] text-[#dec8a6] text-[12.5px] font-normal inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
-                Limpar filtros
+                <CalendarClock size={14} />
+                <span>+ Programar</span>
               </button>
-            )}
-
-            <div className="relative">
               <button
                 type="button"
-                onClick={() => setOptionsMenuOpen((prev) => !prev)}
-                aria-label="Opções e filtros das atividades"
-                aria-expanded={optionsMenuOpen}
-                className={`relative p-2 rounded-lg border transition-colors ${
-                  optionsMenuOpen || activeFilterCount > 0
-                    ? 'bg-[#16171b] border-[#4c5466] text-[#e8eaef]'
-                    : 'bg-[#16171b] border-[#2a2c34] text-[#9ea4b2] hover:text-[#e8eaef] hover:border-[#3b3f4b]'
-                }`}
-                title="Opções, visualização e filtros"
+                onClick={() => openNewRecord('completed')}
+                className="px-3.5 py-2 rounded-lg bg-[#1d2822] hover:bg-[#23322a] border border-[#384e42] text-[#c2d9cb] text-[12.5px] font-normal inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
-                <MoreVertical size={15} />
+                <Plus size={14} />
+                <span>+ Registrar</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Barra de Busca, Filtros e Visualização (estilo Cadernos) */}
+        <div className="flex flex-col gap-2.5 pb-3 border-b border-white/[0.06]">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 flex-1 min-w-0 flex-wrap sm:flex-nowrap">
+              <div className="relative flex-1 min-w-[200px] sm:max-w-[320px]">
+                <Search
+                  size={14}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-[#737b8a] pointer-events-none"
+                />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Buscar assunto, ponto fraco ou disciplina..."
+                  className="w-full h-9 bg-[#15161a] border border-white/[0.08] focus:border-white/25 rounded-lg pl-9 pr-8 text-[13px] text-slate-200 placeholder:text-[#6f7785] focus:outline-none transition-colors"
+                />
+                {historySearch && (
+                  <button
+                    type="button"
+                    onClick={() => setHistorySearch('')}
+                    aria-label="Limpar busca"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowFiltersPanel((v) => !v)}
+                aria-expanded={showFiltersPanel}
+                className={`flex items-center gap-1.5 px-3 h-9 rounded-lg text-[12.5px] transition-colors whitespace-nowrap shrink-0 ${
+                  showFiltersPanel || activeFilterCount > 0
+                    ? 'bg-indigo-500/15 text-indigo-200 border border-indigo-400/30'
+                    : 'bg-[#15161a] border border-white/[0.08] text-slate-300 hover:text-white hover:bg-white/[0.05]'
+                }`}
+              >
+                <Filter size={13} />
+                <span>Filtros</span>
                 {activeFilterCount > 0 && (
-                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#9aa8bd] ring-2 ring-[#1c1d21]" />
+                  <span className="text-[11.5px] font-medium text-indigo-300 tabular-nums">
+                    ({activeFilterCount})
+                  </span>
                 )}
               </button>
 
-              {optionsMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-[310px] sm:w-[340px] max-w-[calc(100vw-2rem)] z-40 rounded-xl bg-[#17181d] border border-[#2d3039] shadow-xl p-3.5 space-y-3.5">
-                  {activeDisciplines.length > 0 && (
-                    <div className="space-y-1.5">
-                      <span className="block text-[11px] font-normal text-[#8b92a0]">
-                        Ações
-                      </span>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOptionsMenuOpen(false);
-                            openNewRecord('planned');
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#28231c] hover:bg-[#312b22] border border-[#4b4032] text-[#d5c3a8] text-xs font-normal inline-flex items-center justify-center gap-1.5 transition-colors"
-                        >
-                          <CalendarClock size={13} />
-                          <span>Programar</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOptionsMenuOpen(false);
-                            openNewRecord('completed');
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#1d2722] hover:bg-[#24302a] border border-[#374b40] text-[#bcd1c5] text-xs font-normal inline-flex items-center justify-center gap-1.5 transition-colors"
-                        >
-                          <Plus size={13} />
-                          <span>Registrar</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
+              <div className="hidden sm:flex items-center gap-0.5 rounded-lg bg-[#15161a] border border-white/[0.07] p-0.5 text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => setHistoryScope('all')}
+                  className={`px-2.5 py-1.5 rounded-md font-normal transition-colors whitespace-nowrap ${
+                    historyScope === 'all'
+                      ? 'bg-[#262932] text-[#eef0f4]'
+                      : 'text-[#8e95a3] hover:text-[#e2e5ec]'
+                  }`}
+                >
+                  Todas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryScope('planned')}
+                  className={`px-2.5 py-1.5 rounded-md font-normal transition-colors whitespace-nowrap ${
+                    historyScope === 'planned'
+                      ? 'bg-[#2a241c] text-[#d8c4a5]'
+                      : 'text-[#8e95a3] hover:text-[#d8c4a5]'
+                  }`}
+                >
+                  Programadas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryScope('completed')}
+                  className={`px-2.5 py-1.5 rounded-md font-normal transition-colors whitespace-nowrap ${
+                    historyScope === 'completed'
+                      ? 'bg-[#1d2722] text-[#bcd3c6]'
+                      : 'text-[#8e95a3] hover:text-[#bcd3c6]'
+                  }`}
+                >
+                  Realizadas
+                </button>
+              </div>
 
-                  <div className="space-y-1.5 pt-2.5 border-t border-[#252730]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-normal text-[#8b92a0]">
-                        Visualização
-                      </span>
-                      {historyViewMode === 'tree' && (
-                        <div className="flex items-center gap-2 text-[11px] font-normal text-[#8b92a0]">
-                          <button
-                            type="button"
-                            onClick={expandAllTree}
-                            className="hover:text-[#e4e6eb] transition-colors"
-                          >
-                            Expandir
-                          </button>
-                          <span>·</span>
-                          <button
-                            type="button"
-                            onClick={collapseAllTree}
-                            className="hover:text-[#e4e6eb] transition-colors"
-                          >
-                            Recolher
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-2 rounded-lg bg-[#121317] border border-[#262830] p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setHistoryViewMode('tree')}
-                        className={`px-2.5 py-1.5 rounded-md text-xs font-normal inline-flex items-center justify-center gap-1.5 transition-colors ${
-                          historyViewMode === 'tree'
-                            ? 'bg-[#262932] text-[#eaecf0]'
-                            : 'text-[#888f9c] hover:text-[#d5d8e0]'
-                        }`}
-                      >
-                        <FolderTree size={12} />
-                        <span>Pastas</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setHistoryViewMode('list')}
-                        className={`px-2.5 py-1.5 rounded-md text-xs font-normal inline-flex items-center justify-center gap-1.5 transition-colors ${
-                          historyViewMode === 'list'
-                            ? 'bg-[#262932] text-[#eaecf0]'
-                            : 'text-[#888f9c] hover:text-[#d5d8e0]'
-                        }`}
-                      >
-                        <List size={12} />
-                        <span>Lista</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5 pt-2.5 border-t border-[#252730]">
-                    <span className="block text-[11px] font-normal text-[#8b92a0]">
-                      Exibir
-                    </span>
-                    <div className="grid grid-cols-3 rounded-lg bg-[#121317] border border-[#262830] p-0.5 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => setHistoryScope('all')}
-                        className={`px-2 py-1 rounded-md font-normal transition-colors truncate ${
-                          historyScope === 'all'
-                            ? 'bg-[#262932] text-[#eaecf0]'
-                            : 'text-[#888f9c] hover:text-[#d5d8e0]'
-                        }`}
-                      >
-                        Todas ({historySummary.count})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setHistoryScope('planned')}
-                        className={`px-2 py-1 rounded-md font-normal transition-colors truncate ${
-                          historyScope === 'planned'
-                            ? 'bg-[#2a241c] text-[#d5c1a3]'
-                            : 'text-[#888f9c] hover:text-[#d5c1a3]'
-                        }`}
-                      >
-                        Progr. ({historySummary.plannedCount})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setHistoryScope('completed')}
-                        className={`px-2 py-1 rounded-md font-normal transition-colors truncate ${
-                          historyScope === 'completed'
-                            ? 'bg-[#1d2722] text-[#bad0c3]'
-                            : 'text-[#888f9c] hover:text-[#bad0c3]'
-                        }`}
-                      >
-                        Realiz. ({historySummary.completedCount})
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2 pt-2.5 border-t border-[#252730]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-normal text-[#8b92a0] inline-flex items-center gap-1.5">
-                        <Calendar size={11} className="text-[#95a4ba]" />
-                        <span>Filtro de Data</span>
-                      </span>
-                      {(dateFrom || dateTo) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDateFrom('');
-                            setDateTo('');
-                          }}
-                          className="text-[11px] font-normal text-[#a5b3c7] hover:text-[#e2e7ef]"
-                        >
-                          Limpar data
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-4 gap-1.5 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDateFrom('');
-                          setDateTo('');
-                        }}
-                        className={`px-2 py-1 rounded-md border font-normal transition-colors ${
-                          !dateFrom && !dateTo
-                            ? 'border-[#4c5566] bg-[#242832] text-[#e8eaef]'
-                            : 'border-[#262830] bg-[#121317] text-[#8d94a1] hover:text-[#e0e3e9]'
-                        }`}
-                      >
-                        Todas
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDateFrom(todayKey);
-                          setDateTo(todayKey);
-                        }}
-                        className={`px-2 py-1 rounded-md border font-normal transition-colors ${
-                          dateFrom === todayKey && dateTo === todayKey
-                            ? 'border-[#4c5566] bg-[#242832] text-[#e8eaef]'
-                            : 'border-[#262830] bg-[#121317] text-[#8d94a1] hover:text-[#e0e3e9]'
-                        }`}
-                      >
-                        Hoje
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDateFrom(last7FromKey);
-                          setDateTo(todayKey);
-                        }}
-                        className={`px-2 py-1 rounded-md border font-normal transition-colors ${
-                          dateFrom === last7FromKey && dateTo === todayKey
-                            ? 'border-[#4c5566] bg-[#242832] text-[#e8eaef]'
-                            : 'border-[#262830] bg-[#121317] text-[#8d94a1] hover:text-[#e0e3e9]'
-                        }`}
-                      >
-                        7 dias
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDateFrom(monthStartKey);
-                          setDateTo(todayKey);
-                        }}
-                        className={`px-2 py-1 rounded-md border font-normal transition-colors ${
-                          dateFrom === monthStartKey && dateTo === todayKey
-                            ? 'border-[#4c5566] bg-[#242832] text-[#e8eaef]'
-                            : 'border-[#262830] bg-[#121317] text-[#8d94a1] hover:text-[#e0e3e9]'
-                        }`}
-                      >
-                        Mês
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="space-y-1">
-                        <span className="block text-[10.5px] font-normal text-[#858c99]">De</span>
-                        <input
-                          type="date"
-                          value={dateFrom}
-                          onChange={(e) => setDateFrom(e.target.value)}
-                          className="w-full rounded-lg bg-[#121317] border border-[#282a32] px-2 py-1 text-[11px] font-normal text-[#d9dde5] focus:outline-none focus:border-[#4b5364]"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="block text-[10.5px] font-normal text-[#858c99]">Até</span>
-                        <input
-                          type="date"
-                          value={dateTo}
-                          onChange={(e) => setDateTo(e.target.value)}
-                          className="w-full rounded-lg bg-[#121317] border border-[#282a32] px-2 py-1 text-[11px] font-normal text-[#d9dde5] focus:outline-none focus:border-[#4b5364]"
-                        />
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2 pt-2.5 border-t border-[#252730]">
-                    <span className="block text-[11px] font-normal text-[#8b92a0]">
-                      Buscar & Filtrar
-                    </span>
-                    <div className="relative">
-                      <Search
-                        size={13}
-                        className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#6d7482]"
-                      />
-                      <input
-                        type="text"
-                        value={historySearch}
-                        onChange={(e) => setHistorySearch(e.target.value)}
-                        placeholder="Buscar assunto ou disciplina..."
-                        className="w-full rounded-lg bg-[#121317] border border-[#282a32] pl-8 pr-3 py-1.5 text-xs font-normal text-[#e2e5ec] placeholder:text-[#686f7c] focus:outline-none focus:border-[#4b5364]"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <select
-                        value={historyDiscFilter}
-                        onChange={(e) => setHistoryDiscFilter(e.target.value)}
-                        className="w-full rounded-lg bg-[#121317] border border-[#282a32] px-2 py-1.5 text-xs font-normal text-[#d5d9e2] focus:outline-none focus:border-[#4b5364]"
-                      >
-                        <option value="all">Disciplinas</option>
-                        {disciplines.map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.name}
-                          </option>
-                        ))}
-                      </select>
-
-                      <select
-                        value={historyBlockFilter}
-                        onChange={(e) =>
-                          setHistoryBlockFilter(e.target.value as StudyBlockType | 'all')
-                        }
-                        className="w-full rounded-lg bg-[#121317] border border-[#282a32] px-2 py-1.5 text-xs font-normal text-[#d5d9e2] focus:outline-none focus:border-[#4b5364]"
-                      >
-                        <option value="all">Blocos</option>
-                        {STUDY_BLOCK_OPTIONS.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {activeFilterCount > 0 && (
-                    <div className="pt-2.5 border-t border-[#252730] flex justify-end">
-                      <button
-                        type="button"
-                        onClick={clearAllHistoryFilters}
-                        className="text-xs font-normal text-[#b3bac8] hover:text-[#edf0f5] inline-flex items-center gap-1.5"
-                      >
-                        <RotateCcw size={12} />
-                        <span>Limpar todos os filtros</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={clearAllHistoryFilters}
+                  className="flex items-center gap-1 px-2.5 h-9 rounded-lg text-[12px] text-slate-400 hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw size={12} />
+                  <span>Limpar</span>
+                </button>
               )}
             </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {historyViewMode === 'tree' && (
+                <div className="flex items-center gap-1 text-[12px]">
+                  <button
+                    type="button"
+                    onClick={expandAllTree}
+                    className="rounded-md px-2.5 py-1.5 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] transition-colors whitespace-nowrap"
+                  >
+                    Expandir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={collapseAllTree}
+                    className="rounded-md px-2.5 py-1.5 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] transition-colors whitespace-nowrap"
+                  >
+                    Recolher
+                  </button>
+                </div>
+              )}
+
+              <div className="inline-flex rounded-lg bg-[#15161a] border border-white/[0.07] p-0.5 text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => setHistoryViewMode('tree')}
+                  className={`px-2.5 py-1.5 rounded-md font-normal inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    historyViewMode === 'tree'
+                      ? 'bg-[#262932] text-[#eef0f4]'
+                      : 'text-[#8e95a3] hover:text-[#e2e5ec]'
+                  }`}
+                >
+                  <FolderTree size={13} />
+                  <span>Árvore</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryViewMode('list')}
+                  className={`px-2.5 py-1.5 rounded-md font-normal inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    historyViewMode === 'list'
+                      ? 'bg-[#262932] text-[#eef0f4]'
+                      : 'text-[#8e95a3] hover:text-[#e2e5ec]'
+                  }`}
+                >
+                  <List size={13} />
+                  <span>Lista</span>
+                </button>
+              </div>
+            </div>
           </div>
+
+          {showFiltersPanel && (
+            <div className="flex flex-wrap items-center gap-2.5 pt-2">
+              <div className="flex sm:hidden items-center gap-0.5 rounded-lg bg-[#15161a] border border-white/[0.07] p-0.5 text-[11.5px]">
+                {(
+                  [
+                    { id: 'all', label: 'Todas' },
+                    { id: 'planned', label: 'Programadas' },
+                    { id: 'completed', label: 'Realizadas' },
+                  ] as const
+                ).map((sc) => (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    onClick={() => setHistoryScope(sc.id)}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      historyScope === sc.id
+                        ? 'bg-[#262932] text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {sc.label}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                value={historyDiscFilter}
+                onChange={(e) => setHistoryDiscFilter(e.target.value)}
+                aria-label="Filtrar por disciplina"
+                className="h-9 bg-[#15161a] border border-white/[0.08] rounded-lg px-3 text-[12.5px] text-slate-200 focus:outline-none cursor-pointer"
+              >
+                <option value="all" style={{ backgroundColor: '#191919', color: '#e2e8f0' }}>
+                  Todas as disciplinas
+                </option>
+                {disciplines.map((d) => (
+                  <option
+                    key={d.id}
+                    value={d.id}
+                    style={{ backgroundColor: '#191919', color: '#e2e8f0' }}
+                  >
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={historyBlockFilter}
+                onChange={(e) =>
+                  setHistoryBlockFilter(e.target.value as StudyBlockType | 'all')
+                }
+                aria-label="Filtrar por bloco"
+                className="h-9 bg-[#15161a] border border-white/[0.08] rounded-lg px-3 text-[12.5px] text-slate-200 focus:outline-none cursor-pointer"
+              >
+                <option value="all" style={{ backgroundColor: '#191919', color: '#e2e8f0' }}>
+                  Todos os blocos
+                </option>
+                {STUDY_BLOCK_OPTIONS.map((opt) => (
+                  <option
+                    key={opt.id}
+                    value={opt.id}
+                    style={{ backgroundColor: '#191919', color: '#e2e8f0' }}
+                  >
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex items-center gap-1 rounded-lg bg-[#15161a] border border-white/[0.07] p-0.5 text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateFrom('');
+                    setDateTo('');
+                  }}
+                  className={`px-2.5 py-1.5 rounded-md transition-colors ${
+                    !dateFrom && !dateTo
+                      ? 'bg-[#262932] text-white'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Todo período
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateFrom(todayKey);
+                    setDateTo(todayKey);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-md transition-colors ${
+                    dateFrom === todayKey && dateTo === todayKey
+                      ? 'bg-[#262932] text-white'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Hoje
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateFrom(last7FromKey);
+                    setDateTo(todayKey);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-md transition-colors ${
+                    dateFrom === last7FromKey && dateTo === todayKey
+                      ? 'bg-[#262932] text-white'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  7 dias
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateFrom(monthStartKey);
+                    setDateTo(todayKey);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-md transition-colors ${
+                    dateFrom === monthStartKey && dateTo === todayKey
+                      ? 'bg-[#262932] text-white'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Mês
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-[12px] text-slate-400">
+                <Calendar size={13} className="text-slate-500 shrink-0" />
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  aria-label="Data inicial"
+                  className="h-9 rounded-lg bg-[#15161a] border border-white/[0.08] px-2.5 text-[12px] text-slate-200 focus:outline-none focus:border-white/25"
+                />
+                <span>–</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  aria-label="Data final"
+                  className="h-9 rounded-lg bg-[#15161a] border border-white/[0.08] px-2.5 text-[12px] text-slate-200 focus:outline-none focus:border-white/25"
+                />
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* ── MODO ÁRVORE DE PASTAS (2 NÍVEIS LIMPOS) ── */}
+        {/* ── ÁRVORE DE ATIVIDADES (ESTILO CADERNOS) ── */}
         {historyViewMode === 'tree' && (
-          <div className="space-y-3">
+          <div className="flex flex-col gap-3 min-w-0">
             {(
               [
                 {
@@ -1136,8 +1297,8 @@ export default function StudyExecutionAndHistoryView({
                   items: plannedActivities,
                   groups: plannedTree,
                   rootKey: 'root:planned',
-                  accentCls: 'text-[#cdb48e]',
-                  folderCls: 'text-[#b59970] fill-[#b59970]/15',
+                  accentCls: 'text-[#dfcaa7]',
+                  folderCls: 'text-amber-400 fill-amber-400/80',
                   emptyText: 'Nenhuma atividade programada.',
                 },
                 {
@@ -1147,8 +1308,8 @@ export default function StudyExecutionAndHistoryView({
                   items: completedActivities,
                   groups: completedTree,
                   rootKey: 'root:completed',
-                  accentCls: 'text-[#93b3a1]',
-                  folderCls: 'text-[#7c9f8b] fill-[#7c9f8b]/15',
+                  accentCls: 'text-[#a8cbb7]',
+                  folderCls: 'text-emerald-400 fill-emerald-400/70',
                   emptyText: 'Nenhuma atividade realizada.',
                 },
               ] as const
@@ -1156,184 +1317,259 @@ export default function StudyExecutionAndHistoryView({
               .filter((sec) => sec.visible)
               .map((sec) => {
                 const rootCollapsed = Boolean(collapsedNodes[sec.rootKey]);
+                const rootTotalSeconds = sec.items.reduce(
+                  (sum, a) => sum + Math.max(0, a.durationSeconds || 0),
+                  0
+                );
                 return (
-                  <div
-                    key={sec.kind}
-                    className="rounded-xl bg-[#16171b] border border-[#282a32] p-3.5 space-y-2"
-                  >
-                    {/* Pasta Raiz */}
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => toggleTreeNode(sec.rootKey)}
-                        className="flex items-center gap-2 text-left group"
-                      >
+                  <div key={sec.kind} className="flex flex-col select-none">
+                    {/* Nível 1: Raiz (estilo Matéria do Cadernos) */}
+                    <div
+                      onClick={() => toggleTreeNode(sec.rootKey)}
+                      className="flex items-center justify-between gap-3 px-3 py-2.5 min-h-[44px] rounded-xl cursor-pointer transition-colors group bg-white/[0.025] hover:bg-white/[0.05]"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-4 h-4 flex items-center justify-center text-slate-400 group-hover:text-white shrink-0">
+                          <ChevronDown
+                            size={15}
+                            className={`transition-transform duration-150 ${
+                              rootCollapsed ? '-rotate-90' : ''
+                            }`}
+                          />
+                        </span>
                         {rootCollapsed ? (
-                          <ChevronRight size={14} className="text-[#787f8d] group-hover:text-[#d9dde5]" />
+                          <Folder size={17} className={`${sec.folderCls} shrink-0`} />
                         ) : (
-                          <ChevronDown size={14} className="text-[#787f8d] group-hover:text-[#d9dde5]" />
+                          <FolderOpen size={17} className={`${sec.folderCls} shrink-0`} />
                         )}
-                        {rootCollapsed ? (
-                          <Folder size={15} className={sec.folderCls} />
-                        ) : (
-                          <FolderOpen size={15} className={sec.folderCls} />
-                        )}
-                        <MiniPenguinBadge className="w-4 h-4 shrink-0" />
-                        <span className={`text-[13px] font-normal ${sec.accentCls}`}>
+                        <span className={`text-[15px] font-medium tracking-wide truncate ${sec.accentCls}`}>
                           {sec.title}
                         </span>
-                        <span className="text-[11px] font-normal text-[#7e8594] tabular-nums">
+                        <span className="text-[12px] text-slate-400 font-mono tabular-nums shrink-0">
                           ({sec.items.length})
                         </span>
-                      </button>
+                      </div>
 
-                      {activeDisciplines.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => openNewRecord(sec.kind)}
-                          className="text-[11px] font-normal text-[#8b92a0] hover:text-[#e2e5ec] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
-                        >
-                          <Plus size={12} />
-                          <span>Adicionar</span>
-                        </button>
-                      )}
+                      <div
+                        className="flex items-center gap-3 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {rootTotalSeconds > 0 && (
+                          <span className="hidden sm:inline text-[12px] font-mono text-slate-400 tabular-nums">
+                            {formatDurationSeconds(rootTotalSeconds)}
+                          </span>
+                        )}
+                        {activeDisciplines.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openNewRecord(sec.kind)}
+                            className="px-2.5 py-1 rounded-lg text-[12px] font-normal text-slate-300 hover:text-white hover:bg-white/[0.06] inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                          >
+                            <Plus size={13} />
+                            <span>Adicionar</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    {/* Pastas das Disciplinas */}
+                    {/* Nível 2: Pastas das Disciplinas (estilo Cadernos/Casos) */}
                     {!rootCollapsed && (
-                      <div className="ml-2.5 pl-3 border-l border-[#262831] space-y-1.5">
+                      <div className="flex flex-col gap-1.5 my-1 pt-1 ml-3 pl-3.5 border-l border-white/[0.08]">
                         {sec.groups.length === 0 ? (
-                          <div className="py-3 px-2 flex items-center gap-2.5 text-xs font-normal text-[#888f9c]">
-                            <MiniPenguinBadge className="w-5 h-5 shrink-0 opacity-80" />
-                            <span>{sec.emptyText}</span>
-                            {activeFilterCount > 0 && (
-                              <button
-                                type="button"
-                                onClick={clearAllHistoryFilters}
-                                className="text-[#a5b3c7] hover:text-[#e2e7ef] underline underline-offset-2"
-                              >
-                                Limpar filtros
-                              </button>
-                            )}
+                          <div className="py-4 px-3 flex items-center gap-3.5 text-[13px] font-normal text-slate-400">
+                            <img
+                              src={penguinFolderImg.src}
+                              alt="Pinguim organizador"
+                              referrerPolicy="no-referrer"
+                              className="w-11 h-11 rounded-xl object-cover border border-white/[0.08] shrink-0 opacity-90"
+                            />
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span>{sec.emptyText}</span>
+                              {activeFilterCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={clearAllHistoryFilters}
+                                  className="text-indigo-300 hover:text-indigo-200 underline underline-offset-2"
+                                >
+                                  Limpar filtros
+                                </button>
+                              )}
+                            </div>
                           </div>
                         ) : (
                           sec.groups.map((discGroup) => {
                             const discKey = `disc:${sec.kind}:${discGroup.disciplineId}`;
                             const discCollapsed = Boolean(collapsedNodes[discKey]);
                             const discColorMeta = getDisciplineColorMeta(discGroup.color);
+                            const totalDiscItems = Math.max(1, discGroup.totalCount);
                             return (
-                              <div key={discKey} className="space-y-1">
-                                <div className="flex items-center justify-between gap-2 rounded-md hover:bg-white/[0.03] px-2 py-1 transition-colors">
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleTreeNode(discKey)}
-                                    className="flex items-center gap-2 min-w-0 flex-1 text-left"
-                                  >
-                                    {discCollapsed ? (
-                                      <ChevronRight size={13} className="text-[#6e7583] shrink-0" />
-                                    ) : (
-                                      <ChevronDown size={13} className="text-[#888f9c] shrink-0" />
-                                    )}
+                              <div key={discKey} className="flex flex-col">
+                                <div
+                                  onClick={() => toggleTreeNode(discKey)}
+                                  className={`flex items-center justify-between gap-2.5 px-3 py-2 min-h-[40px] rounded-xl cursor-pointer transition-colors group ${
+                                    !discCollapsed
+                                      ? 'bg-white/[0.045] hover:bg-white/[0.065]'
+                                      : 'bg-white/[0.02] hover:bg-white/[0.045]'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                    <span className="w-4 h-4 flex items-center justify-center text-slate-400 group-hover:text-white shrink-0">
+                                      <ChevronDown
+                                        size={14}
+                                        className={`transition-transform duration-150 ${
+                                          discCollapsed ? '-rotate-90' : ''
+                                        }`}
+                                      />
+                                    </span>
                                     {discCollapsed ? (
                                       <Folder
-                                        size={14}
-                                        className="text-[#b59970]/85 fill-[#b59970]/15 shrink-0"
+                                        size={15}
+                                        className="text-amber-400 fill-amber-400/80 shrink-0"
                                       />
                                     ) : (
                                       <FolderOpen
-                                        size={14}
-                                        className="text-[#b59970] fill-[#b59970]/15 shrink-0"
+                                        size={15}
+                                        className="text-amber-400 fill-amber-400/80 shrink-0"
                                       />
                                     )}
                                     <span
-                                      className={`w-2 h-2 rounded-full shrink-0 opacity-80 ${discColorMeta.dotCls}`}
+                                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${discColorMeta.dotCls}`}
                                     />
-                                    <span className="text-[12.5px] font-normal text-[#dfe2e8] truncate">
+                                    <span className="text-[14px] font-medium tracking-wide text-slate-100 truncate">
                                       {discGroup.disciplineName}
                                     </span>
-                                    <span className="text-[11px] font-normal text-[#787f8d] tabular-nums shrink-0">
+                                    <span className="text-[12px] font-mono text-slate-400 tabular-nums shrink-0">
                                       ({discGroup.totalCount})
                                     </span>
-                                  </button>
+                                  </div>
 
-                                  <button
-                                    type="button"
-                                    onClick={() => openNewRecord(sec.kind, discGroup.disciplineId)}
-                                    title={`Adicionar em ${discGroup.disciplineName}`}
-                                    className="p-1 rounded text-[#747b89] hover:text-[#e0e3e9] hover:bg-white/[0.05] shrink-0 transition-colors"
+                                  <div
+                                    className="flex items-center gap-3 shrink-0"
+                                    onClick={(e) => e.stopPropagation()}
                                   >
-                                    <Plus size={12} />
-                                  </button>
+                                    {discGroup.totalSeconds > 0 && (
+                                      <span className="hidden sm:inline text-[12px] font-mono text-slate-400 tabular-nums">
+                                        {formatDurationSeconds(discGroup.totalSeconds)}
+                                      </span>
+                                    )}
+                                    <span
+                                      className="hidden md:flex w-16 h-1.5 rounded-full bg-white/[0.08] overflow-hidden shrink-0"
+                                      title="Distribuição por bloco"
+                                    >
+                                      <span
+                                        className="h-full bg-sky-400/85"
+                                        style={{
+                                          width: `${(discGroup.blockCounts.revisao / totalDiscItems) * 100}%`,
+                                        }}
+                                      />
+                                      <span
+                                        className="h-full bg-indigo-400/85"
+                                        style={{
+                                          width: `${(discGroup.blockCounts.estudo / totalDiscItems) * 100}%`,
+                                        }}
+                                      />
+                                      <span
+                                        className="h-full bg-violet-400/85"
+                                        style={{
+                                          width: `${(discGroup.blockCounts.questoes / totalDiscItems) * 100}%`,
+                                        }}
+                                      />
+                                      <span
+                                        className="h-full bg-amber-400/85"
+                                        style={{
+                                          width: `${(discGroup.blockCounts.retomada / totalDiscItems) * 100}%`,
+                                        }}
+                                      />
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openNewRecord(sec.kind, discGroup.disciplineId)
+                                      }
+                                      title={`Adicionar em ${discGroup.disciplineName}`}
+                                      className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors shrink-0"
+                                    >
+                                      <Plus size={14} />
+                                    </button>
+                                  </div>
                                 </div>
 
+                                {/* Nível 3: Atividades dentro da Disciplina */}
                                 {!discCollapsed && (
-                                  <div className="ml-3 pl-3 border-l border-[#24262e] space-y-0.5">
+                                  <div className="flex flex-col gap-1.5 pt-1.5 pb-1 ml-3 pl-3.5 border-l border-white/[0.08]">
                                     {discGroup.items.map((act) => {
                                       const blockMeta = getStudyBlockMeta(act.blockType);
                                       const blockVisual = BLOCK_CARD_VISUALS[act.blockType];
                                       const actTopics = getActivityTopics(act);
+                                      const actWeakPoints = getActivityWeakPoints(act);
                                       const hasTopicBreakdown =
                                         actTopics.length >= 2 &&
                                         actTopics.some((t) => t.durationSeconds > 0);
                                       return (
                                         <div
                                           key={act.id}
-                                          className="group flex items-center justify-between gap-2 rounded-md hover:bg-white/[0.03] px-2 py-1.5 transition-colors"
+                                          className="group flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-xl bg-white/[0.02] hover:bg-white/[0.045] border border-white/[0.05] hover:border-white/[0.10] px-3.5 py-2.5 min-h-[48px] transition-colors"
                                         >
-                                          <div className="min-w-0 flex-1 space-y-0.5">
-                                            <div className="flex items-center gap-2 min-w-0">
-                                              <img
-                                                src={blockVisual.imageSrc}
-                                                alt={blockMeta.label}
-                                                referrerPolicy="no-referrer"
-                                                className="w-4 h-4 rounded object-cover shrink-0 opacity-85"
-                                              />
-                                              <span className="text-[12.5px] font-normal text-[#d8dce4] truncate">
-                                                {act.subject}
-                                              </span>
-                                              {actTopics.length >= 2 && (
-                                                <span className="text-[10.5px] font-mono text-[#8ca8c7] shrink-0 inline-flex items-center gap-1 tabular-nums">
-                                                  <Layers size={10} />
-                                                  <span>{actTopics.length}</span>
+                                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                                            <img
+                                              src={blockVisual.imageSrc}
+                                              alt={blockMeta.label}
+                                              referrerPolicy="no-referrer"
+                                              className="w-9 h-9 rounded-lg object-cover border border-white/[0.08] shrink-0"
+                                            />
+                                            <div className="min-w-0 flex-1 space-y-0.5">
+                                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                                                <span className="text-[14px] font-normal text-slate-100 truncate">
+                                                  {act.subject}
                                                 </span>
-                                              )}
-                                              <span className="hidden sm:inline text-[11px] font-normal text-[#7e8594] whitespace-nowrap shrink-0 tabular-nums">
-                                                · {blockMeta.label}
-                                                {sec.kind === 'planned'
-                                                  ? act.plannedDate
-                                                    ? ` · ${formatDateBrShort(act.plannedDate)}`
-                                                    : ''
-                                                  : ` · ${formatDurationSeconds(act.durationSeconds)} · ${formatDateBrShort(
-                                                      act.actualDate
-                                                    )}`}
-                                              </span>
-                                            </div>
-                                            {hasTopicBreakdown && (
-                                              <div className="pl-6 text-[10.5px] font-mono text-[#7c8494] truncate tabular-nums">
-                                                {actTopics
-                                                  .map((t) =>
-                                                    t.durationSeconds > 0
-                                                      ? `${t.name} ${formatDurationSeconds(t.durationSeconds)}`
-                                                      : t.name
-                                                  )
-                                                  .join(' · ')}
+                                                <span className="text-[12px] font-normal text-slate-400 whitespace-nowrap tabular-nums">
+                                                  · {blockMeta.label}
+                                                  {actTopics.length >= 2 &&
+                                                    ` · ${actTopics.length} assuntos`}
+                                                  {sec.kind === 'planned'
+                                                    ? act.plannedDate
+                                                      ? ` · ${formatDateBrShort(act.plannedDate)}`
+                                                      : ''
+                                                    : ` · ${formatDurationSeconds(act.durationSeconds)} · ${formatDateBrShort(
+                                                        act.actualDate
+                                                      )}`}
+                                                </span>
                                               </div>
-                                            )}
+                                              {hasTopicBreakdown && (
+                                                <div className="text-[11.5px] font-mono text-slate-400 truncate tabular-nums">
+                                                  {actTopics
+                                                    .map((t) =>
+                                                      t.durationSeconds > 0
+                                                        ? `${t.name} ${formatDurationSeconds(t.durationSeconds)}`
+                                                        : t.name
+                                                    )
+                                                    .join(' · ')}
+                                                </div>
+                                              )}
+                                              {actWeakPoints.length > 0 && (
+                                                <div className="text-[11.5px] text-amber-300/90 flex items-center gap-1.5 truncate">
+                                                  <AlertTriangle size={11} className="shrink-0" />
+                                                  <span className="truncate">
+                                                    Pontos fracos: {actWeakPoints.join(' · ')}
+                                                  </span>
+                                                </div>
+                                              )}
+                                            </div>
                                           </div>
 
-                                          <div className="flex items-center gap-1 shrink-0">
+                                          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                                             {sec.kind === 'planned' && onStartTimerForActivity && (
                                               <button
                                                 type="button"
                                                 onClick={() => onStartTimerForActivity(act)}
-                                                className={`px-2 py-0.5 rounded border text-[11px] font-normal inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                                                className={`px-2.5 py-1.5 rounded-lg border text-[12px] font-normal inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                                                   activeTimerActivityId === act.id
                                                     ? 'border-[#4e5970] bg-[#29303d] text-[#eceef2]'
                                                     : 'border-[#373d4a] bg-[#22262f] hover:bg-[#2a2f3a] text-[#cfd5e0]'
                                                 }`}
                                                 title="Iniciar cronômetro"
                                               >
-                                                <Timer size={11} />
+                                                <Timer size={12} />
                                                 <span>Iniciar</span>
                                               </button>
                                             )}
@@ -1343,10 +1579,10 @@ export default function StudyExecutionAndHistoryView({
                                                 onClick={() =>
                                                   onUpdateActivity(act.id, { actualDate: todayKey })
                                                 }
-                                                className="px-2 py-0.5 rounded border border-[#364a3e] bg-[#1d2722] hover:bg-[#24322b] text-[11px] font-normal text-[#b4cbbd] inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                                                className="px-2.5 py-1.5 rounded-lg border border-[#364a3e] bg-[#1d2722] hover:bg-[#24322b] text-[12px] font-normal text-[#b4cbbd] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                                                 title="Concluir hoje"
                                               >
-                                                <Check size={11} />
+                                                <Check size={12} />
                                                 <span>Concluir</span>
                                               </button>
                                             )}
@@ -1354,19 +1590,19 @@ export default function StudyExecutionAndHistoryView({
                                               <button
                                                 type="button"
                                                 onClick={() => openEditRecord(act)}
-                                                className="p-1 rounded text-[#757c8a] hover:text-[#cfd5e0] hover:bg-white/[0.05] opacity-80 group-hover:opacity-100 transition-colors"
+                                                className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] transition-colors"
                                                 title="Editar"
                                               >
-                                                <Pencil size={12} />
+                                                <Pencil size={13} />
                                               </button>
                                             )}
                                             <button
                                               type="button"
                                               onClick={() => onDeleteActivity(act.id)}
-                                              className="p-1 rounded text-[#757c8a] hover:text-[#cfa0a0] hover:bg-white/[0.05] opacity-80 group-hover:opacity-100 transition-colors"
+                                              className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-300 hover:bg-white/[0.06] transition-colors"
                                               title="Excluir"
                                             >
-                                              <Trash2 size={12} />
+                                              <Trash2 size={13} />
                                             </button>
                                           </div>
                                         </div>
@@ -1420,28 +1656,39 @@ export default function StudyExecutionAndHistoryView({
                       const colorMeta = getDisciplineColorMeta(disc?.color);
                       const blockMeta = getStudyBlockMeta(act.blockType);
                       const actTopics = getActivityTopics(act);
+                      const actWeakPoints = getActivityWeakPoints(act);
                       return (
                         <div
                           key={act.id}
                           className="py-2 flex flex-wrap items-center justify-between gap-2"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className={`w-2 h-2 rounded-full shrink-0 opacity-80 ${colorMeta.dotCls}`} />
-                            <span className="text-[12.5px] font-normal text-[#e2e5ec] truncate">
-                              {disc?.name ?? act.disciplineName}
-                            </span>
-                            <span className="text-[12.5px] font-normal text-[#a9b0bd] truncate">
-                              {act.subject}
-                            </span>
-                            {actTopics.length >= 2 && (
-                              <span className="text-[10.5px] font-mono text-[#8ca8c7] shrink-0 tabular-nums">
-                                ({actTopics.length} assuntos)
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className={`w-2 h-2 rounded-full shrink-0 opacity-80 ${colorMeta.dotCls}`} />
+                              <span className="text-[12.5px] font-normal text-[#e2e5ec] truncate">
+                                {disc?.name ?? act.disciplineName}
                               </span>
+                              <span className="text-[12.5px] font-normal text-[#a9b0bd] truncate">
+                                {act.subject}
+                              </span>
+                              {actTopics.length >= 2 && (
+                                <span className="text-[10.5px] font-mono text-[#8ca8c7] shrink-0 tabular-nums">
+                                  ({actTopics.length} assuntos)
+                                </span>
+                              )}
+                              <span className="text-[11px] font-normal text-[#7c8391] tabular-nums">
+                                · {blockMeta.label}
+                                {act.plannedDate ? ` · ${formatDateBrShort(act.plannedDate)}` : ''}
+                              </span>
+                            </div>
+                            {actWeakPoints.length > 0 && (
+                              <div className="pl-4 text-[10.5px] text-[#c89d66] flex items-center gap-1 truncate">
+                                <AlertTriangle size={10} className="shrink-0" />
+                                <span className="truncate">
+                                  Pontos fracos: {actWeakPoints.join(' · ')}
+                                </span>
+                              </div>
                             )}
-                            <span className="text-[11px] font-normal text-[#7c8391] tabular-nums">
-                              · {blockMeta.label}
-                              {act.plannedDate ? ` · ${formatDateBrShort(act.plannedDate)}` : ''}
-                            </span>
                           </div>
 
                           <div className="flex items-center gap-1 shrink-0">
@@ -1535,6 +1782,7 @@ export default function StudyExecutionAndHistoryView({
                           const colorMeta = getDisciplineColorMeta(disc?.color);
                           const blockMeta = getStudyBlockMeta(act.blockType);
                           const actTopics = getActivityTopics(act);
+                          const actWeakPoints = getActivityWeakPoints(act);
                           const hasTopicBreakdown =
                             actTopics.length >= 2 && actTopics.some((t) => t.durationSeconds > 0);
                           return (
@@ -1560,6 +1808,11 @@ export default function StudyExecutionAndHistoryView({
                                           : t.name
                                       )
                                       .join(' · ')}
+                                  </span>
+                                )}
+                                {actWeakPoints.length > 0 && (
+                                  <span className="block text-[10.5px] text-[#c89d66]">
+                                    Pontos fracos: {actWeakPoints.join(' · ')}
                                   </span>
                                 )}
                               </td>

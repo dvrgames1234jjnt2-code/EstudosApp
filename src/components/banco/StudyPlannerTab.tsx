@@ -13,6 +13,7 @@ import {
   type StudyPlan,
   type StudyPlanEntry,
   type StudyPlanStatus,
+  type StudyQuestionLogItem,
   type StudyTimeSession,
 } from '@/types/studyPlanner';
 import {
@@ -85,6 +86,19 @@ interface StudyPlannerTabProps {
   onLogManualSession: (entryId: string, session: StudyTimeSession) => Promise<void>;
   onDeleteEntry: (entryId: string) => Promise<void>;
   onSaveCycleConfig: (next: StudyCycleConfig) => Promise<void>;
+  sharedBundle?: {
+    disciplines: StudyDiscipline[];
+    plans: StudyPlan[];
+    activePlanId: string | null;
+    activities: StudyActivityRecord[];
+  };
+  onSharedBundleChange?: (bundle: {
+    disciplines?: StudyDiscipline[];
+    plans?: StudyPlan[];
+    activePlanId?: string | null;
+    activities?: StudyActivityRecord[];
+    questionLogs?: StudyQuestionLogItem[];
+  }) => void;
 }
 
 export default function StudyPlannerTab({
@@ -110,6 +124,8 @@ export default function StudyPlannerTab({
   onLinkPendingToExistingEntry,
   onCreateEntryFromPendingSession,
   onDismissPendingCompletion,
+  sharedBundle,
+  onSharedBundleChange,
 }: StudyPlannerTabProps) {
   const [internalSubTab, setInternalSubTab] = useState<PlannerSubTab>('bench');
   const subTab = activeSubTab ?? internalSubTab;
@@ -119,16 +135,23 @@ export default function StudyPlannerTab({
   };
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  const [disciplines, setDisciplines] = useState<StudyDiscipline[]>(() =>
+  const [localDisciplines, setLocalDisciplines] = useState<StudyDiscipline[]>(() =>
     readDisciplinesCache(userId)
   );
-  const [plans, setPlans] = useState<StudyPlan[]>(() => readPlansCache(userId));
-  const [activePlanId, setActivePlanId] = useState<string | null>(() =>
+  const [localPlans, setLocalPlans] = useState<StudyPlan[]>(() => readPlansCache(userId));
+  const [localActivePlanId, setLocalActivePlanId] = useState<string | null>(() =>
     readActivePlanIdCache(userId)
   );
-  const [activities, setActivities] = useState<StudyActivityRecord[]>(() =>
+  const [localActivities, setLocalActivities] = useState<StudyActivityRecord[]>(() =>
     readActivitiesCache(userId)
   );
+
+  const disciplines = sharedBundle?.disciplines ?? localDisciplines;
+  const plans = sharedBundle?.plans ?? localPlans;
+  const activePlanId =
+    sharedBundle !== undefined ? sharedBundle.activePlanId : localActivePlanId;
+  const activities = sharedBundle?.activities ?? localActivities;
+
   const [preselectedExecution, setPreselectedExecution] = useState<{
     planId?: string | null;
     disciplineId?: string;
@@ -138,29 +161,35 @@ export default function StudyPlannerTab({
   } | null>(null);
 
   useEffect(() => {
+    if (sharedBundle) return;
     let active = true;
     fetchStudyPlannerBundle(userId).then((bundle) => {
       if (!active) return;
-      if (Array.isArray(bundle.disciplines)) setDisciplines(bundle.disciplines);
-      if (Array.isArray(bundle.plans)) setPlans(bundle.plans);
-      if (bundle.activePlanId !== undefined) setActivePlanId(bundle.activePlanId ?? null);
-      if (Array.isArray(bundle.activities)) setActivities(bundle.activities);
+      if (Array.isArray(bundle.disciplines)) setLocalDisciplines(bundle.disciplines);
+      if (Array.isArray(bundle.plans)) setLocalPlans(bundle.plans);
+      if (bundle.activePlanId !== undefined) setLocalActivePlanId(bundle.activePlanId ?? null);
+      if (Array.isArray(bundle.activities)) setLocalActivities(bundle.activities);
     });
     return () => {
       active = false;
     };
-  }, [userId]);
+  }, [userId, sharedBundle]);
 
   const applyBundle = (bundle: {
     disciplines?: StudyDiscipline[];
     plans?: StudyPlan[];
     activePlanId?: string | null;
     activities?: StudyActivityRecord[];
+    questionLogs?: StudyQuestionLogItem[];
   }) => {
-    if (Array.isArray(bundle.disciplines)) setDisciplines(bundle.disciplines);
-    if (Array.isArray(bundle.plans)) setPlans(bundle.plans);
-    if (bundle.activePlanId !== undefined) setActivePlanId(bundle.activePlanId ?? null);
-    if (Array.isArray(bundle.activities)) setActivities(bundle.activities);
+    if (sharedBundle && onSharedBundleChange) {
+      onSharedBundleChange(bundle);
+      return;
+    }
+    if (Array.isArray(bundle.disciplines)) setLocalDisciplines(bundle.disciplines);
+    if (Array.isArray(bundle.plans)) setLocalPlans(bundle.plans);
+    if (bundle.activePlanId !== undefined) setLocalActivePlanId(bundle.activePlanId ?? null);
+    if (Array.isArray(bundle.activities)) setLocalActivities(bundle.activities);
   };
 
   const handleImportBankDisciplines = async (): Promise<number> => {
@@ -283,8 +312,18 @@ export default function StudyPlannerTab({
 
   return (
     <div className="w-full max-w-none mx-auto pb-6">
-      <div className="rounded-2xl bg-[#070b14] border border-white/[0.07] overflow-hidden shadow-2xl">
-        <main className="w-full min-w-0 p-3 sm:p-5 space-y-4 bg-gradient-to-b from-[#0a1120] via-[#070b14] to-[#060911]">
+      <div
+        className={`rounded-2xl border border-white/[0.06] overflow-hidden ${
+          subTab === 'execute' ? 'bg-[#17181c]' : 'bg-[#070b14] shadow-2xl'
+        }`}
+      >
+        <main
+          className={`w-full min-w-0 space-y-5 ${
+            subTab === 'execute'
+              ? 'p-4 sm:p-6 lg:p-7 bg-[#17181c]'
+              : 'p-3 sm:p-5 bg-gradient-to-b from-[#0a1120] via-[#070b14] to-[#060911]'
+          }`}
+        >
           {/* ── SUB-ABA: BANCADA 3D ── */}
           {subTab === 'bench' && (
             <StudyBenchWorkspace

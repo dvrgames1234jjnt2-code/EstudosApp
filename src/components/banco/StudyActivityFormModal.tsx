@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   BookmarkPlus,
   CalendarClock,
   Check,
@@ -22,6 +23,7 @@ import {
   formatDurationSeconds,
   formatTopicsPackageTitle,
   getActivityTopics,
+  getActivityWeakPoints,
   getDisciplineColorMeta,
   normalizeTopicNames,
   OBJECTIVE_SUGGESTIONS,
@@ -190,6 +192,10 @@ function StudyActivityFormContent({
       : ''
   );
   const [notes, setNotes] = useState(() => editingActivity?.notes || '');
+  const [selectedWeakPoints, setSelectedWeakPoints] = useState<string[]>(() =>
+    editingActivity ? getActivityWeakPoints(editingActivity) : []
+  );
+  const [weakPointInput, setWeakPointInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -269,6 +275,71 @@ function StudyActivityFormContent({
   const removeTopicFromPackage = (topicName: string) => {
     const key = topicName.trim().toLowerCase();
     setSelectedTopics((prev) => prev.filter((t) => t.trim().toLowerCase() !== key));
+  };
+
+  const weakPointSuggestions = useMemo(() => {
+    const counts = new Map<string, { name: string; count: number }>();
+
+    for (const wp of selectedDiscipline?.weakPoints ?? []) {
+      const clean = wp.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!counts.has(key)) {
+        counts.set(key, { name: clean, count: 0 });
+      }
+    }
+
+    for (const act of activities) {
+      if (selectedDiscipline && act.disciplineId !== selectedDiscipline.id) continue;
+      for (const wp of getActivityWeakPoints(act)) {
+        const clean = wp.trim();
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        const existing = counts.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          counts.set(key, { name: clean, count: 1 });
+        }
+      }
+    }
+
+    return Array.from(counts.values())
+      .sort((a, b) => {
+        if (b.count !== a.count) return b.count - a.count;
+        return a.name.localeCompare(b.name, 'pt-BR');
+      })
+      .slice(0, 18);
+  }, [selectedDiscipline, activities]);
+
+  const effectiveWeakPoints = useMemo(() => {
+    const pending = weakPointInput.trim();
+    return pending
+      ? normalizeTopicNames([...selectedWeakPoints, pending])
+      : selectedWeakPoints;
+  }, [selectedWeakPoints, weakPointInput]);
+
+  const addWeakPoint = (rawName: string) => {
+    const clean = rawName.trim();
+    if (!clean) return;
+    setSelectedWeakPoints((prev) => normalizeTopicNames([...prev, clean]));
+    setWeakPointInput('');
+  };
+
+  const toggleWeakPoint = (wpName: string) => {
+    const key = wpName.trim().toLowerCase();
+    setSelectedWeakPoints((prev) => {
+      const exists = prev.some((w) => w.trim().toLowerCase() === key);
+      if (exists) {
+        return prev.filter((w) => w.trim().toLowerCase() !== key);
+      }
+      return normalizeTopicNames([...prev, wpName]);
+    });
+  };
+
+  const removeWeakPoint = (wpName: string) => {
+    const key = wpName.trim().toLowerCase();
+    setSelectedWeakPoints((prev) => prev.filter((w) => w.trim().toLowerCase() !== key));
   };
 
   const switchToCustomTopicSplit = (topicNames: string[]) => {
@@ -386,6 +457,7 @@ function StudyActivityFormContent({
           plannedDate: cleanPlannedDate,
           actualDate: cleanActualDate,
           notes: notes.trim() || undefined,
+          weakPoints: effectiveWeakPoints,
           questionsDone: parsedQDone,
           questionsCorrect: parsedQCorrect,
         };
@@ -411,6 +483,7 @@ function StudyActivityFormContent({
           startedAt: startIso,
           endedAt: nowIso,
           notes: notes.trim() || undefined,
+          ...(effectiveWeakPoints.length > 0 ? { weakPoints: effectiveWeakPoints } : {}),
           cycleRound: null,
           questionsDone: parsedQDone,
           questionsCorrect: parsedQCorrect,
@@ -1076,12 +1149,109 @@ function StudyActivityFormContent({
             </div>
           </div>
 
-          {/* 5. Objetivo & Observações */}
-          <div className="space-y-3">
+          {/* 5. Pontos Fracos (em tópicos), Objetivo & Observações */}
+          <div className="space-y-4">
+            <div className="rounded-xl bg-[#090f1d] border border-amber-500/20 p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-medium text-amber-200 inline-flex items-center gap-1.5">
+                  <AlertTriangle size={13} className="text-amber-400" />
+                  <span>5. Pontos Fracos / O que esqueceu (em tópicos)</span>
+                </label>
+                {effectiveWeakPoints.length > 0 && (
+                  <span className="text-[11px] font-mono text-amber-300/90 tabular-nums">
+                    {effectiveWeakPoints.length} marcado(s)
+                  </span>
+                )}
+              </div>
+
+              {selectedWeakPoints.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedWeakPoints.map((wp) => (
+                    <span
+                      key={wp}
+                      className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/12 text-xs text-amber-100"
+                    >
+                      <span>{wp}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeWeakPoint(wp)}
+                        aria-label={`Remover ponto fraco ${wp}`}
+                        className="p-0.5 rounded text-amber-300/75 hover:text-white hover:bg-white/[0.08]"
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={weakPointInput}
+                  onChange={(e) => setWeakPointInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && weakPointInput.trim()) {
+                      e.preventDefault();
+                      addWeakPoint(weakPointInput);
+                    }
+                  }}
+                  placeholder={
+                    selectedWeakPoints.length > 0
+                      ? 'Adicionar outro ponto fraco e apertar Enter...'
+                      : 'Ex: Fórmula fatorada (salva automaticamente para contar recorrência)...'
+                  }
+                  className="flex-1 min-w-0 rounded-xl bg-[#111726] border border-white/[0.1] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                />
+                <button
+                  type="button"
+                  disabled={!weakPointInput.trim()}
+                  onClick={() => addWeakPoint(weakPointInput)}
+                  className="px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-35 text-xs font-medium text-amber-200 inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <Plus size={12} />
+                  <span>Incluir</span>
+                </button>
+              </div>
+
+              {weakPointSuggestions.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[10px] uppercase tracking-wider text-slate-500 mr-1">
+                    Já salvos (clique p/ marcar):
+                  </span>
+                  {weakPointSuggestions.map((item) => {
+                    const selected = selectedWeakPoints.some(
+                      (w) => w.trim().toLowerCase() === item.name.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={item.name}
+                        type="button"
+                        onClick={() => toggleWeakPoint(item.name)}
+                        className={`px-2 py-0.5 rounded-lg border text-[11px] inline-flex items-center gap-1.5 transition-colors ${
+                          selected
+                            ? 'border-amber-500/60 bg-amber-500/20 text-amber-100'
+                            : 'border-white/[0.08] bg-[#111726] text-slate-300 hover:border-amber-500/35 hover:text-white'
+                        }`}
+                      >
+                        {selected && <Check size={10} className="text-amber-300" />}
+                        <span>{item.name}</span>
+                        {item.count > 0 && (
+                          <span className="text-[10px] font-mono text-amber-300/80 tabular-nums">
+                            {item.count}x
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             <div className="space-y-2">
               <label className="text-xs font-medium text-slate-200 inline-flex items-center gap-1.5">
                 <Target size={13} className="text-emerald-400" />
-                5. Objetivo da Sessão (opcional)
+                6. Objetivo da Sessão (opcional)
               </label>
               <input
                 type="text"

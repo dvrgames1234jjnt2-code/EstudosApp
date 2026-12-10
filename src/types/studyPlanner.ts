@@ -122,6 +122,8 @@ export interface CompletedPendingSession {
   topicItems?: string[];
   topicAllocations?: StudyActivityTopicAllocation[];
   hasLiveTopicTracking?: boolean;
+  loggedQuestionsDone?: number;
+  loggedQuestionsCorrect?: number;
 }
 
 export interface StudyCycleItem {
@@ -710,6 +712,7 @@ export interface StudyDiscipline {
   hideCoverTitle?: boolean;
   archived?: boolean;
   subjects?: string[];
+  weakPoints?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -774,10 +777,24 @@ export interface StudyActivityRecord {
   startedAt: string; // ISO
   endedAt: string; // ISO
   notes?: string;
+  weakPoints?: string[];
   cycleRound?: number | null;
   questionsDone?: number;
   questionsCorrect?: number;
   createdAt: string;
+}
+
+/** Registro unitário do contador rápido de questões (por disciplina e tópico opcional). */
+export interface StudyQuestionLogItem {
+  id: string;
+  disciplineId: string;
+  disciplineName: string;
+  topic?: string;
+  isCorrect: boolean;
+  timerSessionId?: string | null;
+  activityId?: string | null;
+  dateKey: string; // YYYY-MM-DD
+  createdAt: string; // ISO
 }
 
 export function normalizeTopicNames(names: string[]): string[] {
@@ -798,6 +815,13 @@ export function formatTopicsPackageTitle(names: string[], fallback = 'Estudo ger
   const clean = normalizeTopicNames(names);
   if (clean.length === 0) return fallback;
   return clean.join(' · ').slice(0, 280);
+}
+
+export function getActivityWeakPoints(
+  act: Pick<StudyActivityRecord, 'weakPoints'>
+): string[] {
+  if (!Array.isArray(act.weakPoints) || act.weakPoints.length === 0) return [];
+  return normalizeTopicNames(act.weakPoints.map((w) => String(w ?? '')));
 }
 
 export function getActivityTopics(
