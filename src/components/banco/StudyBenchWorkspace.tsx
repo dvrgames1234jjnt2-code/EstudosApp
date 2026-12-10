@@ -23,10 +23,13 @@ import {
   addDaysToDateKey,
   BOOK_COVER_STYLE_OPTIONS,
   DISCIPLINE_COLOR_OPTIONS,
+  findDisciplineUsingColor,
   formatDateBrShort,
   formatDurationSeconds,
+  getActivityTopics,
   getDisciplineColorMeta,
   getMoodMeta,
+  getNextAvailableDisciplineColor,
   getStudyBlockMeta,
   STUDY_BLOCK_OPTIONS,
   type StudyActivityRecord,
@@ -188,11 +191,24 @@ export default function StudyBenchWorkspace({
     setEditError(null);
   }, [selectedDiscipline?.id, editingDisciplineOpen]);
 
+  const resolvedNewDiscColor = useMemo(() => {
+    if (!findDisciplineUsingColor(newDiscColor, activeDisciplines)) {
+      return newDiscColor;
+    }
+    return getNextAvailableDisciplineColor(activeDisciplines);
+  }, [newDiscColor, activeDisciplines]);
+
   const handleCreateQuickDiscipline = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newDiscName.trim();
     if (!trimmed) {
       setDiscError('Informe o nome da disciplina.');
+      return;
+    }
+    const colorConflict = findDisciplineUsingColor(resolvedNewDiscColor, activeDisciplines);
+    if (colorConflict) {
+      const colorLabel = getDisciplineColorMeta(resolvedNewDiscColor).label;
+      setDiscError(`A cor "${colorLabel}" já está em uso por "${colorConflict.name}". Escolha outra cor.`);
       return;
     }
     setDiscBusy(true);
@@ -201,7 +217,7 @@ export default function StudyBenchWorkspace({
       const created = await onCreateDiscipline({
         name: trimmed,
         code: newDiscCode.trim() || undefined,
-        color: newDiscColor,
+        color: resolvedNewDiscColor,
         coverStyle: newDiscCover,
         coverImageUrl: newDiscCoverImageUrl.trim() || undefined,
         hideCoverTitle: newDiscHideTitle,
@@ -228,6 +244,16 @@ export default function StudyBenchWorkspace({
     const trimmedName = editName.trim();
     if (!trimmedName) {
       setEditError('O nome da matéria não pode ficar vazio.');
+      return;
+    }
+    const colorConflict = findDisciplineUsingColor(
+      editColor,
+      activeDisciplines,
+      selectedDiscipline.id
+    );
+    if (colorConflict) {
+      const colorLabel = getDisciplineColorMeta(editColor).label;
+      setEditError(`A cor "${colorLabel}" já está em uso por "${colorConflict.name}". Escolha outra cor.`);
       return;
     }
     setEditBusy(true);
@@ -721,6 +747,7 @@ export default function StudyBenchWorkspace({
             type="button"
             onClick={() => {
               setDiscError(null);
+              setNewDiscColor(getNextAvailableDisciplineColor(activeDisciplines));
               setShowNewDisc((v) => !v);
             }}
             className="btn-carton px-2.5 py-1.5 bg-white/[0.03] hover:bg-white/[0.07] text-xs font-light text-slate-200 inline-flex items-center gap-1"
@@ -852,19 +879,31 @@ export default function StudyBenchWorkspace({
             </select>
           </div>
           <div className="sm:col-span-2">
-            <label className="block text-[11px] text-slate-400 mb-1">Cor</label>
+            <label className="block text-[11px] text-slate-400 mb-1">Cor única</label>
             <div className="flex flex-wrap gap-1.5 py-1">
-              {DISCIPLINE_COLOR_OPTIONS.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setNewDiscColor(c.id)}
-                  className={`w-4 h-4 rounded-full ${c.dotCls} ${
-                    newDiscColor === c.id ? 'ring-2 ring-white scale-110' : 'opacity-60'
-                  }`}
-                  title={c.label}
-                />
-              ))}
+              {DISCIPLINE_COLOR_OPTIONS.map((c) => {
+                const usedBy = findDisciplineUsingColor(c.id, activeDisciplines);
+                const selected = resolvedNewDiscColor === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    disabled={Boolean(usedBy)}
+                    onClick={() => {
+                      setDiscError(null);
+                      setNewDiscColor(c.id);
+                    }}
+                    className={`relative w-4 h-4 rounded-full ${c.dotCls} transition-transform ${
+                      usedBy
+                        ? 'opacity-20 cursor-not-allowed ring-1 ring-white/20'
+                        : selected
+                        ? 'ring-2 ring-white scale-110'
+                        : 'opacity-70 hover:opacity-100'
+                    }`}
+                    title={usedBy ? `${c.label} (em uso por ${usedBy.name})` : c.label}
+                  />
+                );
+              })}
             </div>
           </div>
           <div className="sm:col-span-2 flex gap-2">
@@ -986,19 +1025,35 @@ export default function StudyBenchWorkspace({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">Cor do livro</label>
+                  <label className="block text-[10px] text-slate-400 mb-1">Cor do livro (única)</label>
                   <div className="flex flex-wrap gap-1.5 py-1.5">
-                    {DISCIPLINE_COLOR_OPTIONS.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => setEditColor(c.id)}
-                        className={`w-4 h-4 rounded-full ${c.dotCls} ${
-                          editColor === c.id ? 'ring-2 ring-white scale-110' : 'opacity-60'
-                        }`}
-                        title={c.label}
-                      />
-                    ))}
+                    {DISCIPLINE_COLOR_OPTIONS.map((c) => {
+                      const usedBy = findDisciplineUsingColor(
+                        c.id,
+                        activeDisciplines,
+                        selectedDiscipline.id
+                      );
+                      const selected = editColor === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          disabled={Boolean(usedBy)}
+                          onClick={() => {
+                            setEditError(null);
+                            setEditColor(c.id);
+                          }}
+                          className={`w-4 h-4 rounded-full ${c.dotCls} transition-transform ${
+                            usedBy
+                              ? 'opacity-20 cursor-not-allowed ring-1 ring-white/20'
+                              : selected
+                              ? 'ring-2 ring-white scale-110'
+                              : 'opacity-70 hover:opacity-100'
+                          }`}
+                          title={usedBy ? `${c.label} (em uso por ${usedBy.name})` : c.label}
+                        />
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -1292,6 +1347,7 @@ export default function StudyBenchWorkspace({
                 {displayedBenchActivities.slice(0, benchListFilter === 'all' ? 6 : 12).map((act) => {
                   const disc = disciplines.find((d) => d.id === act.disciplineId);
                   const blockMeta = getStudyBlockMeta(act.blockType);
+                  const actTopics = getActivityTopics(act);
                   const durationSec = act.durationSeconds || 0;
                   const hasDuration = durationSec > 0;
                   const mins = Math.round(durationSec / 60);
@@ -1341,8 +1397,32 @@ export default function StudyBenchWorkspace({
                       <td className="py-2.5 pr-3 font-normal text-white/95">
                         {disc?.name ?? act.disciplineName}
                       </td>
-                      <td className="py-2.5 pr-3 font-light text-slate-300 truncate max-w-[150px]">
-                        {act.subject}
+                      <td className="py-2.5 pr-3 font-light text-slate-300 max-w-[190px]">
+                        <span className="block truncate" title={act.subject}>
+                          {act.subject}
+                        </span>
+                        {actTopics.length >= 2 && (
+                          <span
+                            className="block text-[10px] text-slate-500 font-mono tabular-nums truncate"
+                            title={actTopics
+                              .map((t) =>
+                                t.durationSeconds > 0
+                                  ? `${t.name}: ${formatDurationSeconds(t.durationSeconds)}`
+                                  : t.name
+                              )
+                              .join(' · ')}
+                          >
+                            {actTopics.some((t) => t.durationSeconds > 0)
+                              ? actTopics
+                                  .map((t) =>
+                                    t.durationSeconds > 0
+                                      ? `${t.name} (${formatDurationSeconds(t.durationSeconds)})`
+                                      : t.name
+                                  )
+                                  .join(' · ')
+                              : `${actTopics.length} assuntos`}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2.5 pr-3 font-light text-slate-300">{blockMeta.label}</td>
                       <td className="py-2.5 pr-3 font-light tabular-nums">

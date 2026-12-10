@@ -48,10 +48,15 @@ import HomeDashboardTab from "../../components/banco/HomeDashboardTab";
 import { formatLocalDateKey, type RawAnswerHistoryRow } from "../../lib/homeDashboardData";
 import {
   computeLiveTimerMetrics,
+  computeLiveTopicSeconds,
   DEFAULT_STUDY_CYCLE_CONFIG,
+  distributeSecondsAcrossTopics,
+  formatTopicsPackageTitle,
+  normalizeTopicNames,
   type ActiveTimerState,
   type CompletedPendingSession,
   type PomodoroPhase,
+  type StudyActivityTopicAllocation,
   type StudyCycleConfig,
   type StudyPlanEntry,
   type StudyPlanStatus,
@@ -474,8 +479,12 @@ export default function BancoPage() {
           nextPhase = nextCycles % everyN === 0 ? "long_break" : "short_break";
         }
         const shouldAutoStart = activeTimer.autoStartBreaks;
+        const flushedTopics = computeLiveTopicSeconds(activeTimer, Date.now());
         const nextTimer: ActiveTimerState = {
           ...activeTimer,
+          topicTrackedSeconds: flushedTopics,
+          activeTopicStartedAt:
+            shouldAutoStart && activeTimer.activeTopic ? nowIso : null,
           pomodoroPhase: nextPhase,
           pomodoroPhaseStartedAt: nowIso,
           pomodoroPhaseAccumulatedPauseSeconds: 0,
@@ -518,6 +527,17 @@ export default function BancoPage() {
     (opts: StartIntelligentTimerOptions) => {
       const nowIso = new Date().toISOString();
       countdownChimePlayedRef.current = null;
+      const normalizedTopics = normalizeTopicNames(
+        opts.topicItems && opts.topicItems.length > 0
+          ? opts.topicItems
+          : opts.subjectTitle
+          ? [opts.subjectTitle]
+          : []
+      );
+      const topicTrackedSeconds: Record<string, number> = {};
+      for (const topicName of normalizedTopics) {
+        topicTrackedSeconds[topicName] = 0;
+      }
       const timer: ActiveTimerState = {
         entryId: opts.entryId ?? null,
         activityId: opts.activityId ?? null,
@@ -526,7 +546,15 @@ export default function BancoPage() {
         blockType: opts.blockType,
         cycleItemId: opts.cycleItemId ?? null,
         discipline: opts.discipline,
-        subjectTitle: opts.subjectTitle,
+        subjectTitle:
+          normalizedTopics.length > 0
+            ? formatTopicsPackageTitle(normalizedTopics)
+            : opts.subjectTitle,
+        topicItems: normalizedTopics.length > 0 ? normalizedTopics : undefined,
+        activeTopic: normalizedTopics[0] ?? null,
+        topicTrackedSeconds:
+          normalizedTopics.length > 0 ? topicTrackedSeconds : undefined,
+        activeTopicStartedAt: normalizedTopics.length > 0 ? nowIso : null,
         sessionId: `sess_${Date.now().toString(36)}`,
         actionType: opts.actionType,
         mode: opts.mode,
@@ -561,10 +589,47 @@ export default function BancoPage() {
       blockType?: ActiveTimerState["blockType"];
       discipline?: string;
       subjectTitle?: string;
+      topicItems?: string[];
       actionType?: ActiveTimerState["actionType"];
     }) => {
       setActiveTimer((prev) => {
         if (!prev) return prev;
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const flushedTopics = computeLiveTopicSeconds(prev, nowMs);
+
+        let nextTopicItems = prev.topicItems;
+        let nextTopicTracked = flushedTopics;
+        let nextActiveTopic = prev.activeTopic ?? null;
+
+        if (link.topicItems !== undefined) {
+          const incoming = normalizeTopicNames(link.topicItems);
+          nextTopicItems = incoming.length > 0 ? incoming : undefined;
+          const mergedMap: Record<string, number> = {};
+          for (const item of incoming) {
+            const existingKey = Object.keys(flushedTopics).find(
+              (k) => k.toLowerCase() === item.toLowerCase()
+            );
+            mergedMap[item] = existingKey ? flushedTopics[existingKey] : 0;
+          }
+          nextTopicTracked = mergedMap;
+          if (incoming.length > 0) {
+            const keepActive = incoming.find(
+              (t) => nextActiveTopic && t.toLowerCase() === nextActiveTopic.toLowerCase()
+            );
+            nextActiveTopic = keepActive ?? incoming[0];
+          } else {
+            nextActiveTopic = null;
+          }
+        } else if (link.subjectTitle && (!prev.topicItems || prev.topicItems.length === 0)) {
+          const single = link.subjectTitle.trim();
+          if (single) {
+            nextTopicItems = [single];
+            nextTopicTracked = { [single]: 0 };
+            nextActiveTopic = single;
+          }
+        }
+
         const next: ActiveTimerState = {
           ...prev,
           entryId: link.activityId ? null : prev.entryId,
@@ -573,8 +638,131 @@ export default function BancoPage() {
           planId: link.planId !== undefined ? link.planId : prev.planId,
           blockType: link.blockType !== undefined ? link.blockType : prev.blockType,
           discipline: link.discipline !== undefined ? link.discipline : prev.discipline,
-          subjectTitle: link.subjectTitle !== undefined ? link.subjectTitle : prev.subjectTitle,
+          subjectTitle:
+            nextTopicItems && nextTopicItems.length > 0
+              ? formatTopicsPackageTitle(nextTopicItems)
+              : link.subjectTitle !== undefined
+              ? link.subjectTitle
+              : prev.subjectTitle,
+          topicItems: nextTopicItems,
+          activeTopic: nextActiveTopic,
+          topicTrackedSeconds:
+            nextTopicItems && nextTopicItems.length > 0 ? nextTopicTracked : prev.topicTrackedSeconds,
+          activeTopicStartedAt:
+            !prev.isPaused && nextActiveTopic ? nowIso : null,
           actionType: link.actionType !== undefined ? link.actionType : prev.actionType,
+        };
+        saveActiveTimerState(plannerUserKey, next);
+        return next;
+      });
+    },
+    [plannerUserKey]
+  );
+
+  const handleSwitchTimerTopic = useCallback(
+    (topicName: string) => {
+      const clean = topicName.trim();
+      if (!clean) return;
+      setActiveTimer((prev) => {
+        if (!prev) return prev;
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const flushed = computeLiveTopicSeconds(prev, nowMs);
+        const existingTopics = normalizeTopicNames([
+          ...(prev.topicItems ?? []),
+          ...Object.keys(flushed),
+        ]);
+        const matched = existingTopics.find(
+          (t) => t.toLowerCase() === clean.toLowerCase()
+        );
+        const canonical = matched ?? clean;
+        const nextTopicItems = matched ? existingTopics : [...existingTopics, canonical];
+        if (flushed[canonical] === undefined) {
+          flushed[canonical] = 0;
+        }
+        const next: ActiveTimerState = {
+          ...prev,
+          topicItems: nextTopicItems,
+          activeTopic: canonical,
+          topicTrackedSeconds: flushed,
+          activeTopicStartedAt: prev.isPaused ? null : nowIso,
+          subjectTitle: formatTopicsPackageTitle(nextTopicItems),
+        };
+        saveActiveTimerState(plannerUserKey, next);
+        return next;
+      });
+    },
+    [plannerUserKey]
+  );
+
+  const handleAddTimerTopic = useCallback(
+    (topicName: string, switchNow = false) => {
+      const clean = topicName.trim();
+      if (!clean) return;
+      setActiveTimer((prev) => {
+        if (!prev) return prev;
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const flushed = computeLiveTopicSeconds(prev, nowMs);
+        const existingTopics = normalizeTopicNames([
+          ...(prev.topicItems ?? (prev.subjectTitle ? [prev.subjectTitle] : [])),
+          ...Object.keys(flushed),
+        ]);
+        const matched = existingTopics.find(
+          (t) => t.toLowerCase() === clean.toLowerCase()
+        );
+        const canonical = matched ?? clean;
+        const nextTopicItems = matched ? existingTopics : [...existingTopics, canonical];
+        if (flushed[canonical] === undefined) {
+          flushed[canonical] = 0;
+        }
+        const shouldSwitch = switchNow || !prev.activeTopic;
+        const nextActive = shouldSwitch ? canonical : prev.activeTopic;
+        const next: ActiveTimerState = {
+          ...prev,
+          topicItems: nextTopicItems,
+          activeTopic: nextActive,
+          topicTrackedSeconds: flushed,
+          activeTopicStartedAt: prev.isPaused ? null : nowIso,
+          subjectTitle: formatTopicsPackageTitle(nextTopicItems),
+        };
+        saveActiveTimerState(plannerUserKey, next);
+        return next;
+      });
+    },
+    [plannerUserKey]
+  );
+
+  const handleRemoveTimerTopic = useCallback(
+    (topicName: string) => {
+      const targetKey = topicName.trim().toLowerCase();
+      if (!targetKey) return;
+      setActiveTimer((prev) => {
+        if (!prev) return prev;
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const flushed = computeLiveTopicSeconds(prev, nowMs);
+        const remainingTopics = (prev.topicItems ?? []).filter(
+          (t) => t.trim().toLowerCase() !== targetKey
+        );
+        const nextTracked: Record<string, number> = {};
+        for (const t of remainingTopics) {
+          nextTracked[t] = flushed[t] ?? 0;
+        }
+        const wasActive = prev.activeTopic?.trim().toLowerCase() === targetKey;
+        const nextActive = wasActive
+          ? remainingTopics[0] ?? null
+          : prev.activeTopic ?? null;
+        const next: ActiveTimerState = {
+          ...prev,
+          topicItems: remainingTopics.length > 0 ? remainingTopics : undefined,
+          activeTopic: nextActive,
+          topicTrackedSeconds: remainingTopics.length > 0 ? nextTracked : undefined,
+          activeTopicStartedAt: !prev.isPaused && nextActive ? nowIso : null,
+          subjectTitle:
+            remainingTopics.length > 0
+              ? formatTopicsPackageTitle(remainingTopics)
+              : undefined,
         };
         saveActiveTimerState(plannerUserKey, next);
         return next;
@@ -587,14 +775,19 @@ export default function BancoPage() {
     (reason?: string) => {
       setActiveTimer((prev) => {
         if (!prev || prev.isPaused) return prev;
-        const nowIso = new Date().toISOString();
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
         const finalReason = (reason ?? "").trim() || "Pausa manual";
+        const flushed = computeLiveTopicSeconds(prev, nowMs);
         const next: ActiveTimerState = {
           ...prev,
           isPaused: true,
           currentPauseStartedAt: nowIso,
           currentPauseReason: finalReason,
           currentPauseKind: "manual",
+          topicTrackedSeconds:
+            Object.keys(flushed).length > 0 ? flushed : prev.topicTrackedSeconds,
+          activeTopicStartedAt: null,
           pauses: [
             ...prev.pauses,
             {
@@ -622,12 +815,15 @@ export default function BancoPage() {
       const updatedPauses = prev.pauses.map((p, idx) =>
         idx === prev.pauses.length - 1 && !p.resumedAt ? { ...p, resumedAt: nowIso } : p
       );
+      const activeTopicName = prev.activeTopic || prev.topicItems?.[0] || null;
       const next: ActiveTimerState = {
         ...prev,
         isPaused: false,
         currentPauseStartedAt: null,
         currentPauseReason: undefined,
         currentPauseKind: undefined,
+        activeTopic: activeTopicName,
+        activeTopicStartedAt: activeTopicName ? nowIso : null,
         accumulatedPauseSeconds: (prev.accumulatedPauseSeconds || 0) + pauseDeltaSec,
         pomodoroPhaseAccumulatedPauseSeconds:
           (prev.pomodoroPhaseAccumulatedPauseSeconds || 0) + pauseDeltaSec,
@@ -641,10 +837,12 @@ export default function BancoPage() {
   const handleAdvancePomodoroPhase = useCallback(() => {
     setActiveTimer((prev) => {
       if (!prev) return prev;
-      const nowIso = new Date().toISOString();
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const flushed = computeLiveTopicSeconds(prev, nowMs);
       const pauseDeltaSec =
         prev.isPaused && prev.currentPauseStartedAt
-          ? Math.max(0, Math.floor((Date.now() - Date.parse(prev.currentPauseStartedAt)) / 1000))
+          ? Math.max(0, Math.floor((nowMs - Date.parse(prev.currentPauseStartedAt)) / 1000))
           : 0;
       const updatedPauses = prev.isPaused
         ? prev.pauses.map((p, idx) =>
@@ -666,6 +864,9 @@ export default function BancoPage() {
         currentPauseStartedAt: null,
         currentPauseReason: undefined,
         currentPauseKind: undefined,
+        topicTrackedSeconds:
+          Object.keys(flushed).length > 0 ? flushed : prev.topicTrackedSeconds,
+        activeTopicStartedAt: prev.activeTopic ? nowIso : null,
         accumulatedPauseSeconds: (prev.accumulatedPauseSeconds || 0) + pauseDeltaSec,
         pauses: updatedPauses,
         pomodoroPhase: nextPhase,
@@ -681,10 +882,12 @@ export default function BancoPage() {
   const handleResetCurrentPhase = useCallback(() => {
     setActiveTimer((prev) => {
       if (!prev) return prev;
-      const nowIso = new Date().toISOString();
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const flushed = computeLiveTopicSeconds(prev, nowMs);
       const pauseDeltaSec =
         prev.isPaused && prev.currentPauseStartedAt
-          ? Math.max(0, Math.floor((Date.now() - Date.parse(prev.currentPauseStartedAt)) / 1000))
+          ? Math.max(0, Math.floor((nowMs - Date.parse(prev.currentPauseStartedAt)) / 1000))
           : 0;
       const updatedPauses = prev.isPaused
         ? prev.pauses.map((p, idx) =>
@@ -697,6 +900,9 @@ export default function BancoPage() {
         currentPauseStartedAt: null,
         currentPauseReason: undefined,
         currentPauseKind: undefined,
+        topicTrackedSeconds:
+          Object.keys(flushed).length > 0 ? flushed : prev.topicTrackedSeconds,
+        activeTopicStartedAt: prev.activeTopic ? nowIso : null,
         accumulatedPauseSeconds: (prev.accumulatedPauseSeconds || 0) + pauseDeltaSec,
         pauses: updatedPauses,
         pomodoroPhaseStartedAt: nowIso,
@@ -741,6 +947,28 @@ export default function BancoPage() {
     );
     const activeSeconds = Math.max(1, totalElapsedSeconds - totalPausedSeconds);
 
+    const liveTopicMap = computeLiveTopicSeconds(activeTimer, nowMs);
+    const topicItems = normalizeTopicNames([
+      ...(activeTimer.topicItems ?? []),
+      ...Object.keys(liveTopicMap),
+    ]);
+    const trackedSum = topicItems.reduce(
+      (acc, name) => acc + Math.max(0, liveTopicMap[name] ?? 0),
+      0
+    );
+    const topicsWithTime = topicItems.filter((name) => (liveTopicMap[name] ?? 0) > 0).length;
+    const hasLiveTopicTracking = topicItems.length >= 2 && topicsWithTime >= 2;
+    const topicAllocations: StudyActivityTopicAllocation[] | undefined =
+      topicItems.length > 0
+        ? trackedSum > 0
+          ? distributeSecondsAcrossTopics(
+              topicItems,
+              activeSeconds,
+              topicItems.map((name) => liveTopicMap[name] ?? 0)
+            )
+          : distributeSecondsAcrossTopics(topicItems, activeSeconds)
+        : undefined;
+
     const completedSession: StudyTimeSession = {
       id: activeTimer.sessionId,
       actionType: activeTimer.actionType,
@@ -759,7 +987,10 @@ export default function BancoPage() {
       pomodoroCyclesCompleted:
         activeTimer.mode === "pomodoro" ? activeTimer.pomodoroCyclesCompleted : undefined,
       discipline: activeTimer.discipline,
-      subjectHint: activeTimer.subjectTitle,
+      subjectHint:
+        topicItems.length > 0
+          ? formatTopicsPackageTitle(topicItems)
+          : activeTimer.subjectTitle,
     };
 
     const pending: CompletedPendingSession = {
@@ -771,7 +1002,13 @@ export default function BancoPage() {
       blockType: activeTimer.blockType,
       cycleItemId: activeTimer.cycleItemId ?? null,
       discipline: activeTimer.discipline,
-      subjectTitle: activeTimer.subjectTitle,
+      subjectTitle:
+        topicItems.length > 0
+          ? formatTopicsPackageTitle(topicItems)
+          : activeTimer.subjectTitle,
+      topicItems: topicItems.length > 0 ? topicItems : undefined,
+      topicAllocations,
+      hasLiveTopicTracking,
     };
 
     setActiveTimer(null);
@@ -2398,6 +2635,9 @@ export default function BancoPage() {
               pendingCompletion={pendingCompletion}
               onStartIntelligentTimer={handleStartIntelligentTimer}
               onLinkActiveTimer={handleLinkActiveTimerToActivity}
+              onSwitchTimerTopic={handleSwitchTimerTopic}
+              onAddTimerTopic={handleAddTimerTopic}
+              onRemoveTimerTopic={handleRemoveTimerTopic}
               onPauseTimer={handlePauseStudyTimer}
               onResumeTimer={handleResumeStudyTimer}
               onAdvancePomodoroPhase={handleAdvancePomodoroPhase}

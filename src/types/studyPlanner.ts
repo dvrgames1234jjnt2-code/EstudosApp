@@ -68,6 +68,11 @@ export interface StudyTimeSession {
   subjectHint?: string;
 }
 
+export interface StudyActivityTopicAllocation {
+  name: string;
+  durationSeconds: number;
+}
+
 export interface ActiveTimerState {
   entryId: string | null; // null quando sessão avulsa ou iniciada pelo ciclo para vincular ao concluir
   activityId?: string | null; // ID da StudyActivityRecord vinculada
@@ -77,6 +82,10 @@ export interface ActiveTimerState {
   cycleItemId?: string | null;
   discipline?: string;
   subjectTitle?: string;
+  topicItems?: string[]; // Pacote de assuntos ativos nesta sessão
+  activeTopic?: string | null; // Assunto recebendo tempo no momento
+  topicTrackedSeconds?: Record<string, number>; // Segundos acumulados por assunto antes do segmento atual
+  activeTopicStartedAt?: string | null; // ISO de início/retomada do segmento atual do assunto ativo
   sessionId: string;
   actionType: StudySessionActionType;
   mode: TimerMode;
@@ -110,6 +119,9 @@ export interface CompletedPendingSession {
   cycleItemId?: string | null;
   discipline?: string;
   subjectTitle?: string;
+  topicItems?: string[];
+  topicAllocations?: StudyActivityTopicAllocation[];
+  hasLiveTopicTracking?: boolean;
 }
 
 export interface StudyCycleItem {
@@ -606,14 +618,24 @@ export const DISCIPLINE_COLOR_OPTIONS: {
   hex: string;
   spineHex: string;
 }[] = [
-  { id: 'sky', label: 'Azul', dotCls: 'bg-sky-400', pillCls: 'border-sky-500/35 bg-sky-500/12 text-sky-200', hex: '#2563eb', spineHex: '#1d4ed8' },
-  { id: 'emerald', label: 'Verde', dotCls: 'bg-emerald-400', pillCls: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-200', hex: '#059669', spineHex: '#047857' },
+  { id: 'sky', label: 'Azul Celeste', dotCls: 'bg-sky-400', pillCls: 'border-sky-500/35 bg-sky-500/12 text-sky-200', hex: '#0284c7', spineHex: '#0369a1' },
+  { id: 'emerald', label: 'Esmeralda', dotCls: 'bg-emerald-400', pillCls: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-200', hex: '#059669', spineHex: '#047857' },
   { id: 'amber', label: 'Âmbar', dotCls: 'bg-amber-400', pillCls: 'border-amber-500/35 bg-amber-500/12 text-amber-200', hex: '#d97706', spineHex: '#b45309' },
   { id: 'indigo', label: 'Índigo', dotCls: 'bg-indigo-400', pillCls: 'border-indigo-500/35 bg-indigo-500/12 text-indigo-200', hex: '#4f46e5', spineHex: '#4338ca' },
   { id: 'rose', label: 'Carmesim', dotCls: 'bg-rose-400', pillCls: 'border-rose-500/35 bg-rose-500/12 text-rose-200', hex: '#e11d48', spineHex: '#be123c' },
   { id: 'teal', label: 'Turquesa', dotCls: 'bg-teal-400', pillCls: 'border-teal-500/35 bg-teal-500/12 text-teal-200', hex: '#0d9488', spineHex: '#0f766e' },
-  { id: 'purple', label: 'Roxo', dotCls: 'bg-purple-400', pillCls: 'border-purple-500/35 bg-purple-500/12 text-purple-200', hex: '#7c3aed', spineHex: '#6d28d9' },
+  { id: 'purple', label: 'Roxo', dotCls: 'bg-purple-400', pillCls: 'border-purple-500/35 bg-purple-500/12 text-purple-200', hex: '#9333ea', spineHex: '#7e22ce' },
   { id: 'orange', label: 'Laranja', dotCls: 'bg-orange-400', pillCls: 'border-orange-500/35 bg-orange-500/12 text-orange-200', hex: '#ea580c', spineHex: '#c2410c' },
+  { id: 'cyan', label: 'Ciano', dotCls: 'bg-cyan-400', pillCls: 'border-cyan-500/35 bg-cyan-500/12 text-cyan-200', hex: '#0891b2', spineHex: '#0e7490' },
+  { id: 'lime', label: 'Verde-lima', dotCls: 'bg-lime-400', pillCls: 'border-lime-500/35 bg-lime-500/12 text-lime-200', hex: '#65a30d', spineHex: '#4d7c0f' },
+  { id: 'fuchsia', label: 'Magenta', dotCls: 'bg-fuchsia-400', pillCls: 'border-fuchsia-500/35 bg-fuchsia-500/12 text-fuchsia-200', hex: '#c026d3', spineHex: '#a21caf' },
+  { id: 'pink', label: 'Rosa', dotCls: 'bg-pink-400', pillCls: 'border-pink-500/35 bg-pink-500/12 text-pink-200', hex: '#db2777', spineHex: '#be185d' },
+  { id: 'blue', label: 'Azul Royal', dotCls: 'bg-blue-500', pillCls: 'border-blue-500/35 bg-blue-500/12 text-blue-200', hex: '#1d4ed8', spineHex: '#1e40af' },
+  { id: 'yellow', label: 'Dourado', dotCls: 'bg-yellow-400', pillCls: 'border-yellow-500/35 bg-yellow-500/12 text-yellow-200', hex: '#ca8a04', spineHex: '#a16207' },
+  { id: 'red', label: 'Vermelho', dotCls: 'bg-red-500', pillCls: 'border-red-500/35 bg-red-500/12 text-red-200', hex: '#dc2626', spineHex: '#b91c1c' },
+  { id: 'green', label: 'Floresta', dotCls: 'bg-green-500', pillCls: 'border-green-500/35 bg-green-500/12 text-green-200', hex: '#16a34a', spineHex: '#15803d' },
+  { id: 'stone', label: 'Café', dotCls: 'bg-stone-400', pillCls: 'border-stone-500/35 bg-stone-500/12 text-stone-200', hex: '#78716c', spineHex: '#57534e' },
+  { id: 'slate', label: 'Grafite', dotCls: 'bg-slate-400', pillCls: 'border-slate-500/35 bg-slate-500/12 text-slate-200', hex: '#475569', spineHex: '#334155' },
 ];
 
 export function getStudyBlockMeta(blockType: StudyBlockType): StudyBlockMeta {
@@ -626,6 +648,55 @@ export function getStudyFocusMeta(level: StudyFocusLevel): StudyFocusMeta {
 
 export function getDisciplineColorMeta(colorId?: string | null) {
   return DISCIPLINE_COLOR_OPTIONS.find((c) => c.id === colorId) ?? DISCIPLINE_COLOR_OPTIONS[0];
+}
+
+export function findDisciplineUsingColor(
+  colorId: string,
+  disciplines: StudyDiscipline[],
+  excludeDisciplineId?: string
+): StudyDiscipline | undefined {
+  return disciplines.find(
+    (d) => !d.archived && d.id !== excludeDisciplineId && d.color === colorId
+  );
+}
+
+export function getNextAvailableDisciplineColor(
+  disciplines: StudyDiscipline[],
+  excludeDisciplineId?: string
+): string {
+  const used = new Set(
+    disciplines
+      .filter((d) => !d.archived && d.id !== excludeDisciplineId)
+      .map((d) => d.color)
+  );
+  const available = DISCIPLINE_COLOR_OPTIONS.find((c) => !used.has(c.id));
+  if (available) return available.id;
+  // Fallback somente se todas as 18 cores já estiverem em uso
+  return DISCIPLINE_COLOR_OPTIONS[0].id;
+}
+
+export function deduplicateActiveDisciplineColors(disciplines: StudyDiscipline[]): {
+  disciplines: StudyDiscipline[];
+  changed: boolean;
+} {
+  const used = new Set<string>();
+  let changed = false;
+  const next = disciplines.map((d) => {
+    if (d.archived) return d;
+    if (!used.has(d.color)) {
+      used.add(d.color);
+      return d;
+    }
+    const available = DISCIPLINE_COLOR_OPTIONS.find((c) => !used.has(c.id));
+    if (!available) {
+      used.add(d.color);
+      return d;
+    }
+    used.add(available.id);
+    changed = true;
+    return { ...d, color: available.id };
+  });
+  return { disciplines: next, changed };
 }
 
 /** Entidade independente de Disciplina, reutilizável em múltiplos planos de estudo. */
@@ -691,6 +762,7 @@ export interface StudyActivityRecord {
   disciplineId: string;
   disciplineName: string;
   subject: string;
+  topics?: StudyActivityTopicAllocation[];
   blockType: StudyBlockType;
   durationSeconds: number;
   pausedSeconds: number;
@@ -706,6 +778,115 @@ export interface StudyActivityRecord {
   questionsDone?: number;
   questionsCorrect?: number;
   createdAt: string;
+}
+
+export function normalizeTopicNames(names: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of names) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(clean);
+  }
+  return result;
+}
+
+export function formatTopicsPackageTitle(names: string[], fallback = 'Estudo geral'): string {
+  const clean = normalizeTopicNames(names);
+  if (clean.length === 0) return fallback;
+  return clean.join(' · ').slice(0, 280);
+}
+
+export function getActivityTopics(
+  act: Pick<StudyActivityRecord, 'subject' | 'topics' | 'durationSeconds'>
+): StudyActivityTopicAllocation[] {
+  if (Array.isArray(act.topics) && act.topics.length > 0) {
+    const seen = new Set<string>();
+    const clean: StudyActivityTopicAllocation[] = [];
+    for (const item of act.topics) {
+      const name = String(item?.name ?? '').trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      const dur = Math.max(0, Math.round(Number(item?.durationSeconds) || 0));
+      if (seen.has(key)) {
+        const existing = clean.find((c) => c.name.toLowerCase() === key);
+        if (existing) existing.durationSeconds += dur;
+        continue;
+      }
+      seen.add(key);
+      clean.push({ name, durationSeconds: dur });
+    }
+    if (clean.length > 0) return clean;
+  }
+  const fallback = String(act.subject ?? '').trim();
+  if (!fallback) return [];
+  return [{ name: fallback, durationSeconds: Math.max(0, Math.round(act.durationSeconds || 0)) }];
+}
+
+export function distributeSecondsAcrossTopics(
+  topicNames: string[],
+  totalSeconds: number,
+  weights?: number[]
+): StudyActivityTopicAllocation[] {
+  const names = normalizeTopicNames(topicNames);
+  if (names.length === 0) return [];
+  const total = Math.max(0, Math.round(totalSeconds));
+  if (total === 0) {
+    return names.map((name) => ({ name, durationSeconds: 0 }));
+  }
+  const rawWeights = names.map((_, idx) => {
+    const w = weights?.[idx];
+    return typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : 1;
+  });
+  const weightSum = rawWeights.reduce((acc, w) => acc + w, 0);
+  if (weightSum <= 0) {
+    return distributeSecondsAcrossTopics(names, total);
+  }
+  const exactShares = rawWeights.map((w) => (w / weightSum) * total);
+  const floored = exactShares.map((s) => Math.floor(s));
+  let remainder = total - floored.reduce((acc, s) => acc + s, 0);
+  const remainders = exactShares
+    .map((s, idx) => ({ idx, rem: s - floored[idx] }))
+    .sort((a, b) => b.rem - a.rem);
+  for (let i = 0; i < remainders.length && remainder > 0; i++) {
+    floored[remainders[i].idx] += 1;
+    remainder -= 1;
+  }
+  return names.map((name, idx) => ({
+    name,
+    durationSeconds: floored[idx],
+  }));
+}
+
+export function computeLiveTopicSeconds(
+  timer: ActiveTimerState,
+  nowMs: number
+): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const name of timer.topicItems ?? []) {
+    const clean = name.trim();
+    if (clean) result[clean] = 0;
+  }
+  if (timer.topicTrackedSeconds) {
+    for (const [key, val] of Object.entries(timer.topicTrackedSeconds)) {
+      const clean = key.trim();
+      if (clean) {
+        result[clean] = Math.max(0, Math.round(Number(val) || 0));
+      }
+    }
+  }
+  if (!timer.isPaused && timer.activeTopic && timer.activeTopicStartedAt) {
+    const activeName = timer.activeTopic.trim();
+    const startMs = Date.parse(timer.activeTopicStartedAt);
+    if (activeName && !Number.isNaN(startMs)) {
+      const deltaSec = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+      result[activeName] = (result[activeName] ?? 0) + deltaSec;
+    }
+  }
+  return result;
 }
 
 /** Avança o ponteiro do ciclo ao concluir a disciplina atual. */

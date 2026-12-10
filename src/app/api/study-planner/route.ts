@@ -6,14 +6,19 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   addDaysToDateKey,
   advancePlanCycleState,
+  deduplicateActiveDisciplineColors,
   DEFAULT_STUDY_CYCLE_CONFIG,
   DISCIPLINE_COLOR_OPTIONS,
+  findDisciplineUsingColor,
   getDifficultyMetaPlan,
+  getDisciplineColorMeta,
+  getNextAvailableDisciplineColor,
   getStatusMeta,
   STUDY_DIFFICULTY_OPTIONS,
   STUDY_MOOD_OPTIONS,
   STUDY_STATUS_OPTIONS,
   type StudyActivityRecord,
+  type StudyActivityTopicAllocation,
   type StudyBlockType,
   type StudyCycleConfig,
   type StudyCycleItem,
@@ -386,12 +391,45 @@ function sanitizeActivityRecord(raw: Partial<StudyActivityRecord>): StudyActivit
   const plannedDate = sanitizeDateKey(raw.plannedDate);
   const parsedActual = sanitizeDateKey(raw.actualDate);
   const actualDate = parsedActual || (plannedDate ? null : getTodayDateKey());
+
+  let topics: StudyActivityTopicAllocation[] | undefined;
+  if (Array.isArray(raw.topics) && raw.topics.length > 0) {
+    const seen = new Map<string, StudyActivityTopicAllocation>();
+    for (const item of raw.topics.slice(0, 25)) {
+      const name = String(item?.name ?? '').trim().slice(0, 140);
+      if (!name) continue;
+      const key = name.toLowerCase();
+      const dur = Math.max(0, Math.round(Number(item?.durationSeconds) || 0));
+      const existing = seen.get(key);
+      if (existing) {
+        existing.durationSeconds += dur;
+      } else {
+        seen.set(key, { name, durationSeconds: dur });
+      }
+    }
+    const cleanTopics = Array.from(seen.values());
+    if (cleanTopics.length > 0) {
+      topics = cleanTopics;
+    }
+  }
+
+  const rawSubject = String(raw.subject ?? '').trim().slice(0, 280);
+  const derivedSubject =
+    rawSubject ||
+    (topics && topics.length > 0
+      ? topics
+          .map((t) => t.name)
+          .join(' · ')
+          .slice(0, 280)
+      : 'Estudo livre');
+
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : makeId('act'),
     planId: typeof raw.planId === 'string' && raw.planId ? raw.planId : null,
     disciplineId: String(raw.disciplineId ?? '').trim(),
     disciplineName: String(raw.disciplineName ?? '').trim().slice(0, 120) || 'Geral',
-    subject: String(raw.subject ?? '').trim().slice(0, 200) || 'Estudo livre',
+    subject: derivedSubject,
+    ...(topics ? { topics } : {}),
     blockType: sanitizeBlockType(raw.blockType),
     durationSeconds: Math.max(0, Math.round(Number(raw.durationSeconds) || 0)),
     pausedSeconds: Math.max(0, Math.round(Number(raw.pausedSeconds) || 0)),
@@ -469,7 +507,8 @@ function parseStoreObject(parsed: Partial<StudyPlannerStoreData>): StudyPlannerS
     for (const [uid, list] of Object.entries(parsed.disciplinesByUser)) {
       const cleanUid = sanitizeUserId(uid);
       if (Array.isArray(list)) {
-        disciplinesByUser[cleanUid] = list.map((d) => sanitizeDiscipline(d));
+        const sanitized = list.map((d) => sanitizeDiscipline(d));
+        disciplinesByUser[cleanUid] = deduplicateActiveDisciplineColors(sanitized).disciplines;
       }
     }
   }
@@ -589,7 +628,8 @@ async function hydrateUserFromRemoteIfNeeded(
       store.cycleByUser[userId] = sanitizeCycleConfig(remote.cycleConfig);
     }
     if (Array.isArray(remote.disciplines)) {
-      store.disciplinesByUser[userId] = remote.disciplines.map((d) => sanitizeDiscipline(d));
+      const sanitized = remote.disciplines.map((d) => sanitizeDiscipline(d));
+      store.disciplinesByUser[userId] = deduplicateActiveDisciplineColors(sanitized).disciplines;
     }
     if (Array.isArray(remote.plans)) {
       store.plansByUser[userId] = remote.plans.map((p) => sanitizeStudyPlan(p));
@@ -684,6 +724,15 @@ export async function GET(req: NextRequest) {
   try {
     const userId = sanitizeUserId(req.nextUrl.searchParams.get('userId'));
     const store = await readStore(userId);
+    const currentDiscs = store.disciplinesByUser?.[userId];
+    if (Array.isArray(currentDiscs) && currentDiscs.length > 1) {
+      const deduped = deduplicateActiveDisciplineColors(currentDiscs);
+      if (deduped.changed) {
+        if (!store.disciplinesByUser) store.disciplinesByUser = {};
+        store.disciplinesByUser[userId] = deduped.disciplines;
+        await writeStore(store, userId);
+      }
+    }
     return NextResponse.json(buildUserBundle(store, userId));
   } catch {
     return NextResponse.json({ error: 'Erro ao carregar plano de estudos.' }, { status: 500 });
@@ -984,9 +1033,11 @@ export async function POST(req: NextRequest) {
       if (!store.activitiesByUser) store.activitiesByUser = {};
 
       if ((store.disciplinesByUser[userId] ?? []).length === 0 && Array.isArray(body.disciplines) && body.disciplines.length > 0) {
-        store.disciplinesByUser[userId] = body.disciplines.map((d) =>
+        const sanitizedDiscs = body.disciplines.map((d) =>
           sanitizeDiscipline(d as Partial<StudyDiscipline>)
         );
+        store.disciplinesByUser[userId] =
+          deduplicateActiveDisciplineColors(sanitizedDiscs).disciplines;
       }
       if ((store.plansByUser[userId] ?? []).length === 0 && Array.isArray(body.plans) && body.plans.length > 0) {
         store.plansByUser[userId] = body.plans.map((p) =>
@@ -1067,12 +1118,36 @@ export async function POST(req: NextRequest) {
           ? payload.planId.trim()
           : null;
 
+      const requestedValidColor =
+        typeof payload.color === 'string' &&
+        DISCIPLINE_COLOR_OPTIONS.some((c) => c.id === payload.color)
+          ? payload.color
+          : undefined;
+
       const duplicateIdx = currentDisciplines.findIndex(
         (d) => normalizeName(d.name) === normalizeName(cleanName)
       );
       if (duplicateIdx >= 0) {
         const existing = currentDisciplines[duplicateIdx];
         if (existing.archived) {
+          let resolvedColor = requestedValidColor ?? existing.color;
+          const colorConflict = findDisciplineUsingColor(
+            resolvedColor,
+            currentDisciplines,
+            existing.id
+          );
+          if (colorConflict) {
+            if (requestedValidColor) {
+              const colorLabel = getDisciplineColorMeta(requestedValidColor).label;
+              return NextResponse.json(
+                {
+                  error: `A cor "${colorLabel}" já está em uso por "${colorConflict.name}". Escolha outra cor.`,
+                },
+                { status: 400 }
+              );
+            }
+            resolvedColor = getNextAvailableDisciplineColor(currentDisciplines, existing.id);
+          }
           const mergedSubjects = Array.from(
             new Set([
               ...(existing.subjects ?? []),
@@ -1083,7 +1158,7 @@ export async function POST(req: NextRequest) {
             ...existing,
             name: cleanName,
             code: payload.code !== undefined ? payload.code : existing.code,
-            color: payload.color ?? existing.color,
+            color: resolvedColor,
             coverStyle: payload.coverStyle ?? existing.coverStyle,
             coverImageUrl: payload.coverImageUrl !== undefined ? payload.coverImageUrl : existing.coverImageUrl,
             hideCoverTitle: payload.hideCoverTitle !== undefined ? payload.hideCoverTitle : existing.hideCoverTitle,
@@ -1103,8 +1178,25 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      if (requestedValidColor) {
+        const colorConflict = findDisciplineUsingColor(requestedValidColor, currentDisciplines);
+        if (colorConflict) {
+          const colorLabel = getDisciplineColorMeta(requestedValidColor).label;
+          return NextResponse.json(
+            {
+              error: `A cor "${colorLabel}" já está em uso por "${colorConflict.name}". Escolha outra cor.`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+
+      const finalColor =
+        requestedValidColor ?? getNextAvailableDisciplineColor(currentDisciplines);
+
       const discipline = sanitizeDiscipline({
         ...payload,
+        color: finalColor,
         id: makeId('disc'),
         name: cleanName,
         archived: false,
@@ -1147,11 +1239,53 @@ export async function POST(req: NextRequest) {
         nextName = cleanPatchName;
       }
 
+      const willBeArchived =
+        patch.archived !== undefined ? Boolean(patch.archived) : Boolean(prev.archived);
+      let nextColor = prev.color;
+
+      if (!willBeArchived) {
+        if (patch.color !== undefined) {
+          if (!DISCIPLINE_COLOR_OPTIONS.some((c) => c.id === patch.color)) {
+            return NextResponse.json({ error: 'Cor inválida para a matéria.' }, { status: 400 });
+          }
+          const colorConflict = findDisciplineUsingColor(
+            patch.color,
+            currentDisciplines,
+            disciplineId
+          );
+          if (colorConflict) {
+            const colorLabel = getDisciplineColorMeta(patch.color).label;
+            return NextResponse.json(
+              {
+                error: `A cor "${colorLabel}" já está em uso por "${colorConflict.name}". Escolha outra cor.`,
+              },
+              { status: 400 }
+            );
+          }
+          nextColor = patch.color;
+        } else if (prev.archived && patch.archived === false) {
+          const colorConflict = findDisciplineUsingColor(
+            prev.color,
+            currentDisciplines,
+            disciplineId
+          );
+          if (colorConflict) {
+            nextColor = getNextAvailableDisciplineColor(currentDisciplines, disciplineId);
+          }
+        }
+      } else if (
+        patch.color !== undefined &&
+        DISCIPLINE_COLOR_OPTIONS.some((c) => c.id === patch.color)
+      ) {
+        nextColor = patch.color;
+      }
+
       const updated = sanitizeDiscipline({
         ...prev,
         ...patch,
         id: prev.id,
         name: nextName,
+        color: nextColor,
         createdAt: prev.createdAt,
         updatedAt: nowIso,
       });

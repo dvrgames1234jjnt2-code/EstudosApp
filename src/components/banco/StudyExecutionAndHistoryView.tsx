@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   Calendar,
   CalendarClock,
   Check,
@@ -11,6 +12,7 @@ import {
   Folder,
   FolderOpen,
   FolderTree,
+  Layers,
   List,
   MoreVertical,
   Pencil,
@@ -24,6 +26,7 @@ import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
   formatDateBrShort,
   formatDurationSeconds,
+  getActivityTopics,
   getDisciplineColorMeta,
   getStudyBlockMeta,
   STUDY_BLOCK_OPTIONS,
@@ -219,6 +222,10 @@ export default function StudyExecutionAndHistoryView({
   const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
   const [collapsedNodes, setCollapsedNodes] = useState<Record<string, boolean>>({});
+  const [topicRankingOpen, setTopicRankingOpen] = useState(true);
+  const [topicRankingSort, setTopicRankingSort] = useState<'count' | 'time'>('count');
+  const [topicRankingOnlyRevisions, setTopicRankingOnlyRevisions] = useState(false);
+  const [topicRankingExpanded, setTopicRankingExpanded] = useState(false);
 
   const [activityModalOpen, setActivityModalOpen] = useState(false);
   const [activityModalMode, setActivityModalMode] = useState<'completed' | 'planned'>('completed');
@@ -299,11 +306,12 @@ export default function StudyExecutionAndHistoryView({
       const actDateKey = act.actualDate || act.plannedDate || '';
       if (dateFrom && (!actDateKey || actDateKey < dateFrom)) continue;
       if (dateTo && (!actDateKey || actDateKey > dateTo)) continue;
-      if (
-        q &&
-        !act.subject.toLowerCase().includes(q) &&
-        !act.disciplineName.toLowerCase().includes(q)
-      ) {
+      const matchesQuery =
+        !q ||
+        act.subject.toLowerCase().includes(q) ||
+        act.disciplineName.toLowerCase().includes(q) ||
+        getActivityTopics(act).some((t) => t.name.toLowerCase().includes(q));
+      if (!matchesQuery) {
         continue;
       }
       counts[act.blockType] = (counts[act.blockType] || 0) + 1;
@@ -319,12 +327,15 @@ export default function StudyExecutionAndHistoryView({
       const actDateKey = act.actualDate || act.plannedDate || '';
       if (dateFrom && (!actDateKey || actDateKey < dateFrom)) return false;
       if (dateTo && (!actDateKey || actDateKey > dateTo)) return false;
-      if (
-        q &&
-        !act.subject.toLowerCase().includes(q) &&
-        !act.disciplineName.toLowerCase().includes(q)
-      ) {
-        return false;
+      if (q) {
+        const matchesSubject = act.subject.toLowerCase().includes(q);
+        const matchesDisc = act.disciplineName.toLowerCase().includes(q);
+        const matchesTopic = getActivityTopics(act).some((t) =>
+          t.name.toLowerCase().includes(q)
+        );
+        if (!matchesSubject && !matchesDisc && !matchesTopic) {
+          return false;
+        }
       }
       return true;
     });
@@ -404,6 +415,106 @@ export default function StudyExecutionAndHistoryView({
     };
   }, [filteredActivities, completedActivities, plannedActivities]);
 
+  const topicAnalytics = useMemo(() => {
+    const genericNames = new Set([
+      'estudo geral',
+      'estudo livre',
+      'revisão livre',
+      'questões livre',
+      'retomada livre',
+    ]);
+    const statsMap = new Map<
+      string,
+      {
+        key: string;
+        name: string;
+        disciplineId: string;
+        disciplineName: string;
+        disciplineColor?: string;
+        totalSessions: number;
+        revisionSessions: number;
+        totalSeconds: number;
+        revisionSeconds: number;
+        lastDate: string;
+      }
+    >();
+
+    for (const act of activities) {
+      if (!act.actualDate) continue;
+      if (historyDiscFilter !== 'all' && act.disciplineId !== historyDiscFilter) continue;
+      if (dateFrom && act.actualDate < dateFrom) continue;
+      if (dateTo && act.actualDate > dateTo) continue;
+      if (topicRankingOnlyRevisions && act.blockType !== 'revisao') continue;
+      if (!topicRankingOnlyRevisions && historyBlockFilter !== 'all' && act.blockType !== historyBlockFilter) {
+        continue;
+      }
+
+      const disc = disciplineById.get(act.disciplineId);
+      const discName = disc?.name ?? act.disciplineName ?? 'Disciplina';
+      const topics = getActivityTopics(act);
+
+      for (const topic of topics) {
+        const cleanName = topic.name.trim();
+        const lowerName = cleanName.toLowerCase();
+        if (!cleanName || genericNames.has(lowerName)) continue;
+
+        const key = `${act.disciplineId}::${lowerName}`;
+        const existing = statsMap.get(key);
+        const isRev = act.blockType === 'revisao';
+        const sec = Math.max(0, topic.durationSeconds || 0);
+
+        if (existing) {
+          existing.totalSessions += 1;
+          if (isRev) existing.revisionSessions += 1;
+          existing.totalSeconds += sec;
+          if (isRev) existing.revisionSeconds += sec;
+          if (act.actualDate > existing.lastDate) existing.lastDate = act.actualDate;
+        } else {
+          statsMap.set(key, {
+            key,
+            name: cleanName,
+            disciplineId: act.disciplineId,
+            disciplineName: discName,
+            disciplineColor: disc?.color,
+            totalSessions: 1,
+            revisionSessions: isRev ? 1 : 0,
+            totalSeconds: sec,
+            revisionSeconds: isRev ? sec : 0,
+            lastDate: act.actualDate,
+          });
+        }
+      }
+    }
+
+    const list = Array.from(statsMap.values());
+    list.sort((a, b) => {
+      if (topicRankingSort === 'time') {
+        const tA = topicRankingOnlyRevisions ? a.revisionSeconds : a.totalSeconds;
+        const tB = topicRankingOnlyRevisions ? b.revisionSeconds : b.totalSeconds;
+        if (tB !== tA) return tB - tA;
+        const cA = topicRankingOnlyRevisions ? a.revisionSessions : a.totalSessions;
+        const cB = topicRankingOnlyRevisions ? b.revisionSessions : b.totalSessions;
+        return cB - cA;
+      }
+      const cA = topicRankingOnlyRevisions ? a.revisionSessions : a.totalSessions;
+      const cB = topicRankingOnlyRevisions ? b.revisionSessions : b.totalSessions;
+      if (cB !== cA) return cB - cA;
+      const tA = topicRankingOnlyRevisions ? a.revisionSeconds : a.totalSeconds;
+      const tB = topicRankingOnlyRevisions ? b.revisionSeconds : b.totalSeconds;
+      return tB - tA;
+    });
+    return list;
+  }, [
+    activities,
+    disciplineById,
+    historyDiscFilter,
+    historyBlockFilter,
+    dateFrom,
+    dateTo,
+    topicRankingOnlyRevisions,
+    topicRankingSort,
+  ]);
+
   return (
     <div className="space-y-4">
       {/* ── BLOCOS DE FILTRO COMPACTOS E FOSCOS ── */}
@@ -464,6 +575,205 @@ export default function StudyExecutionAndHistoryView({
               </button>
             );
           })}
+        </section>
+      )}
+
+      {/* ── ASSUNTOS MAIS REVISADOS / ESTUDADOS ── */}
+      {topicAnalytics.length > 0 && (
+        <section className="rounded-xl bg-[#1c1d21] border border-[#2b2d34] p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() => setTopicRankingOpen((v) => !v)}
+              className="flex items-center gap-2.5 text-left group min-w-0"
+            >
+              {topicRankingOpen ? (
+                <ChevronDown size={14} className="text-[#888f9c] shrink-0" />
+              ) : (
+                <ChevronRight size={14} className="text-[#888f9c] shrink-0" />
+              )}
+              <BarChart3 size={14} className="text-[#8ca8c7] shrink-0" />
+              <div className="min-w-0">
+                <h3 className="text-[13.5px] font-normal tracking-[-0.01em] text-[#e8eaef] truncate">
+                  {topicRankingOnlyRevisions ? 'Assuntos Mais Revisados' : 'Assuntos Mais Estudados & Revisados'}
+                </h3>
+                <p className="text-[11px] font-normal text-[#858c99] tabular-nums">
+                  {topicAnalytics.length} {topicAnalytics.length === 1 ? 'assunto contabilizado' : 'assuntos contabilizados'} · clique para filtrar
+                </p>
+              </div>
+            </button>
+
+            {topicRankingOpen && (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg bg-[#141519] border border-[#282a32] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setTopicRankingOnlyRevisions(false)}
+                    className={`px-2 py-1 rounded-md transition-colors ${
+                      !topicRankingOnlyRevisions
+                        ? 'bg-[#262932] text-[#eaecf0]'
+                        : 'text-[#888f9c] hover:text-[#d5d8e0]'
+                    }`}
+                  >
+                    Todos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTopicRankingOnlyRevisions(true)}
+                    className={`px-2 py-1 rounded-md transition-colors ${
+                      topicRankingOnlyRevisions
+                        ? 'bg-[#212b36] text-[#a7c2dc]'
+                        : 'text-[#888f9c] hover:text-[#a7c2dc]'
+                    }`}
+                  >
+                    Só revisões
+                  </button>
+                </div>
+
+                <div className="inline-flex rounded-lg bg-[#141519] border border-[#282a32] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setTopicRankingSort('count')}
+                    className={`px-2 py-1 rounded-md transition-colors ${
+                      topicRankingSort === 'count'
+                        ? 'bg-[#262932] text-[#eaecf0]'
+                        : 'text-[#888f9c] hover:text-[#d5d8e0]'
+                    }`}
+                  >
+                    Frequência
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTopicRankingSort('time')}
+                    className={`px-2 py-1 rounded-md transition-colors ${
+                      topicRankingSort === 'time'
+                        ? 'bg-[#262932] text-[#eaecf0]'
+                        : 'text-[#888f9c] hover:text-[#d5d8e0]'
+                    }`}
+                  >
+                    Tempo
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {topicRankingOpen && (
+            <div className="space-y-1.5">
+              {(() => {
+                const visibleRows = topicRankingExpanded
+                  ? topicAnalytics
+                  : topicAnalytics.slice(0, 6);
+                const maxVal = Math.max(
+                  1,
+                  ...visibleRows.map((r) =>
+                    topicRankingSort === 'time'
+                      ? topicRankingOnlyRevisions
+                        ? r.revisionSeconds
+                        : r.totalSeconds
+                      : topicRankingOnlyRevisions
+                      ? r.revisionSessions
+                      : r.totalSessions
+                  )
+                );
+
+                return (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+                      {visibleRows.map((item, idx) => {
+                        const discColor = getDisciplineColorMeta(item.disciplineColor);
+                        const activeMetric =
+                          topicRankingSort === 'time'
+                            ? topicRankingOnlyRevisions
+                              ? item.revisionSeconds
+                              : item.totalSeconds
+                            : topicRankingOnlyRevisions
+                            ? item.revisionSessions
+                            : item.totalSessions;
+                        const barPct = Math.max(6, Math.round((activeMetric / maxVal) * 100));
+                        const isFiltered =
+                          historySearch.trim().toLowerCase() === item.name.toLowerCase();
+                        const displaySec = topicRankingOnlyRevisions
+                          ? item.revisionSeconds
+                          : item.totalSeconds;
+                        const displayCount = topicRankingOnlyRevisions
+                          ? item.revisionSessions
+                          : item.totalSessions;
+
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() =>
+                              setHistorySearch((prev) =>
+                                prev.trim().toLowerCase() === item.name.toLowerCase() ? '' : item.name
+                              )
+                            }
+                            className={`text-left rounded-lg border px-3 py-2 transition-colors space-y-1.5 ${
+                              isFiltered
+                                ? 'bg-[#212731] border-[#4b5b73]'
+                                : 'bg-[#16171b] border-[#262831] hover:border-[#363a47]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-[10.5px] font-mono text-[#767d8b] tabular-nums w-4 shrink-0">
+                                  {String(idx + 1).padStart(2, '0')}
+                                </span>
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 opacity-85 ${discColor.dotCls}`}
+                                />
+                                <span className="text-[12.5px] font-normal text-[#e5e7ec] truncate">
+                                  {item.name}
+                                </span>
+                                <span className="text-[11px] font-normal text-[#7e8594] truncate hidden sm:inline">
+                                  · {item.disciplineName}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums shrink-0">
+                                <span className="text-[#a8bfd6]">
+                                  {displayCount}x
+                                </span>
+                                {!topicRankingOnlyRevisions && item.revisionSessions > 0 && (
+                                  <span className="text-[#7c8c9c]">
+                                    ({item.revisionSessions} rev)
+                                  </span>
+                                )}
+                                <span className="text-[#69707d]">·</span>
+                                <span className="text-[#cfd5e0]">
+                                  {formatDurationSeconds(displaySec)}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="h-1 w-full rounded-full bg-[#23262f] overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#5b7a99] transition-all"
+                                style={{ width: `${barPct}%` }}
+                              />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {topicAnalytics.length > 6 && (
+                      <div className="pt-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setTopicRankingExpanded((v) => !v)}
+                          className="text-[11px] text-[#95a4ba] hover:text-[#e2e7ef] transition-colors"
+                        >
+                          {topicRankingExpanded
+                            ? 'Mostrar apenas top 6'
+                            : `Ver todos (${topicAnalytics.length})`}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+          )}
         </section>
       )}
 
@@ -961,31 +1271,54 @@ export default function StudyExecutionAndHistoryView({
                                     {discGroup.items.map((act) => {
                                       const blockMeta = getStudyBlockMeta(act.blockType);
                                       const blockVisual = BLOCK_CARD_VISUALS[act.blockType];
+                                      const actTopics = getActivityTopics(act);
+                                      const hasTopicBreakdown =
+                                        actTopics.length >= 2 &&
+                                        actTopics.some((t) => t.durationSeconds > 0);
                                       return (
                                         <div
                                           key={act.id}
                                           className="group flex items-center justify-between gap-2 rounded-md hover:bg-white/[0.03] px-2 py-1.5 transition-colors"
                                         >
-                                          <div className="flex items-center gap-2 min-w-0 flex-1">
-                                            <img
-                                              src={blockVisual.imageSrc}
-                                              alt={blockMeta.label}
-                                              referrerPolicy="no-referrer"
-                                              className="w-4 h-4 rounded object-cover shrink-0 opacity-85"
-                                            />
-                                            <span className="text-[12.5px] font-normal text-[#d8dce4] truncate">
-                                              {act.subject}
-                                            </span>
-                                            <span className="hidden sm:inline text-[11px] font-normal text-[#7e8594] whitespace-nowrap shrink-0 tabular-nums">
-                                              · {blockMeta.label}
-                                              {sec.kind === 'planned'
-                                                ? act.plannedDate
-                                                  ? ` · ${formatDateBrShort(act.plannedDate)}`
-                                                  : ''
-                                                : ` · ${formatDurationSeconds(act.durationSeconds)} · ${formatDateBrShort(
-                                                    act.actualDate
-                                                  )}`}
-                                            </span>
+                                          <div className="min-w-0 flex-1 space-y-0.5">
+                                            <div className="flex items-center gap-2 min-w-0">
+                                              <img
+                                                src={blockVisual.imageSrc}
+                                                alt={blockMeta.label}
+                                                referrerPolicy="no-referrer"
+                                                className="w-4 h-4 rounded object-cover shrink-0 opacity-85"
+                                              />
+                                              <span className="text-[12.5px] font-normal text-[#d8dce4] truncate">
+                                                {act.subject}
+                                              </span>
+                                              {actTopics.length >= 2 && (
+                                                <span className="text-[10.5px] font-mono text-[#8ca8c7] shrink-0 inline-flex items-center gap-1 tabular-nums">
+                                                  <Layers size={10} />
+                                                  <span>{actTopics.length}</span>
+                                                </span>
+                                              )}
+                                              <span className="hidden sm:inline text-[11px] font-normal text-[#7e8594] whitespace-nowrap shrink-0 tabular-nums">
+                                                · {blockMeta.label}
+                                                {sec.kind === 'planned'
+                                                  ? act.plannedDate
+                                                    ? ` · ${formatDateBrShort(act.plannedDate)}`
+                                                    : ''
+                                                  : ` · ${formatDurationSeconds(act.durationSeconds)} · ${formatDateBrShort(
+                                                      act.actualDate
+                                                    )}`}
+                                              </span>
+                                            </div>
+                                            {hasTopicBreakdown && (
+                                              <div className="pl-6 text-[10.5px] font-mono text-[#7c8494] truncate tabular-nums">
+                                                {actTopics
+                                                  .map((t) =>
+                                                    t.durationSeconds > 0
+                                                      ? `${t.name} ${formatDurationSeconds(t.durationSeconds)}`
+                                                      : t.name
+                                                  )
+                                                  .join(' · ')}
+                                              </div>
+                                            )}
                                           </div>
 
                                           <div className="flex items-center gap-1 shrink-0">
@@ -1086,6 +1419,7 @@ export default function StudyExecutionAndHistoryView({
                       const disc = disciplineById.get(act.disciplineId);
                       const colorMeta = getDisciplineColorMeta(disc?.color);
                       const blockMeta = getStudyBlockMeta(act.blockType);
+                      const actTopics = getActivityTopics(act);
                       return (
                         <div
                           key={act.id}
@@ -1099,6 +1433,11 @@ export default function StudyExecutionAndHistoryView({
                             <span className="text-[12.5px] font-normal text-[#a9b0bd] truncate">
                               {act.subject}
                             </span>
+                            {actTopics.length >= 2 && (
+                              <span className="text-[10.5px] font-mono text-[#8ca8c7] shrink-0 tabular-nums">
+                                ({actTopics.length} assuntos)
+                              </span>
+                            )}
                             <span className="text-[11px] font-normal text-[#7c8391] tabular-nums">
                               · {blockMeta.label}
                               {act.plannedDate ? ` · ${formatDateBrShort(act.plannedDate)}` : ''}
@@ -1195,6 +1534,9 @@ export default function StudyExecutionAndHistoryView({
                           const disc = disciplineById.get(act.disciplineId);
                           const colorMeta = getDisciplineColorMeta(disc?.color);
                           const blockMeta = getStudyBlockMeta(act.blockType);
+                          const actTopics = getActivityTopics(act);
+                          const hasTopicBreakdown =
+                            actTopics.length >= 2 && actTopics.some((t) => t.durationSeconds > 0);
                           return (
                             <tr key={act.id} className="hover:bg-white/[0.02] transition-colors">
                               <td className="py-2 pr-3">
@@ -1207,7 +1549,20 @@ export default function StudyExecutionAndHistoryView({
                                   </span>
                                 </div>
                               </td>
-                              <td className="py-2 pr-3 font-normal text-[#c2c7d1]">{act.subject}</td>
+                              <td className="py-2 pr-3 font-normal text-[#c2c7d1]">
+                                <span>{act.subject}</span>
+                                {hasTopicBreakdown && (
+                                  <span className="block text-[10.5px] font-mono text-[#7c8494] tabular-nums">
+                                    {actTopics
+                                      .map((t) =>
+                                        t.durationSeconds > 0
+                                          ? `${t.name} ${formatDurationSeconds(t.durationSeconds)}`
+                                          : t.name
+                                      )
+                                      .join(' · ')}
+                                  </span>
+                                )}
+                              </td>
                               <td className="py-2 pr-3 font-normal text-[#9da4b2]">{blockMeta.label}</td>
                               <td className="py-2 pr-3 font-mono font-normal text-[#d8dce4] tabular-nums">
                                 {formatDurationSeconds(act.durationSeconds)}

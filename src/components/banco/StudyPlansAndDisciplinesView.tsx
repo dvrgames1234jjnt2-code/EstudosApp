@@ -17,8 +17,10 @@ import {
 } from 'lucide-react';
 import {
   DISCIPLINE_COLOR_OPTIONS,
+  findDisciplineUsingColor,
   formatDurationSeconds,
   getDisciplineColorMeta,
+  getNextAvailableDisciplineColor,
   type StudyActivityRecord,
   type StudyDiscipline,
   type StudyPlan,
@@ -110,6 +112,13 @@ export default function StudyPlansAndDisciplinesView({
     return map;
   }, [activities]);
 
+  const resolvedNewDiscColor = useMemo(() => {
+    if (!findDisciplineUsingColor(newDiscColor, activeDisciplines)) {
+      return newDiscColor;
+    }
+    return getNextAvailableDisciplineColor(activeDisciplines);
+  }, [newDiscColor, activeDisciplines]);
+
   const handleCreateDiscipline = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newDiscName.trim();
@@ -117,10 +126,16 @@ export default function StudyPlansAndDisciplinesView({
       setDiscError('Informe o nome da disciplina.');
       return;
     }
+    const colorConflict = findDisciplineUsingColor(resolvedNewDiscColor, activeDisciplines);
+    if (colorConflict) {
+      const colorLabel = getDisciplineColorMeta(resolvedNewDiscColor).label;
+      setDiscError(`A cor "${colorLabel}" já está em uso por "${colorConflict.name}". Escolha outra cor.`);
+      return;
+    }
     setDiscBusy(true);
     setDiscError(null);
     try {
-      const created = await onCreateDiscipline({ name: trimmed, color: newDiscColor });
+      const created = await onCreateDiscipline({ name: trimmed, color: resolvedNewDiscColor });
       setNewDiscName('');
       if (created?.id) setSelectedDiscId(created.id);
     } catch (err) {
@@ -237,20 +252,30 @@ export default function StudyPlansAndDisciplinesView({
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-slate-500 mr-1">Cor:</span>
-              {DISCIPLINE_COLOR_OPTIONS.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setNewDiscColor(c.id)}
-                  title={c.label}
-                  className={`w-4 h-4 rounded-full ${c.dotCls} transition-transform ${
-                    newDiscColor === c.id
-                      ? 'ring-2 ring-white scale-110'
-                      : 'opacity-60 hover:opacity-100'
-                  }`}
-                />
-              ))}
+              <span className="text-[11px] text-slate-500 mr-1">Cor única:</span>
+              {DISCIPLINE_COLOR_OPTIONS.map((c) => {
+                const usedBy = findDisciplineUsingColor(c.id, activeDisciplines);
+                const selected = resolvedNewDiscColor === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    disabled={Boolean(usedBy)}
+                    onClick={() => {
+                      setDiscError(null);
+                      setNewDiscColor(c.id);
+                    }}
+                    title={usedBy ? `${c.label} (em uso por ${usedBy.name})` : c.label}
+                    className={`w-4 h-4 rounded-full ${c.dotCls} transition-transform ${
+                      usedBy
+                        ? 'opacity-20 cursor-not-allowed ring-1 ring-white/20'
+                        : selected
+                        ? 'ring-2 ring-white scale-110'
+                        : 'opacity-70 hover:opacity-100'
+                    }`}
+                  />
+                );
+              })}
             </div>
             {discError && <p className="text-xs text-rose-400">{discError}</p>}
           </form>
@@ -458,35 +483,80 @@ export default function StudyPlansAndDisciplinesView({
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span
-                    className={`w-3 h-3 rounded-full shrink-0 ${
-                      getDisciplineColorMeta(selectedDiscipline.color).dotCls
-                    }`}
-                  />
-                  <div className="min-w-0">
-                    <h3 className="text-base font-semibold text-white truncate">
-                      {selectedDiscipline.name}
-                    </h3>
-                    <p className="text-xs text-slate-400">
-                      Gerencie assuntos favoritos e acompanhe as atividades desta disciplina.
-                    </p>
+              <div className="space-y-3 border-b border-white/[0.06] pb-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-3 h-3 rounded-full shrink-0 ${
+                        getDisciplineColorMeta(selectedDiscipline.color).dotCls
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <h3 className="text-base font-semibold text-white truncate">
+                        {selectedDiscipline.name}
+                      </h3>
+                      <p className="text-xs text-slate-400">
+                        Gerencie assuntos favoritos e acompanhe as atividades desta disciplina.
+                      </p>
+                    </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onStartExecutionForDiscipline({
+                        disciplineId: selectedDiscipline.id,
+                      })
+                    }
+                    className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5"
+                  >
+                    <Play size={13} />
+                    Estudar esta disciplina
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    onStartExecutionForDiscipline({
-                      disciplineId: selectedDiscipline.id,
-                    })
-                  }
-                  className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5"
-                >
-                  <Play size={13} />
-                  Estudar esta disciplina
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[11px] text-slate-400 mr-1">Cor exclusiva:</span>
+                  {DISCIPLINE_COLOR_OPTIONS.map((c) => {
+                    const usedBy = findDisciplineUsingColor(
+                      c.id,
+                      activeDisciplines,
+                      selectedDiscipline.id
+                    );
+                    const isCurrent = selectedDiscipline.color === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        disabled={Boolean(usedBy) || isCurrent}
+                        onClick={async () => {
+                          setDiscError(null);
+                          try {
+                            await onUpdateDiscipline(selectedDiscipline.id, { color: c.id });
+                          } catch (err) {
+                            setDiscError(
+                              err instanceof Error ? err.message : 'Erro ao alterar cor.'
+                            );
+                          }
+                        }}
+                        title={
+                          isCurrent
+                            ? `${c.label} (atual)`
+                            : usedBy
+                            ? `${c.label} (em uso por ${usedBy.name})`
+                            : `Mudar para ${c.label}`
+                        }
+                        className={`w-4 h-4 rounded-full ${c.dotCls} transition-transform ${
+                          isCurrent
+                            ? 'ring-2 ring-white scale-110'
+                            : usedBy
+                            ? 'opacity-20 cursor-not-allowed ring-1 ring-white/20'
+                            : 'opacity-70 hover:opacity-100'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
               </div>
 
               {selectedStats && (

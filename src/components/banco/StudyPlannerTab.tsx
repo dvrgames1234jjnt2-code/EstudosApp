@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   blockTypeToActionType,
+  getActivityTopics,
+  getNextAvailableDisciplineColor,
   type ActiveTimerState,
   type CompletedPendingSession,
   type StudyActivityRecord,
@@ -57,6 +59,9 @@ interface StudyPlannerTabProps {
   pendingCompletion: CompletedPendingSession | null;
   onStartIntelligentTimer: (opts: StartIntelligentTimerOptions) => void;
   onLinkActiveTimer?: (link: ActiveTimerLinkUpdate) => void;
+  onSwitchTimerTopic?: (topicName: string) => void;
+  onAddTimerTopic?: (topicName: string, switchNow?: boolean) => void;
+  onRemoveTimerTopic?: (topicName: string) => void;
   onPauseTimer: (reason?: string) => void;
   onResumeTimer: () => void;
   onAdvancePomodoroPhase: () => void;
@@ -92,6 +97,9 @@ export default function StudyPlannerTab({
   pendingCompletion,
   onStartIntelligentTimer,
   onLinkActiveTimer,
+  onSwitchTimerTopic,
+  onAddTimerTopic,
+  onRemoveTimerTopic,
   onPauseTimer,
   onResumeTimer,
   onAdvancePomodoroPhase,
@@ -192,20 +200,32 @@ export default function StudyPlannerTab({
     }
     uniqueNames.sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
-    const palette = ['sky', 'emerald', 'amber', 'violet', 'rose', 'indigo', 'teal', 'orange'];
+    const workingDisciplines = [...disciplines];
     let count = 0;
     for (let i = 0; i < uniqueNames.length; i++) {
       const name = uniqueNames[i];
-      const existing = disciplines.find(
+      const existing = workingDisciplines.find(
         (d) => !d.archived && d.name.trim().toLowerCase() === name.toLowerCase()
       );
       if (existing) continue;
+      const nextColor = getNextAvailableDisciplineColor(workingDisciplines);
       const bundle = await apiCreateDiscipline(userId, {
         name,
-        color: palette[i % palette.length],
+        color: nextColor,
         planId: null,
       });
       applyBundle(bundle);
+      if (Array.isArray(bundle.disciplines)) {
+        workingDisciplines.splice(0, workingDisciplines.length, ...bundle.disciplines);
+      } else {
+        workingDisciplines.push({
+          id: `temp_${i}`,
+          name,
+          color: nextColor,
+          createdAt: '',
+          updatedAt: '',
+        });
+      }
       count += 1;
     }
     return count;
@@ -239,6 +259,7 @@ export default function StudyPlannerTab({
     if (act.actualDate) return;
     const plannedMins = Math.round((act.durationSeconds || 0) / 60);
     const useCountdown = plannedMins >= 5;
+    const topicItems = getActivityTopics(act).map((t) => t.name);
     onStartIntelligentTimer({
       activityId: act.id,
       disciplineId: act.disciplineId,
@@ -246,6 +267,7 @@ export default function StudyPlannerTab({
       blockType: act.blockType,
       discipline: act.disciplineName,
       subjectTitle: act.subject,
+      topicItems,
       actionType: blockTypeToActionType(act.blockType),
       mode: useCountdown ? 'countdown' : 'stopwatch',
       targetMinutes: useCountdown ? plannedMins : 50,
@@ -387,6 +409,9 @@ export default function StudyPlannerTab({
               pendingCompletion={pendingCompletion}
               onStartTimer={onStartIntelligentTimer}
               onLinkActiveTimer={onLinkActiveTimer}
+              onSwitchTimerTopic={onSwitchTimerTopic}
+              onAddTimerTopic={onAddTimerTopic}
+              onRemoveTimerTopic={onRemoveTimerTopic}
               onPauseTimer={onPauseTimer}
               onResumeTimer={onResumeTimer}
               onAdvancePomodoroPhase={onAdvancePomodoroPhase}

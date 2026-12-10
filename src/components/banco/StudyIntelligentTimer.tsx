@@ -43,11 +43,16 @@ import {
   actionTypeToBlockType,
   blockTypeToActionType,
   computeLiveTimerMetrics,
+  computeLiveTopicSeconds,
+  distributeSecondsAcrossTopics,
   formatClockHms,
   formatDateBrShort,
   formatDurationSeconds,
+  formatTopicsPackageTitle,
+  getActivityTopics,
   getDisciplineColorMeta,
   getStudyBlockMeta,
+  normalizeTopicNames,
   OBJECTIVE_SUGGESTIONS,
   STUDY_BLOCK_OPTIONS,
   STUDY_FOCUS_OPTIONS,
@@ -56,6 +61,7 @@ import {
   type CompletedPendingSession,
   type PomodoroPhase,
   type StudyActivityRecord,
+  type StudyActivityTopicAllocation,
   type StudyBlockType,
   type StudyCycleConfig,
   type StudyDiscipline,
@@ -78,6 +84,7 @@ export interface StartIntelligentTimerOptions {
   blockType?: StudyBlockType;
   discipline?: string;
   subjectTitle?: string;
+  topicItems?: string[];
   actionType: StudySessionActionType;
   mode: TimerMode;
   targetMinutes: number;
@@ -96,6 +103,7 @@ export interface ActiveTimerLinkUpdate {
   blockType?: StudyBlockType;
   discipline?: string;
   subjectTitle?: string;
+  topicItems?: string[];
   actionType?: StudySessionActionType;
 }
 
@@ -137,6 +145,9 @@ interface StudyIntelligentTimerProps {
   pendingCompletion: CompletedPendingSession | null;
   onStartTimer: (opts: StartIntelligentTimerOptions) => void;
   onLinkActiveTimer?: (link: ActiveTimerLinkUpdate) => void;
+  onSwitchTimerTopic?: (topicName: string) => void;
+  onAddTimerTopic?: (topicName: string, switchNow?: boolean) => void;
+  onRemoveTimerTopic?: (topicName: string) => void;
   onPauseTimer: (reason?: string) => void;
   onResumeTimer: () => void;
   onAdvancePomodoroPhase: () => void;
@@ -275,7 +286,42 @@ export function PendingCompletionDialog({
     () => pendingCompletion.blockType ?? actionTypeToBlockType(act)
   );
 
-  const [newTitle, setNewTitle] = useState(pendingCompletion.subjectTitle || '');
+  const initialTopicItems = useMemo(() => {
+    if (pendingCompletion.topicItems && pendingCompletion.topicItems.length > 0) {
+      return normalizeTopicNames(pendingCompletion.topicItems);
+    }
+    const raw = (pendingCompletion.subjectTitle || '').trim();
+    if (!raw) return [];
+    const matchedAct = pendingCompletion.activityId
+      ? activities.find((a) => a.id === pendingCompletion.activityId)
+      : null;
+    if (matchedAct) {
+      return getActivityTopics(matchedAct).map((t) => t.name);
+    }
+    return [raw];
+  }, [activities, pendingCompletion.activityId, pendingCompletion.subjectTitle, pendingCompletion.topicItems]);
+
+  const [packageTopics, setPackageTopics] = useState<string[]>(initialTopicItems);
+  const [topicInput, setTopicInput] = useState('');
+  const [distributionMode, setDistributionMode] = useState<'live' | 'equal' | 'custom'>(() =>
+    pendingCompletion.hasLiveTopicTracking ? 'live' : 'equal'
+  );
+  const [customWeights, setCustomWeights] = useState<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+    const allocs = pendingCompletion.topicAllocations ?? [];
+    const total = Math.max(1, pendingCompletion.session.activeSeconds);
+    for (const topicName of initialTopicItems) {
+      const matched = allocs.find(
+        (a) => a.name.toLowerCase() === topicName.toLowerCase()
+      );
+      if (matched && total > 0) {
+        map[topicName] = String(Math.max(1, Math.round((matched.durationSeconds / total) * 100)));
+      } else if (initialTopicItems.length > 0) {
+        map[topicName] = String(Math.max(1, Math.round(100 / initialTopicItems.length)));
+      }
+    }
+    return map;
+  });
   const [newObjective, setNewObjective] = useState('');
   const [showExtraDetails, setShowExtraDetails] = useState(false);
 
@@ -300,17 +346,20 @@ export function PendingCompletionDialog({
     }
     for (const item of activities) {
       if (selectedActDiscipline && item.disciplineId !== selectedActDiscipline.id) continue;
-      const clean = (item.subject || '').trim();
-      if (
-        clean &&
-        clean !== 'Estudo geral' &&
-        clean !== 'Estudo livre' &&
-        !seen.has(clean.toLowerCase())
-      ) {
-        seen.add(clean.toLowerCase());
-        out.push(clean);
+      for (const topicItem of getActivityTopics(item)) {
+        const clean = topicItem.name.trim();
+        if (
+          clean &&
+          clean !== 'Estudo geral' &&
+          clean !== 'Estudo livre' &&
+          !seen.has(clean.toLowerCase())
+        ) {
+          seen.add(clean.toLowerCase());
+          out.push(clean);
+        }
+        if (out.length >= 12) break;
       }
-      if (out.length >= 10) break;
+      if (out.length >= 12) break;
     }
     return out;
   }, [selectedActDiscipline, activities]);
@@ -322,7 +371,10 @@ export function PendingCompletionDialog({
     return [...activities]
       .filter((a) => {
         if (!q) return true;
-        return `${a.subject} ${a.disciplineName} ${a.objective ?? ''}`
+        const topicsText = getActivityTopics(a)
+          .map((t) => t.name)
+          .join(' ');
+        return `${a.subject} ${topicsText} ${a.disciplineName} ${a.objective ?? ''}`
           .toLowerCase()
           .includes(q);
       })
@@ -361,6 +413,94 @@ export function PendingCompletionDialog({
     () => activities.find((a) => a.id === chosenActivityId) ?? null,
     [activities, chosenActivityId]
   );
+
+  const effectiveTopicsForSave = useMemo(() => {
+    const pendingInput = topicInput.trim();
+    const base = pendingInput
+      ? normalizeTopicNames([...packageTopics, pendingInput])
+      : packageTopics;
+    if (linkMode === 'existing_activity' && chosenActivity) {
+      const existingNames = getActivityTopics(chosenActivity)
+        .map((t) => t.name)
+        .filter((n) => n !== 'Estudo geral' && n !== 'Estudo livre');
+      return normalizeTopicNames([...existingNames, ...base]);
+    }
+    return base;
+  }, [packageTopics, topicInput, linkMode, chosenActivity]);
+
+  const computedSessionAllocations = useMemo<StudyActivityTopicAllocation[]>(() => {
+    const totalSec = Math.max(1, pendingCompletion.session.activeSeconds);
+    if (effectiveTopicsForSave.length === 0) return [];
+    if (effectiveTopicsForSave.length === 1) {
+      return [{ name: effectiveTopicsForSave[0], durationSeconds: totalSec }];
+    }
+    if (distributionMode === 'live' && (pendingCompletion.topicAllocations?.length ?? 0) > 0) {
+      const liveWeights = effectiveTopicsForSave.map((name) => {
+        const found = pendingCompletion.topicAllocations?.find(
+          (a) => a.name.toLowerCase() === name.toLowerCase()
+        );
+        return found ? found.durationSeconds : 0;
+      });
+      if (liveWeights.some((w) => w > 0)) {
+        return distributeSecondsAcrossTopics(effectiveTopicsForSave, totalSec, liveWeights);
+      }
+    }
+    if (distributionMode === 'custom') {
+      const weights = effectiveTopicsForSave.map((name) => {
+        const raw = customWeights[name];
+        if (raw === undefined || raw.trim() === '') return 1;
+        return Math.max(0, Number(raw) || 0);
+      });
+      if (weights.some((w) => w > 0)) {
+        return distributeSecondsAcrossTopics(effectiveTopicsForSave, totalSec, weights);
+      }
+    }
+    return distributeSecondsAcrossTopics(effectiveTopicsForSave, totalSec);
+  }, [
+    effectiveTopicsForSave,
+    distributionMode,
+    pendingCompletion.session.activeSeconds,
+    pendingCompletion.topicAllocations,
+    customWeights,
+  ]);
+
+  const addTopicToDialog = (rawName: string) => {
+    const clean = rawName.trim();
+    if (!clean) return;
+    setPackageTopics((prev) => {
+      const next = normalizeTopicNames([...prev, clean]);
+      setCustomWeights((wPrev) => {
+        if (wPrev[clean] !== undefined) return wPrev;
+        const share = String(Math.max(1, Math.round(100 / Math.max(1, next.length))));
+        return { ...wPrev, [clean]: share };
+      });
+      return next;
+    });
+    setTopicInput('');
+  };
+
+  const toggleTopicInDialog = (topicName: string) => {
+    const key = topicName.trim().toLowerCase();
+    setPackageTopics((prev) => {
+      const exists = prev.some((t) => t.trim().toLowerCase() === key);
+      if (exists) {
+        return prev.filter((t) => t.trim().toLowerCase() !== key);
+      }
+      const next = normalizeTopicNames([...prev, topicName]);
+      setCustomWeights((wPrev) => ({
+        ...wPrev,
+        [topicName]:
+          wPrev[topicName] ??
+          String(Math.max(1, Math.round(100 / Math.max(1, next.length)))),
+      }));
+      return next;
+    });
+  };
+
+  const removeTopicInDialog = (topicName: string) => {
+    const key = topicName.trim().toLowerCase();
+    setPackageTopics((prev) => prev.filter((t) => t.trim().toLowerCase() !== key));
+  };
 
   const validateQuestions = () => {
     const qDone = questionsDone.trim()
@@ -411,7 +551,38 @@ export function PendingCompletionDialog({
         .filter(Boolean)
         .join(' · ');
 
+      let finalTopics: StudyActivityTopicAllocation[] | undefined;
+      if (computedSessionAllocations.length > 0) {
+        if (activityTimeStrategy === 'add') {
+          const mergedMap = new Map<string, StudyActivityTopicAllocation>();
+          for (const prevTopic of getActivityTopics(chosenActivity)) {
+            if (prevTopic.name === 'Estudo geral' || prevTopic.name === 'Estudo livre') continue;
+            mergedMap.set(prevTopic.name.toLowerCase(), { ...prevTopic });
+          }
+          for (const sessTopic of computedSessionAllocations) {
+            const k = sessTopic.name.toLowerCase();
+            const existing = mergedMap.get(k);
+            if (existing) {
+              existing.durationSeconds += sessTopic.durationSeconds;
+            } else {
+              mergedMap.set(k, { ...sessTopic });
+            }
+          }
+          const mergedList = Array.from(mergedMap.values());
+          if (mergedList.length > 0) finalTopics = mergedList;
+        } else {
+          finalTopics = computedSessionAllocations;
+        }
+      }
+
+      const nextSubject =
+        finalTopics && finalTopics.length > 0
+          ? formatTopicsPackageTitle(finalTopics.map((t) => t.name))
+          : chosenActivity.subject;
+
       await onUpdateActivity(chosenActivity.id, {
+        subject: nextSubject,
+        ...(finalTopics ? { topics: finalTopics } : {}),
         durationSeconds: Math.max(1, nextDuration),
         pausedSeconds: Math.max(0, nextPaused),
         actualDate: chosenActivity.actualDate || todayKey,
@@ -442,6 +613,10 @@ export function PendingCompletionDialog({
     if (!q) return;
 
     const fallbackSubject = `${getStudyBlockMeta(actBlockType).label} livre`;
+    const finalSubject =
+      effectiveTopicsForSave.length > 0
+        ? formatTopicsPackageTitle(effectiveTopicsForSave, fallbackSubject)
+        : fallbackSubject;
 
     setSavingFinish(true);
     setFinishError(null);
@@ -450,7 +625,10 @@ export function PendingCompletionDialog({
         planId: null,
         disciplineId: selectedActDiscipline.id,
         disciplineName: selectedActDiscipline.name,
-        subject: newTitle.trim() || fallbackSubject,
+        subject: finalSubject,
+        ...(computedSessionAllocations.length > 0
+          ? { topics: computedSessionAllocations }
+          : {}),
         blockType: actBlockType,
         durationSeconds: Math.max(1, pendingCompletion.session.activeSeconds),
         pausedSeconds: Math.max(0, pendingCompletion.session.pausedSeconds),
@@ -742,33 +920,130 @@ export function PendingCompletionDialog({
                 </div>
 
                 {chosenActivity && (
-                  <div className="p-2.5 rounded-lg border border-white/[0.07] bg-[#181a1f] flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <span className="text-slate-300">Como atualizar o tempo:</span>
-                    <div className="inline-flex rounded-md bg-[#12151c] border border-white/[0.08] p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setActivityTimeStrategy('replace')}
-                        className={`px-2.5 py-1 rounded transition-colors ${
-                          activityTimeStrategy === 'replace'
-                            ? 'bg-sky-600 text-white'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        Concluir com{' '}
-                        {formatDurationSeconds(pendingCompletion.session.activeSeconds)}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActivityTimeStrategy('add')}
-                        className={`px-2.5 py-1 rounded transition-colors ${
-                          activityTimeStrategy === 'add'
-                            ? 'bg-sky-600 text-white'
-                            : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        Somar ao tempo ({formatDurationSeconds(chosenActivity.durationSeconds)})
-                      </button>
+                  <div className="space-y-3">
+                    <div className="p-2.5 rounded-lg border border-white/[0.07] bg-[#181a1f] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-300">Como atualizar o tempo:</span>
+                      <div className="inline-flex rounded-md bg-[#12151c] border border-white/[0.08] p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setActivityTimeStrategy('replace')}
+                          className={`px-2.5 py-1 rounded transition-colors ${
+                            activityTimeStrategy === 'replace'
+                              ? 'bg-sky-600 text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          Concluir com{' '}
+                          {formatDurationSeconds(pendingCompletion.session.activeSeconds)}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActivityTimeStrategy('add')}
+                          className={`px-2.5 py-1 rounded transition-colors ${
+                            activityTimeStrategy === 'add'
+                              ? 'bg-sky-600 text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          Somar ao tempo ({formatDurationSeconds(chosenActivity.durationSeconds)})
+                        </button>
+                      </div>
                     </div>
+
+                    {computedSessionAllocations.length >= 2 && (
+                      <div className="p-3 rounded-lg border border-sky-500/25 bg-[#161b26] space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-sky-200 inline-flex items-center gap-1.5">
+                            <Layers size={12} />
+                            <span>
+                              Distribuir {formatDurationSeconds(pendingCompletion.session.activeSeconds)} entre os assuntos ({computedSessionAllocations.length})
+                            </span>
+                          </span>
+                          <div className="inline-flex rounded-md bg-[#10141d] border border-white/[0.08] p-0.5 text-[10.5px]">
+                            {(pendingCompletion.topicAllocations?.length ?? 0) > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setDistributionMode('live')}
+                                className={`px-2 py-0.5 rounded transition-colors ${
+                                  distributionMode === 'live'
+                                    ? 'bg-sky-600 text-white'
+                                    : 'text-slate-400 hover:text-white'
+                                }`}
+                              >
+                                Pelo cronômetro
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDistributionMode('equal')}
+                              className={`px-2 py-0.5 rounded transition-colors ${
+                                distributionMode === 'equal'
+                                  ? 'bg-sky-600 text-white'
+                                  : 'text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              Igualitária
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDistributionMode('custom')}
+                              className={`px-2 py-0.5 rounded transition-colors ${
+                                distributionMode === 'custom'
+                                  ? 'bg-sky-600 text-white'
+                                  : 'text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              Personalizada
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          {computedSessionAllocations.map((alloc) => {
+                            const pct =
+                              pendingCompletion.session.activeSeconds > 0
+                                ? Math.round(
+                                    (alloc.durationSeconds /
+                                      pendingCompletion.session.activeSeconds) *
+                                      100
+                                  )
+                                : 0;
+                            return (
+                              <div
+                                key={alloc.name}
+                                className="flex items-center justify-between gap-2 text-xs bg-[#10141d] border border-white/[0.07] rounded-md px-2.5 py-1.5"
+                              >
+                                <span className="text-slate-200 truncate">{alloc.name}</span>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {distributionMode === 'custom' && (
+                                    <div className="inline-flex items-center gap-1">
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={1000}
+                                        value={customWeights[alloc.name] ?? ''}
+                                        onChange={(e) =>
+                                          setCustomWeights((prev) => ({
+                                            ...prev,
+                                            [alloc.name]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder="1"
+                                        className="w-14 h-6 px-1.5 rounded bg-[#181c26] border border-white/[0.1] text-[11px] font-mono text-white text-right tabular-nums"
+                                      />
+                                      <span className="text-[10px] text-slate-500">peso</span>
+                                    </div>
+                                  )}
+                                  <span className="text-[11px] font-mono text-sky-300 tabular-nums">
+                                    {formatDurationSeconds(alloc.durationSeconds)} · {pct}%
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </>
@@ -880,34 +1155,189 @@ export function PendingCompletionDialog({
               </div>
             </div>
 
-            {/* 3. Assunto opcional */}
-            <div className="space-y-1.5">
-              <label className="block text-[11px] text-slate-400">
-                Assunto / Tópico (opcional)
-              </label>
-              <input
-                type="text"
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Pode deixar em branco se quiser salvar só com o tempo e disciplina"
-                className="w-full h-9 px-3 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white placeholder:text-slate-500"
-              />
+            {/* 3. Assuntos / Tópicos (1 ou vários + distribuição) */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-[11px] text-slate-300 font-medium">
+                  Assuntos / Tópicos (opcional — pode incluir vários)
+                </label>
+                {packageTopics.length > 1 && (
+                  <span className="text-[10.5px] font-mono text-sky-300 tabular-nums">
+                    {packageTopics.length} no pacote
+                  </span>
+                )}
+              </div>
+
+              {packageTopics.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 p-2 rounded-lg bg-[#12151c] border border-sky-500/25">
+                  {packageTopics.map((tName, idx) => (
+                    <span
+                      key={tName}
+                      className="inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-md border border-sky-500/40 bg-sky-500/15 text-[11px] text-sky-100"
+                    >
+                      <span className="text-[10px] font-mono text-sky-300/80 tabular-nums">
+                        {idx + 1}.
+                      </span>
+                      <span>{tName}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeTopicInDialog(tName)}
+                        aria-label={`Remover ${tName}`}
+                        className="p-0.5 rounded text-sky-300/70 hover:text-white"
+                      >
+                        <X size={10} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={topicInput}
+                  onChange={(e) => setTopicInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && topicInput.trim()) {
+                      e.preventDefault();
+                      addTopicToDialog(topicInput);
+                    }
+                  }}
+                  placeholder={
+                    packageTopics.length > 0
+                      ? 'Adicionar outro assunto ao pacote e apertar Enter...'
+                      : 'Pode deixar em branco ou digitar assunto (Enter p/ vários)'
+                  }
+                  className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-[#16181d] border border-white/[0.09] text-xs text-white placeholder:text-slate-500"
+                />
+                <button
+                  type="button"
+                  disabled={!topicInput.trim()}
+                  onClick={() => addTopicToDialog(topicInput)}
+                  className="h-9 px-3 rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-35 text-xs font-medium text-sky-200 inline-flex items-center gap-1 shrink-0"
+                >
+                  <Plus size={12} />
+                  <span>Incluir</span>
+                </button>
+              </div>
+
               {actSubjectSuggestions.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {actSubjectSuggestions.map((sug) => (
-                    <button
-                      key={sug}
-                      type="button"
-                      onClick={() => setNewTitle(sug)}
-                      className={`px-2 py-0.5 rounded border text-[10.5px] ${
-                        newTitle.trim().toLowerCase() === sug.toLowerCase()
-                          ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
-                          : 'border-white/[0.08] bg-[#16181d] text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {sug}
-                    </button>
-                  ))}
+                  {actSubjectSuggestions.map((sug) => {
+                    const selected = packageTopics.some(
+                      (t) => t.trim().toLowerCase() === sug.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={sug}
+                        type="button"
+                        onClick={() => toggleTopicInDialog(sug)}
+                        className={`px-2 py-0.5 rounded border text-[10.5px] inline-flex items-center gap-1 ${
+                          selected
+                            ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
+                            : 'border-white/[0.08] bg-[#16181d] text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {selected && <Check size={9} className="text-sky-300" />}
+                        <span>{sug}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {computedSessionAllocations.length >= 2 && (
+                <div className="p-3 rounded-lg border border-sky-500/25 bg-[#151a24] space-y-2.5 mt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-sky-200 inline-flex items-center gap-1.5">
+                      <Layers size={12} />
+                      <span>
+                        Distribuição dos {formatDurationSeconds(pendingCompletion.session.activeSeconds)}
+                      </span>
+                    </span>
+                    <div className="inline-flex rounded-md bg-[#0f131c] border border-white/[0.08] p-0.5 text-[10.5px]">
+                      {(pendingCompletion.topicAllocations?.length ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setDistributionMode('live')}
+                          className={`px-2 py-0.5 rounded transition-colors ${
+                            distributionMode === 'live'
+                              ? 'bg-sky-600 text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          Pelo cronômetro
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setDistributionMode('equal')}
+                        className={`px-2 py-0.5 rounded transition-colors ${
+                          distributionMode === 'equal'
+                            ? 'bg-sky-600 text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Igualitária
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDistributionMode('custom')}
+                        className={`px-2 py-0.5 rounded transition-colors ${
+                          distributionMode === 'custom'
+                            ? 'bg-sky-600 text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Personalizada
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {computedSessionAllocations.map((alloc) => {
+                      const pct =
+                        pendingCompletion.session.activeSeconds > 0
+                          ? Math.round(
+                              (alloc.durationSeconds /
+                                pendingCompletion.session.activeSeconds) *
+                                100
+                            )
+                          : 0;
+                      return (
+                        <div
+                          key={alloc.name}
+                          className="flex items-center justify-between gap-2 text-xs bg-[#0f131c] border border-white/[0.07] rounded-md px-2.5 py-1.5"
+                        >
+                          <span className="text-slate-200 truncate">{alloc.name}</span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {distributionMode === 'custom' && (
+                              <div className="inline-flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={1000}
+                                  value={customWeights[alloc.name] ?? ''}
+                                  onChange={(e) =>
+                                    setCustomWeights((prev) => ({
+                                      ...prev,
+                                      [alloc.name]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="1"
+                                  className="w-14 h-6 px-1.5 rounded bg-[#161b26] border border-white/[0.1] text-[11px] font-mono text-white text-right tabular-nums"
+                                />
+                                <span className="text-[10px] text-slate-500">peso</span>
+                              </div>
+                            )}
+                            <span className="text-[11px] font-mono text-sky-300 tabular-nums">
+                              {formatDurationSeconds(alloc.durationSeconds)} · {pct}%
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -998,6 +1428,9 @@ export default function StudyIntelligentTimer({
   pendingCompletion,
   onStartTimer,
   onLinkActiveTimer,
+  onSwitchTimerTopic,
+  onAddTimerTopic,
+  onRemoveTimerTopic,
   onPauseTimer,
   onResumeTimer,
   onAdvancePomodoroPhase,
@@ -1036,6 +1469,8 @@ export default function StudyIntelligentTimer({
   const [freeDisciplineId, setFreeDisciplineId] = useState<string>('');
   const [freeDiscipline, setFreeDiscipline] = useState<string>('');
   const [freeSubjectTitle, setFreeSubjectTitle] = useState<string>('');
+  const [freeTopics, setFreeTopics] = useState<string[]>([]);
+  const [liveTopicInput, setLiveTopicInput] = useState<string>('');
 
   const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
   const [customPauseReason, setCustomPauseReason] = useState('');
@@ -1108,6 +1543,35 @@ export default function StudyIntelligentTimer({
     [activeTimer, activities]
   );
 
+  const liveTopicSeconds = useMemo(
+    () => (activeTimer ? computeLiveTopicSeconds(activeTimer, nowMs) : {}),
+    [activeTimer, nowMs]
+  );
+
+  const activeTimerTopics = useMemo(() => {
+    if (!activeTimer) return [];
+    const fromState = normalizeTopicNames([
+      ...(activeTimer.topicItems ?? []),
+      ...Object.keys(liveTopicSeconds),
+    ]);
+    if (fromState.length > 0) return fromState;
+    if (activeLinkedActivity) {
+      return getActivityTopics(activeLinkedActivity).map((t) => t.name);
+    }
+    return activeTimer.subjectTitle ? [activeTimer.subjectTitle] : [];
+  }, [activeTimer, activeLinkedActivity, liveTopicSeconds]);
+
+  const activeTimerDiscipline = useMemo(() => {
+    const discId = activeLinkedActivity?.disciplineId ?? activeTimer?.disciplineId;
+    if (!discId) return null;
+    return activeDisciplines.find((d) => d.id === discId) ?? null;
+  }, [activeDisciplines, activeLinkedActivity?.disciplineId, activeTimer?.disciplineId]);
+
+  const effectiveFreeTopics = useMemo(() => {
+    const typed = freeSubjectTitle.trim();
+    return typed ? normalizeTopicNames([...freeTopics, typed]) : freeTopics;
+  }, [freeTopics, freeSubjectTitle]);
+
   const todayLoggedActivities = useMemo(
     () =>
       activities
@@ -1121,12 +1585,21 @@ export default function StudyIntelligentTimer({
     [todayLoggedActivities]
   );
 
+  const buildConfiguredStartTopics = () => {
+    if (sourceKind === 'activity' && selectedActivity) {
+      return getActivityTopics(selectedActivity).map((t) => t.name);
+    }
+    return effectiveFreeTopics;
+  };
+
   const handleStartConfigured = () => {
     let activityId: string | null = null;
     let disciplineId: string | null = selectedFreeDisc?.id ?? null;
     let blockType: StudyBlockType = actionTypeToBlockType(actionType);
     let discipline = selectedFreeDisc?.name ?? freeDiscipline.trim();
-    let subjectTitle = freeSubjectTitle.trim();
+    const topicItems = buildConfiguredStartTopics();
+    let subjectTitle =
+      topicItems.length > 0 ? formatTopicsPackageTitle(topicItems) : '';
     let resolvedAction = actionType;
     let resolvedTargetMinutes = targetMinutes;
 
@@ -1155,6 +1628,7 @@ export default function StudyIntelligentTimer({
       blockType,
       discipline: discipline || undefined,
       subjectTitle: subjectTitle || undefined,
+      topicItems: topicItems.length > 0 ? topicItems : undefined,
       actionType: resolvedAction,
       mode,
       targetMinutes: resolvedTargetMinutes,
@@ -1224,10 +1698,12 @@ export default function StudyIntelligentTimer({
               </div>
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-semibold text-white truncate">
-                  {activeLinkedActivity?.subject ||
-                    activeTimer.subjectTitle ||
-                    activeTimer.discipline ||
-                    'Cronômetro'}
+                  {activeTimer.activeTopic && activeTimerTopics.length >= 2
+                    ? `${activeTimer.activeTopic} · (${activeTimerTopics.length} assuntos)`
+                    : activeLinkedActivity?.subject ||
+                      activeTimer.subjectTitle ||
+                      activeTimer.discipline ||
+                      'Cronômetro'}
                 </h3>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-400 font-mono tabular-nums">
                   <span className="text-blue-300">{ACTION_LABELS[activeTimer.actionType]}</span>
@@ -1496,6 +1972,7 @@ export default function StudyIntelligentTimer({
                             blockType: item.blockType,
                             discipline: item.disciplineName,
                             subjectTitle: item.subject,
+                            topicItems: getActivityTopics(item).map((t) => t.name),
                             actionType: blockTypeToActionType(item.blockType),
                           });
                           setLinkPickerOpen(false);
@@ -1545,15 +2022,19 @@ export default function StudyIntelligentTimer({
               pauses={activeTimer.pauses}
               progressRatio={activeProgress3D}
               title={
-                activeLinkedActivity?.subject ||
-                activeTimer.subjectTitle ||
-                activeTimer.discipline ||
-                'Sessão de Estudo'
+                activeTimer.activeTopic && activeTimerTopics.length >= 2
+                  ? activeTimer.activeTopic
+                  : activeLinkedActivity?.subject ||
+                    activeTimer.subjectTitle ||
+                    activeTimer.discipline ||
+                    'Sessão de Estudo'
               }
               subtitle={
-                activeLinkedActivity?.disciplineName ||
-                activeTimer.discipline ||
-                ACTION_LABELS[activeTimer.actionType]
+                activeTimer.activeTopic && activeTimerTopics.length >= 2
+                  ? `${activeLinkedActivity?.disciplineName || activeTimer.discipline || ACTION_LABELS[activeTimer.actionType]} · Pacote (${activeTimerTopics.length})`
+                  : activeLinkedActivity?.disciplineName ||
+                    activeTimer.discipline ||
+                    ACTION_LABELS[activeTimer.actionType]
               }
               phaseBadge={activePhaseBadge}
               isGoalReached={activeTimer.mode === 'countdown' && live.isPhaseFinished}
@@ -1725,6 +2206,7 @@ export default function StudyIntelligentTimer({
                         blockType: activeTimer.blockType,
                         discipline: activeTimer.discipline,
                         subjectTitle: activeTimer.subjectTitle,
+                        topicItems: activeTimerTopics.length > 0 ? activeTimerTopics : undefined,
                         actionType: activeTimer.actionType,
                         mode: activeTimer.mode,
                         targetMinutes: Math.max(1, Math.round((activeTimer.targetSeconds || 3000) / 60)),
@@ -1771,6 +2253,149 @@ export default function StudyIntelligentTimer({
                   <span>Concluir & Salvar ({formatClockHms(live.activeSeconds)})</span>
                 </button>
               </div>
+
+              {/* Seletor ao vivo do pacote de assuntos ("Passar cronômetro para...") */}
+              {(onSwitchTimerTopic || onAddTimerTopic) && (
+                <div className="p-3 rounded-xl border border-white/[0.08] bg-[#16181d] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
+                      <Layers size={13} className="text-sky-400" />
+                      <span>
+                        {activeTimerTopics.length >= 2
+                          ? `Passar cronômetro entre assuntos (${activeTimerTopics.length})`
+                          : 'Assunto(s) em contagem nesta sessão'}
+                      </span>
+                    </div>
+                    {activeTimer.activeTopic && (
+                      <span className="text-[11px] text-emerald-300 font-mono tabular-nums">
+                        Contando: {activeTimer.activeTopic}
+                      </span>
+                    )}
+                  </div>
+
+                  {activeTimerTopics.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeTimerTopics.map((topicName) => {
+                        const isCurrent =
+                          activeTimer.activeTopic?.trim().toLowerCase() ===
+                          topicName.trim().toLowerCase();
+                        const secs = liveTopicSeconds[topicName] ?? 0;
+                        return (
+                          <div
+                            key={topicName}
+                            className={`inline-flex items-center rounded-lg border transition-colors ${
+                              isCurrent
+                                ? 'border-emerald-500/60 bg-emerald-500/15 text-white'
+                                : 'border-white/[0.09] bg-[#1d212b] text-slate-300 hover:border-sky-500/50 hover:text-white'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onSwitchTimerTopic?.(topicName)}
+                              title={
+                                isCurrent
+                                  ? 'Assunto recebendo o tempo agora'
+                                  : `Passar cronômetro para ${topicName}`
+                              }
+                              className="px-2.5 py-1.5 text-xs inline-flex items-center gap-2 text-left"
+                            >
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  isCurrent
+                                    ? activeTimer.isPaused
+                                      ? 'bg-amber-400'
+                                      : 'bg-emerald-400 animate-pulse'
+                                    : 'bg-slate-500'
+                                }`}
+                              />
+                              <span className="font-medium truncate max-w-[180px]">
+                                {topicName}
+                              </span>
+                              <span className="font-mono text-[11px] text-slate-300 tabular-nums">
+                                {formatClockHms(secs)}
+                              </span>
+                            </button>
+                            {onRemoveTimerTopic && activeTimerTopics.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => onRemoveTimerTopic(topicName)}
+                                aria-label={`Remover ${topicName}`}
+                                className="pr-2 pl-0.5 py-1.5 text-slate-500 hover:text-rose-300"
+                              >
+                                <X size={11} />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {onAddTimerTopic && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={liveTopicInput}
+                        onChange={(e) => setLiveTopicInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && liveTopicInput.trim()) {
+                            e.preventDefault();
+                            onAddTimerTopic(liveTopicInput, true);
+                            setLiveTopicInput('');
+                          }
+                        }}
+                        placeholder="Adicionar outro assunto e passar o tempo para ele..."
+                        className="flex-1 min-w-[200px] h-8 px-2.5 rounded-lg bg-[#11141c] border border-white/[0.09] text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={!liveTopicInput.trim()}
+                        onClick={() => {
+                          if (!liveTopicInput.trim()) return;
+                          onAddTimerTopic(liveTopicInput, true);
+                          setLiveTopicInput('');
+                        }}
+                        className="h-8 px-3 rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-35 text-xs font-medium text-sky-200 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                      >
+                        <Plus size={12} />
+                        <span>Incluir & Passar Tempo</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {activeTimerDiscipline &&
+                    (activeTimerDiscipline.subjects ?? []).some(
+                      (s) =>
+                        !activeTimerTopics.some(
+                          (t) => t.toLowerCase() === s.trim().toLowerCase()
+                        )
+                    ) && (
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        <span className="text-[10px] text-slate-500 mr-1">
+                          Outros da disciplina:
+                        </span>
+                        {(activeTimerDiscipline.subjects ?? [])
+                          .filter(
+                            (s) =>
+                              !activeTimerTopics.some(
+                                (t) => t.toLowerCase() === s.trim().toLowerCase()
+                              )
+                          )
+                          .slice(0, 6)
+                          .map((sug) => (
+                            <button
+                              key={sug}
+                              type="button"
+                              onClick={() => onAddTimerTopic?.(sug, true)}
+                              className="px-2 py-0.5 rounded border border-white/[0.08] bg-[#11141c] hover:border-sky-500/50 text-[10.5px] text-slate-300"
+                            >
+                              + {sug}
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                </div>
+              )}
 
               {/* Troca rápida de disciplina durante a contagem livre */}
               {onLinkActiveTimer && !activeLinkedActivity && activeDisciplines.length > 0 && (
@@ -1900,8 +2525,9 @@ export default function StudyIntelligentTimer({
                 <h3 className="text-base sm:text-lg font-semibold text-white truncate">
                   {sourceKind === 'activity' && selectedActivity
                     ? selectedActivity.subject
-                    : freeSubjectTitle.trim() ||
-                      selectedFreeDisc?.name ||
+                    : effectiveFreeTopics.length > 0
+                    ? formatTopicsPackageTitle(effectiveFreeTopics)
+                    : selectedFreeDisc?.name ||
                       freeDiscipline.trim() ||
                       'Cronômetro'}
                 </h3>
@@ -2128,8 +2754,9 @@ export default function StudyIntelligentTimer({
               title={
                 sourceKind === 'activity' && selectedActivity
                   ? selectedActivity.subject
-                  : freeSubjectTitle.trim() ||
-                    selectedFreeDisc?.name ||
+                  : effectiveFreeTopics.length > 0
+                  ? formatTopicsPackageTitle(effectiveFreeTopics)
+                  : selectedFreeDisc?.name ||
                     freeDiscipline.trim() ||
                     'Cronômetro'
               }
@@ -2174,12 +2801,16 @@ export default function StudyIntelligentTimer({
                 type="button"
                 onClick={() => {
                   const act = sourceKind === 'activity' ? selectedActivity : null;
+                  const topicItems = buildConfiguredStartTopics();
                   onStartTimer({
                     activityId: act?.id ?? null,
                     disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
                     blockType: act?.blockType ?? actionTypeToBlockType(actionType),
                     discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
-                    subjectTitle: act?.subject ?? (freeSubjectTitle.trim() || undefined),
+                    subjectTitle:
+                      act?.subject ??
+                      (topicItems.length > 0 ? formatTopicsPackageTitle(topicItems) : undefined),
+                    topicItems: topicItems.length > 0 ? topicItems : undefined,
                     actionType: act ? blockTypeToActionType(act.blockType) : actionType,
                     mode: 'stopwatch',
                     targetMinutes: 50,
@@ -2200,12 +2831,16 @@ export default function StudyIntelligentTimer({
                 type="button"
                 onClick={() => {
                   const act = sourceKind === 'activity' ? selectedActivity : null;
+                  const topicItems = buildConfiguredStartTopics();
                   onStartTimer({
                     activityId: act?.id ?? null,
                     disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
                     blockType: act?.blockType ?? actionTypeToBlockType(actionType),
                     discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
-                    subjectTitle: act?.subject ?? (freeSubjectTitle.trim() || undefined),
+                    subjectTitle:
+                      act?.subject ??
+                      (topicItems.length > 0 ? formatTopicsPackageTitle(topicItems) : undefined),
+                    topicItems: topicItems.length > 0 ? topicItems : undefined,
                     actionType: act ? blockTypeToActionType(act.blockType) : actionType,
                     mode: 'pomodoro',
                     targetMinutes: 25,
@@ -2226,12 +2861,16 @@ export default function StudyIntelligentTimer({
                 type="button"
                 onClick={() => {
                   const act = sourceKind === 'activity' ? selectedActivity : null;
+                  const topicItems = buildConfiguredStartTopics();
                   onStartTimer({
                     activityId: act?.id ?? null,
                     disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
                     blockType: act?.blockType ?? actionTypeToBlockType(actionType),
                     discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
-                    subjectTitle: act?.subject ?? (freeSubjectTitle.trim() || undefined),
+                    subjectTitle:
+                      act?.subject ??
+                      (topicItems.length > 0 ? formatTopicsPackageTitle(topicItems) : undefined),
+                    topicItems: topicItems.length > 0 ? topicItems : undefined,
                     actionType: act ? blockTypeToActionType(act.blockType) : actionType,
                     mode: 'countdown',
                     targetMinutes: 50,
@@ -2456,7 +3095,7 @@ export default function StudyIntelligentTimer({
               )}
 
               {sourceKind === 'free' && (
-                <div className="p-3 rounded-lg border border-white/[0.07] bg-[#181a1f] space-y-2">
+                <div className="p-3 rounded-lg border border-white/[0.07] bg-[#181a1f] space-y-2.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {activeDisciplines.length > 0 ? (
                       <select
@@ -2486,26 +3125,102 @@ export default function StudyIntelligentTimer({
                         className="w-full h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.09] text-xs text-white"
                       />
                     )}
-                    <input
-                      type="text"
-                      value={freeSubjectTitle}
-                      onChange={(e) => setFreeSubjectTitle(e.target.value)}
-                      placeholder="Assunto (opcional)"
-                      className="w-full h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.09] text-xs text-white"
-                    />
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={freeSubjectTitle}
+                        onChange={(e) => setFreeSubjectTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && freeSubjectTitle.trim()) {
+                            e.preventDefault();
+                            setFreeTopics((prev) =>
+                              normalizeTopicNames([...prev, freeSubjectTitle])
+                            );
+                            setFreeSubjectTitle('');
+                          }
+                        }}
+                        placeholder={
+                          freeTopics.length > 0
+                            ? 'Outro assunto (Enter)...'
+                            : 'Assunto(s) (Enter p/ vários)'
+                        }
+                        className="flex-1 min-w-0 h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.09] text-xs text-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={!freeSubjectTitle.trim()}
+                        onClick={() => {
+                          if (!freeSubjectTitle.trim()) return;
+                          setFreeTopics((prev) =>
+                            normalizeTopicNames([...prev, freeSubjectTitle])
+                          );
+                          setFreeSubjectTitle('');
+                        }}
+                        title="Incluir no pacote de assuntos"
+                        className="h-8 px-2.5 rounded border border-sky-500/35 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-35 text-xs text-sky-200 inline-flex items-center shrink-0"
+                      >
+                        <Plus size={12} />
+                      </button>
+                    </div>
                   </div>
+                  {freeTopics.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {freeTopics.map((topicName) => (
+                        <span
+                          key={topicName}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-sky-500/40 bg-sky-500/15 text-[11px] text-sky-100"
+                        >
+                          <span>{topicName}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFreeTopics((prev) =>
+                                prev.filter(
+                                  (t) => t.toLowerCase() !== topicName.toLowerCase()
+                                )
+                              )
+                            }
+                            className="text-sky-300 hover:text-white"
+                          >
+                            <X size={10} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {(selectedFreeDisc?.subjects ?? []).length > 0 && (
                     <div className="flex flex-wrap gap-1">
-                      {(selectedFreeDisc?.subjects ?? []).slice(0, 8).map((sug) => (
-                        <button
-                          key={sug}
-                          type="button"
-                          onClick={() => setFreeSubjectTitle(sug)}
-                          className="px-2 py-0.5 rounded border border-white/[0.08] bg-[#12151c] hover:border-sky-500/40 text-[10.5px] text-slate-300"
-                        >
-                          {sug}
-                        </button>
-                      ))}
+                      {(selectedFreeDisc?.subjects ?? []).slice(0, 10).map((sug) => {
+                        const selected = freeTopics.some(
+                          (t) => t.toLowerCase() === sug.trim().toLowerCase()
+                        );
+                        return (
+                          <button
+                            key={sug}
+                            type="button"
+                            onClick={() =>
+                              setFreeTopics((prev) => {
+                                const exists = prev.some(
+                                  (t) => t.toLowerCase() === sug.trim().toLowerCase()
+                                );
+                                return exists
+                                  ? prev.filter(
+                                      (t) => t.toLowerCase() !== sug.trim().toLowerCase()
+                                    )
+                                  : normalizeTopicNames([...prev, sug]);
+                              })
+                            }
+                            className={`px-2 py-0.5 rounded border text-[10.5px] inline-flex items-center gap-1 ${
+                              selected
+                                ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
+                                : 'border-white/[0.08] bg-[#12151c] hover:border-sky-500/40 text-slate-300'
+                            }`}
+                          >
+                            {selected && <Check size={9} className="text-sky-300" />}
+                            <span>{sug}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -2585,13 +3300,15 @@ export default function StudyIntelligentTimer({
                       </div>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const topicItems = getActivityTopics(item).map((t) => t.name);
                           onStartTimer({
                             activityId: null,
                             disciplineId: item.disciplineId,
                             blockType: item.blockType,
                             discipline: item.disciplineName,
                             subjectTitle: item.subject,
+                            topicItems: topicItems.length > 0 ? topicItems : undefined,
                             actionType: blockTypeToActionType(item.blockType),
                             mode,
                             targetMinutes,
@@ -2601,8 +3318,8 @@ export default function StudyIntelligentTimer({
                             pomodoroCyclesBeforeLongBreak: pomoCyclesLong,
                             soundEnabled,
                             autoStartBreaks,
-                          })
-                        }
+                          });
+                        }}
                         title="Iniciar nova contagem nesta disciplina"
                         className="w-7 h-7 rounded-lg border border-white/[0.09] bg-[#1b202b] hover:bg-blue-600 hover:border-blue-500 text-slate-200 hover:text-white flex items-center justify-center shrink-0 transition-colors"
                       >

@@ -7,7 +7,9 @@ import {
   Check,
   Clock,
   HelpCircle,
+  Layers,
   Play,
+  Plus,
   Save,
   Sparkles,
   Target,
@@ -16,13 +18,18 @@ import {
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
   addDaysToDateKey,
+  distributeSecondsAcrossTopics,
   formatDurationSeconds,
+  formatTopicsPackageTitle,
+  getActivityTopics,
   getDisciplineColorMeta,
+  normalizeTopicNames,
   OBJECTIVE_SUGGESTIONS,
   STUDY_BLOCK_OPTIONS,
   STUDY_FOCUS_OPTIONS,
   STUDY_MOOD_OPTIONS,
   type StudyActivityRecord,
+  type StudyActivityTopicAllocation,
   type StudyBlockType,
   type StudyDiscipline,
   type StudyFocusLevel,
@@ -107,7 +114,38 @@ function StudyActivityFormContent({
         : 'planned'
       : initialMode
   );
-  const [subject, setSubject] = useState(() => editingActivity?.subject || '');
+  const initialTopics = useMemo<StudyActivityTopicAllocation[]>(() => {
+    if (!editingActivity) return [];
+    const extracted = getActivityTopics(editingActivity);
+    if (
+      extracted.length === 1 &&
+      (extracted[0].name === 'Estudo geral' || extracted[0].name === 'Estudo livre')
+    ) {
+      return [];
+    }
+    return extracted;
+  }, [editingActivity]);
+
+  const [selectedTopics, setSelectedTopics] = useState<string[]>(() =>
+    initialTopics.map((t) => t.name)
+  );
+  const [topicInput, setTopicInput] = useState('');
+  const [topicSplitMode, setTopicSplitMode] = useState<'equal' | 'custom'>(() => {
+    if (initialTopics.length >= 2) {
+      const first = initialTopics[0]?.durationSeconds ?? 0;
+      const differs = initialTopics.some((t) => Math.abs((t.durationSeconds || 0) - first) > 60);
+      return differs ? 'custom' : 'equal';
+    }
+    return 'equal';
+  });
+  const [customTopicMinutes, setCustomTopicMinutes] = useState<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+    for (const t of initialTopics) {
+      map[t.name] =
+        t.durationSeconds > 0 ? String(Math.max(0, Math.round(t.durationSeconds / 60))) : '';
+    }
+    return map;
+  });
   const [saveSubjectToDisc, setSaveSubjectToDisc] = useState(false);
   const [blockType, setBlockType] = useState<StudyBlockType>(
     () => editingActivity?.blockType || 'estudo'
@@ -180,26 +218,70 @@ function StudyActivityFormContent({
 
     for (const act of activities) {
       if (selectedDiscipline && act.disciplineId !== selectedDiscipline.id) continue;
-      const clean = (act.subject || '').trim();
-      if (!clean || clean === 'Estudo geral' || clean === 'Estudo livre') continue;
-      const key = clean.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        out.push(clean);
+      const items = getActivityTopics(act);
+      for (const item of items) {
+        const clean = item.name.trim();
+        if (!clean || clean === 'Estudo geral' || clean === 'Estudo livre') continue;
+        const key = clean.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          out.push(clean);
+        }
+        if (out.length >= 16) break;
       }
-      if (out.length >= 14) break;
+      if (out.length >= 16) break;
     }
 
     return out;
   }, [selectedDiscipline, activities]);
 
-  const isSubjectAlreadySavedInDisc = useMemo(() => {
-    const clean = subject.trim().toLowerCase();
-    if (!clean || !selectedDiscipline) return true;
-    return (selectedDiscipline.subjects ?? []).some(
-      (s) => s.trim().toLowerCase() === clean
+  const effectiveTopicList = useMemo(() => {
+    const pending = topicInput.trim();
+    return pending ? normalizeTopicNames([...selectedTopics, pending]) : selectedTopics;
+  }, [selectedTopics, topicInput]);
+
+  const unsavedTopicsInDisc = useMemo(() => {
+    if (!selectedDiscipline || effectiveTopicList.length === 0) return [];
+    const existingSet = new Set(
+      (selectedDiscipline.subjects ?? []).map((s) => s.trim().toLowerCase())
     );
-  }, [subject, selectedDiscipline]);
+    return effectiveTopicList.filter((t) => !existingSet.has(t.trim().toLowerCase()));
+  }, [effectiveTopicList, selectedDiscipline]);
+
+  const addTopicToPackage = (rawName: string) => {
+    const clean = rawName.trim();
+    if (!clean) return;
+    setSelectedTopics((prev) => normalizeTopicNames([...prev, clean]));
+    setTopicInput('');
+  };
+
+  const toggleTopicInPackage = (topicName: string) => {
+    const key = topicName.trim().toLowerCase();
+    setSelectedTopics((prev) => {
+      const exists = prev.some((t) => t.trim().toLowerCase() === key);
+      if (exists) {
+        return prev.filter((t) => t.trim().toLowerCase() !== key);
+      }
+      return normalizeTopicNames([...prev, topicName]);
+    });
+  };
+
+  const removeTopicFromPackage = (topicName: string) => {
+    const key = topicName.trim().toLowerCase();
+    setSelectedTopics((prev) => prev.filter((t) => t.trim().toLowerCase() !== key));
+  };
+
+  const switchToCustomTopicSplit = (topicNames: string[]) => {
+    const totalMins = Math.max(0, Math.round(Number(minutes) || 0));
+    const equalAlloc = distributeSecondsAcrossTopics(topicNames, totalMins * 60);
+    const nextMap: Record<string, string> = {};
+    for (const item of equalAlloc) {
+      nextMap[item.name] =
+        item.durationSeconds > 0 ? String(Math.round(item.durationSeconds / 60)) : '';
+    }
+    setCustomTopicMinutes(nextMap);
+    setTopicSplitMode('custom');
+  };
 
   const parsedQDone = questionsDone.trim()
     ? Math.max(0, Math.round(Number(questionsDone) || 0))
@@ -212,6 +294,14 @@ function StudyActivityFormContent({
       ? Math.min(100, Math.round((parsedQCorrect / parsedQDone) * 100))
       : null;
 
+  const customSplitTotalMinutes = useMemo(() => {
+    if (topicSplitMode !== 'custom' || effectiveTopicList.length < 2) return null;
+    return effectiveTopicList.reduce(
+      (acc, name) => acc + Math.max(0, Math.round(Number(customTopicMinutes[name] || 0) || 0)),
+      0
+    );
+  }, [topicSplitMode, effectiveTopicList, customTopicMinutes]);
+
   const submitForm = async (andStartTimer: boolean) => {
     const targetDisc = selectedDiscipline;
     if (!targetDisc) {
@@ -219,9 +309,6 @@ function StudyActivityFormContent({
       return;
     }
 
-    const trimmedMinutes = minutes.trim();
-    const mins = trimmedMinutes ? Math.max(0, Math.round(Number(trimmedMinutes) || 0)) : 0;
-    const durationSeconds = mins * 60;
     if (
       parsedQDone !== undefined &&
       parsedQCorrect !== undefined &&
@@ -231,7 +318,34 @@ function StudyActivityFormContent({
       return;
     }
 
-    const cleanSubject = subject.trim() || 'Estudo geral';
+    const finalTopicNames = effectiveTopicList;
+    const isCustomMultiSplit =
+      finalTopicNames.length >= 2 && topicSplitMode === 'custom';
+
+    const trimmedMinutes = minutes.trim();
+    const mins = isCustomMultiSplit
+      ? finalTopicNames.reduce(
+          (acc, name) =>
+            acc + Math.max(0, Math.round(Number(customTopicMinutes[name] || 0) || 0)),
+          0
+        )
+      : trimmedMinutes
+      ? Math.max(0, Math.round(Number(trimmedMinutes) || 0))
+      : 0;
+    const durationSeconds = mins * 60;
+
+    const topicAllocations: StudyActivityTopicAllocation[] | undefined =
+      finalTopicNames.length > 0
+        ? isCustomMultiSplit
+          ? finalTopicNames.map((name) => ({
+              name,
+              durationSeconds:
+                Math.max(0, Math.round(Number(customTopicMinutes[name] || 0) || 0)) * 60,
+            }))
+          : distributeSecondsAcrossTopics(finalTopicNames, durationSeconds)
+        : undefined;
+
+    const cleanSubject = formatTopicsPackageTitle(finalTopicNames, 'Estudo geral');
     const nowIso = new Date().toISOString();
     const startIso = new Date(Date.now() - durationSeconds * 1000).toISOString();
     const cleanPlannedDate = plannedDate.trim() || null;
@@ -244,16 +358,16 @@ function StudyActivityFormContent({
     setSaving(true);
 
     try {
-      // Opcionalmente salva o novo assunto na lista da disciplina
+      // Opcionalmente salva os novos assuntos na lista da disciplina
       if (
         saveSubjectToDisc &&
         onUpdateDiscipline &&
-        subject.trim() &&
-        !isSubjectAlreadySavedInDisc
+        unsavedTopicsInDisc.length > 0
       ) {
-        const nextSubjects = Array.from(
-          new Set([...(targetDisc.subjects ?? []), subject.trim()])
-        );
+        const nextSubjects = normalizeTopicNames([
+          ...(targetDisc.subjects ?? []),
+          ...unsavedTopicsInDisc,
+        ]);
         await onUpdateDiscipline(targetDisc.id, { subjects: nextSubjects });
       }
 
@@ -263,6 +377,7 @@ function StudyActivityFormContent({
           disciplineId: targetDisc.id,
           disciplineName: targetDisc.name,
           subject: cleanSubject,
+          topics: topicAllocations ?? [],
           blockType,
           durationSeconds,
           mood,
@@ -284,6 +399,7 @@ function StudyActivityFormContent({
           disciplineId: targetDisc.id,
           disciplineName: targetDisc.name,
           subject: cleanSubject,
+          ...(topicAllocations ? { topics: topicAllocations } : {}),
           blockType,
           durationSeconds,
           pausedSeconds: 0,
@@ -518,14 +634,19 @@ function StudyActivityFormContent({
             )}
           </div>
 
-          {/* 3. Assunto com sugestões inteligentes */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-medium text-slate-200">
-                3. Assunto / Tópico *
+          {/* 3. Assuntos / Tópicos (1 ou vários por atividade) */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-medium text-slate-200 inline-flex items-center gap-1.5">
+                <Layers size={13} className="text-sky-400" />
+                <span>3. Assuntos / Tópicos *</span>
+                {effectiveTopicList.length > 1 && (
+                  <span className="text-[11px] font-normal text-sky-300 tabular-nums">
+                    ({effectiveTopicList.length} no pacote)
+                  </span>
+                )}
               </label>
-              {subject.trim() &&
-                !isSubjectAlreadySavedInDisc &&
+              {unsavedTopicsInDisc.length > 0 &&
                 onUpdateDiscipline &&
                 selectedDiscipline && (
                   <label className="inline-flex items-center gap-1.5 text-[11px] text-sky-300 cursor-pointer select-none">
@@ -536,39 +657,88 @@ function StudyActivityFormContent({
                       className="rounded border-white/20 bg-[#090f1d] text-sky-500 focus:ring-0"
                     />
                     <BookmarkPlus size={12} />
-                    <span>Salvar assunto em &ldquo;{selectedDiscipline.name}&rdquo;</span>
+                    <span>
+                      Salvar {unsavedTopicsInDisc.length === 1 ? 'novo assunto' : `${unsavedTopicsInDisc.length} novos assuntos`} em &ldquo;{selectedDiscipline.name}&rdquo;
+                    </span>
                   </label>
                 )}
             </div>
 
-            <input
-              type="text"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              placeholder="Ex: Sistema Financeiro Nacional, Crase, Juros Compostos..."
-              className="w-full rounded-xl bg-[#090f1d] border border-white/[0.12] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-            />
+            {selectedTopics.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-[#090f1d] border border-sky-500/25">
+                {selectedTopics.map((topicName, idx) => (
+                  <span
+                    key={topicName}
+                    className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg border border-sky-500/40 bg-sky-500/15 text-xs text-sky-100"
+                  >
+                    <span className="text-[10px] font-mono text-sky-300/80 tabular-nums">
+                      {idx + 1}.
+                    </span>
+                    <span>{topicName}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeTopicFromPackage(topicName)}
+                      aria-label={`Remover ${topicName}`}
+                      className="p-0.5 rounded text-sky-300/70 hover:text-white hover:bg-white/[0.08]"
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={topicInput}
+                onChange={(e) => setTopicInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && topicInput.trim()) {
+                    e.preventDefault();
+                    addTopicToPackage(topicInput);
+                  }
+                }}
+                placeholder={
+                  selectedTopics.length > 0
+                    ? 'Adicionar mais um assunto ao pacote e apertar Enter...'
+                    : 'Ex: Crase (aperte Enter para incluir vários assuntos)...'
+                }
+                className="flex-1 min-w-0 rounded-xl bg-[#090f1d] border border-white/[0.12] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+              />
+              <button
+                type="button"
+                disabled={!topicInput.trim()}
+                onClick={() => addTopicToPackage(topicInput)}
+                className="px-3.5 py-2 rounded-xl border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-35 text-xs font-medium text-sky-200 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+              >
+                <Plus size={13} />
+                <span>Incluir</span>
+              </button>
+            </div>
 
             {subjectSuggestions.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] uppercase tracking-wider text-slate-500 mr-1">
-                  Sugestões:
+                  Clique para incluir/remover:
                 </span>
                 {subjectSuggestions.map((sug) => {
-                  const selected =
-                    subject.trim().toLowerCase() === sug.toLowerCase();
+                  const selected = selectedTopics.some(
+                    (t) => t.trim().toLowerCase() === sug.toLowerCase()
+                  );
                   return (
                     <button
                       key={sug}
                       type="button"
-                      onClick={() => setSubject(sug)}
-                      className={`px-2.5 py-1 rounded-lg border text-[11px] transition-colors ${
+                      onClick={() => toggleTopicInPackage(sug)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 transition-colors ${
                         selected
                           ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
                           : 'border-white/[0.08] bg-[#090f1d] text-slate-300 hover:border-white/[0.2] hover:text-white'
                       }`}
                     >
-                      {sug}
+                      {selected && <Check size={10} className="text-sky-300" />}
+                      <span>{sug}</span>
                     </button>
                   );
                 })}
@@ -624,52 +794,131 @@ function StudyActivityFormContent({
                       ? 'Duração estimada (opcional)'
                       : 'Tempo estudado (opcional)'}
                   </label>
-                  <span className="text-[11px] font-mono text-sky-300">
-                    {minutes.trim() && Number(minutes) > 0
+                  <span className="text-[11px] font-mono text-sky-300 tabular-nums">
+                    {customSplitTotalMinutes !== null
+                      ? customSplitTotalMinutes > 0
+                        ? formatDurationSeconds(customSplitTotalMinutes * 60)
+                        : 'Não iniciado'
+                      : minutes.trim() && Number(minutes) > 0
                       ? formatDurationSeconds(Math.round(Number(minutes)) * 60)
                       : 'Não iniciado'}
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setMinutes('')}
-                    className={`px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
-                      !minutes.trim() || Number(minutes) <= 0
-                        ? 'border-sky-500 bg-sky-500/20 text-white'
-                        : 'border-white/[0.08] bg-[#111726] text-slate-300 hover:border-white/[0.2]'
-                    }`}
-                  >
-                    Sem tempo
-                  </button>
-                  {DURATION_PRESETS.map((preset) => {
-                    const active = Number(minutes) === preset;
-                    return (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setMinutes(String(preset))}
-                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-colors ${
-                          active
-                            ? 'border-sky-500 bg-sky-500/20 text-white'
-                            : 'border-white/[0.08] bg-[#111726] text-slate-300 hover:border-white/[0.2]'
-                        }`}
-                      >
-                        {preset}m
-                      </button>
-                    );
-                  })}
-                  <input
-                    type="number"
-                    min={0}
-                    max={600}
-                    value={minutes}
-                    onChange={(e) => setMinutes(e.target.value)}
-                    placeholder="Opcional"
-                    aria-label="Minutos customizados"
-                    className="w-20 h-8 px-2.5 rounded-lg bg-[#111726] border border-white/[0.12] text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-                  />
-                </div>
+                {topicSplitMode === 'custom' && effectiveTopicList.length >= 2 ? (
+                  <p className="text-[11px] text-slate-400">
+                    Tempo somado automaticamente pela distribuição abaixo.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setMinutes('')}
+                      className={`px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
+                        !minutes.trim() || Number(minutes) <= 0
+                          ? 'border-sky-500 bg-sky-500/20 text-white'
+                          : 'border-white/[0.08] bg-[#111726] text-slate-300 hover:border-white/[0.2]'
+                      }`}
+                    >
+                      Sem tempo
+                    </button>
+                    {DURATION_PRESETS.map((preset) => {
+                      const active = Number(minutes) === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setMinutes(String(preset))}
+                          className={`px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-colors ${
+                            active
+                              ? 'border-sky-500 bg-sky-500/20 text-white'
+                              : 'border-white/[0.08] bg-[#111726] text-slate-300 hover:border-white/[0.2]'
+                          }`}
+                        >
+                          {preset}m
+                        </button>
+                      );
+                    })}
+                    <input
+                      type="number"
+                      min={0}
+                      max={600}
+                      value={minutes}
+                      onChange={(e) => setMinutes(e.target.value)}
+                      placeholder="Opcional"
+                      aria-label="Minutos customizados"
+                      className="w-20 h-8 px-2.5 rounded-lg bg-[#111726] border border-white/[0.12] text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
+                )}
+
+                {effectiveTopicList.length >= 2 && (
+                  <div className="pt-2.5 border-t border-white/[0.06] space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-300">
+                        Distribuição entre {effectiveTopicList.length} assuntos:
+                      </span>
+                      <div className="inline-flex rounded-lg bg-[#111726] border border-white/[0.08] p-0.5 text-[10.5px]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (customSplitTotalMinutes !== null) {
+                              setMinutes(customSplitTotalMinutes > 0 ? String(customSplitTotalMinutes) : '');
+                            }
+                            setTopicSplitMode('equal');
+                          }}
+                          className={`px-2 py-0.5 rounded-md transition-colors ${
+                            topicSplitMode === 'equal'
+                              ? 'bg-sky-600 text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          Igualitária
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => switchToCustomTopicSplit(effectiveTopicList)}
+                          className={`px-2 py-0.5 rounded-md transition-colors ${
+                            topicSplitMode === 'custom'
+                              ? 'bg-sky-600 text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          Personalizada (min)
+                        </button>
+                      </div>
+                    </div>
+
+                    {topicSplitMode === 'custom' && (
+                      <div className="space-y-1.5">
+                        {effectiveTopicList.map((topicName) => (
+                          <div
+                            key={topicName}
+                            className="flex items-center justify-between gap-2 text-xs bg-[#111726] border border-white/[0.07] rounded-lg px-2.5 py-1.5"
+                          >
+                            <span className="text-slate-200 truncate">{topicName}</span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <input
+                                type="number"
+                                min={0}
+                                max={600}
+                                value={customTopicMinutes[topicName] ?? ''}
+                                onChange={(e) =>
+                                  setCustomTopicMinutes((prev) => ({
+                                    ...prev,
+                                    [topicName]: e.target.value,
+                                  }))
+                                }
+                                placeholder="0"
+                                className="w-16 h-7 px-2 rounded bg-[#090f1d] border border-white/[0.1] text-xs font-mono text-white text-right tabular-nums"
+                              />
+                              <span className="text-[11px] text-slate-500">min</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Datas */}
