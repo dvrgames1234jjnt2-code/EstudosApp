@@ -670,6 +670,7 @@ export function getNextAvailableDisciplineColor(
   disciplines: StudyDiscipline[],
   excludeDisciplineId?: string
 ): string {
+  const activeCount = disciplines.filter((d) => !d.archived && d.id !== excludeDisciplineId).length;
   const used = new Set(
     disciplines
       .filter((d) => !d.archived && d.id !== excludeDisciplineId)
@@ -677,8 +678,8 @@ export function getNextAvailableDisciplineColor(
   );
   const available = DISCIPLINE_COLOR_OPTIONS.find((c) => !used.has(c.id));
   if (available) return available.id;
-  // Fallback somente se todas as 18 cores já estiverem em uso
-  return DISCIPLINE_COLOR_OPTIONS[0].id;
+  // Fallback distribuído se todas as 18 cores já estiverem em uso
+  return DISCIPLINE_COLOR_OPTIONS[activeCount % DISCIPLINE_COLOR_OPTIONS.length].id;
 }
 
 export function deduplicateActiveDisciplineColors(disciplines: StudyDiscipline[]): {

@@ -270,6 +270,7 @@ export default function StudyDesk3DCarousel({
   const selectedDiscipline = disciplines[selectedIndex] ?? null;
 
   const targetIndexRef = useRef(selectedIndex);
+  const pendingStepIndexRef = useRef(selectedIndex);
   const unwrappedTargetRef = useRef(selectedIndex);
   const currentFloatIndexRef = useRef(selectedIndex);
   const prevLenRef = useRef(disciplines.length);
@@ -281,6 +282,7 @@ export default function StudyDesk3DCarousel({
   // Se o tamanho da lista mudou, reseta tudo para evitar delta errado.
   useEffect(() => {
     const len = disciplines.length;
+    pendingStepIndexRef.current = selectedIndex;
 
     if (prevLenRef.current !== len) {
       prevLenRef.current = len;
@@ -325,11 +327,13 @@ export default function StudyDesk3DCarousel({
 
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        const prevIdx = (targetIndexRef.current - 1 + len) % len;
+        const prevIdx = (pendingStepIndexRef.current - 1 + len) % len;
+        pendingStepIndexRef.current = prevIdx;
         onSelectRef.current(list[prevIdx].id);
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        const nextIdx = (targetIndexRef.current + 1) % len;
+        const nextIdx = (pendingStepIndexRef.current + 1) % len;
+        pendingStepIndexRef.current = nextIdx;
         onSelectRef.current(list[nextIdx].id);
       }
     };
@@ -346,8 +350,8 @@ export default function StudyDesk3DCarousel({
     const height = container.clientHeight || 420;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#090e18');
-    scene.fog = new THREE.FogExp2('#090e18', 0.14);
+    scene.background = new THREE.Color('#161616');
+    scene.fog = new THREE.FogExp2('#161616', 0.14);
 
     const initialAspect = width / height;
     const baseFov = initialAspect < 1.05 ? Math.min(46, 34 / Math.max(0.74, initialAspect)) : 34;
@@ -442,9 +446,9 @@ export default function StudyDesk3DCarousel({
     scene.add(turntableBaseGroup);
 
     const pedestalMat = new THREE.MeshStandardMaterial({
-      color: '#182233',
+      color: '#202020',
       roughness: 0.55,
-      metalness: 0.25,
+      metalness: 0.2,
     });
     const brassMat = new THREE.MeshStandardMaterial({
       color: '#bfa15a',
@@ -646,8 +650,9 @@ export default function StudyDesk3DCarousel({
       if (Math.abs(dx) > 46 && list.length > 0) {
         const len = list.length;
         const step = dx > 0 ? -1 : 1;
-        const nextIdx = (targetIndexRef.current + step + len) % len;
-        if (nextIdx !== targetIndexRef.current) {
+        const nextIdx = (pendingStepIndexRef.current + step + len) % len;
+        if (nextIdx !== pendingStepIndexRef.current) {
+          pendingStepIndexRef.current = nextIdx;
           onSelectRef.current(list[nextIdx].id);
         }
         dragStartX = e.clientX;
@@ -663,7 +668,8 @@ export default function StudyDesk3DCarousel({
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(booksGroup.children, true);
+      const visibleBooks = orderedBooks.filter((b) => b.visible);
+      const hits = raycaster.intersectObjects(visibleBooks, true);
       if (hits.length > 0) {
         let obj: THREE.Object3D | null = hits[0].object;
         while (obj && !obj.userData?.disciplineId) {
@@ -704,6 +710,8 @@ export default function StudyDesk3DCarousel({
     }
 
     // ── LOOP DE ANIMAÇÃO ──
+    const MAX_VISIBLE_RING_SLOTS = 8;
+    const clock = new THREE.Clock();
     let rafId = 0;
     let contextLost = false;
 
@@ -711,12 +719,23 @@ export default function StudyDesk3DCarousel({
       if (contextLost) return;
       rafId = requestAnimationFrame(animate);
 
+      const delta = Math.min(clock.getDelta(), 0.05);
       const target = unwrappedTargetRef.current;
-      currentFloatIndexRef.current += (target - currentFloatIndexRef.current) * 0.12;
+      currentFloatIndexRef.current = THREE.MathUtils.damp(
+        currentFloatIndexRef.current,
+        target,
+        10,
+        delta
+      );
+      if (Math.abs(target - currentFloatIndexRef.current) < 0.0002) {
+        currentFloatIndexRef.current = target;
+      }
       const centerFloat = currentFloatIndexRef.current;
 
       const len = orderedBooks.length;
-      const ANGLE_STEP = len > 0 ? (Math.PI * 2) / len : 0;
+      const isVirtualRing = len > MAX_VISIBLE_RING_SLOTS;
+      const ringSlots = isVirtualRing ? MAX_VISIBLE_RING_SLOTS : len;
+      const ANGLE_STEP = ringSlots > 0 ? (Math.PI * 2) / ringSlots : 0;
 
       rotatingWheel.rotation.y = -centerFloat * ANGLE_STEP;
 
@@ -726,10 +745,21 @@ export default function StudyDesk3DCarousel({
         // Distância circular com sinal: 0 = livro na frente do prato
         const signed = circularSignedDist(i, centerFloat, len);
         const dist = Math.abs(signed);
+
+        // Quando há muitas disciplinas (> 8), mantém no máximo 8 espaços no prato
+        // para evitar sobreposição/colisão entre livros e economizar draw calls.
+        if (isVirtualRing && dist >= 3.85) {
+          book.visible = false;
+          continue;
+        }
+
+        book.visible = true;
         const angle = signed * ANGLE_STEP;
 
         // 1 quando está na frente, caindo suavemente para 0 ao se afastar
         const front = Math.max(0, 1 - dist);
+        const edgeFade =
+          isVirtualRing && dist > 2.85 ? Math.max(0.01, 3.85 - dist) : 1;
 
         book.position.x = Math.sin(angle) * CAROUSEL_RADIUS;
         book.position.z = Math.cos(angle) * CAROUSEL_RADIUS + 0.12 * front;
@@ -738,8 +768,8 @@ export default function StudyDesk3DCarousel({
         // Capa apontando para fora do prato
         book.rotation.y = angle;
 
-        const baseScale = Math.max(0.8, 1 - (dist / len) * 0.4);
-        book.scale.setScalar(baseScale + (1.18 - baseScale) * front);
+        const baseScale = Math.max(0.78, 1 - (dist / Math.max(1, ringSlots)) * 0.34);
+        book.scale.setScalar((baseScale + (1.18 - baseScale) * front) * edgeFade);
       }
 
       renderer.render(scene, camera);
@@ -823,17 +853,17 @@ export default function StudyDesk3DCarousel({
     Boolean(cycleCurrentDisciplineId) && selectedDiscipline?.id === cycleCurrentDisciplineId;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch font-sans">
       {/* ── BANCADA COM CARROSSEL GIRATÓRIO (5 COLUNAS — SOMENTE OS LIVROS) ── */}
       <div
         className={`${
           rightPanel ? 'lg:col-span-5' : 'lg:col-span-12'
-        } relative rounded-2xl overflow-hidden border border-white/[0.08] border-b-2 shadow-[0_14px_40px_-20px_rgba(0,0,0,0.85)] bg-[#090e18]`}
+        } relative rounded-xl overflow-hidden border border-white/[0.07] bg-[#161616]`}
       >
         <div
           ref={containerRef}
           style={{ touchAction: 'pan-y' }}
-          className="w-full h-[410px] sm:h-[460px] cursor-grab active:cursor-grabbing select-none"
+          className="w-full h-[390px] sm:h-[430px] cursor-grab active:cursor-grabbing select-none"
         />
 
         {/* Filtro de matéria no canto superior esquerdo */}
@@ -842,17 +872,17 @@ export default function StudyDesk3DCarousel({
             <button
               type="button"
               onClick={() => setSearchOpen((v) => !v)}
-              className={`px-3 py-1.5 rounded-xl border text-xs font-light inline-flex items-center gap-1.5 whitespace-nowrap shadow-md transition-colors ${
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-md transition-colors ${
                 searchOpen
-                  ? 'bg-blue-600 border-blue-400/60 text-white'
-                  : 'bg-[#0a101d] hover:bg-[#162033] border-white/[0.18] text-slate-200'
+                  ? 'bg-blue-600 border-blue-500 text-white'
+                  : 'bg-[#202020] hover:bg-[#2a2a2a] border-white/[0.1] text-slate-200'
               }`}
             >
               <Search size={12} />
               <span>Filtrar matéria</span>
             </button>
             {isCycleActiveBook && (
-              <span className="px-2.5 py-1.5 rounded-xl border bg-[#07261f] border-emerald-400/40 text-[11px] font-light text-emerald-200 inline-flex items-center gap-1 shadow-md">
+              <span className="px-2.5 py-1.5 rounded-lg border bg-[#1c2621] border-emerald-500/35 text-[11px] font-medium text-emerald-200 inline-flex items-center gap-1 shadow-md">
                 <Repeat size={11} />
                 Atual do ciclo
               </span>
@@ -860,7 +890,7 @@ export default function StudyDesk3DCarousel({
           </div>
 
           {searchOpen && (
-            <div className="pointer-events-auto w-64 rounded-xl bg-[#0c1322] border border-white/[0.16] p-2 shadow-2xl space-y-1.5">
+            <div className="pointer-events-auto w-64 rounded-xl bg-[#222222] border border-white/[0.10] p-2 shadow-2xl space-y-1.5">
               <div className="flex items-center gap-1.5">
                 <Search size={12} className="text-slate-400 shrink-0 ml-1" />
                 <input
@@ -900,7 +930,7 @@ export default function StudyDesk3DCarousel({
                           setSearchQuery('');
                         }}
                         className={`w-full text-left px-2 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 ${
-                          isSel ? 'bg-blue-600/30 text-white' : 'text-slate-200 hover:bg-white/[0.06]'
+                          isSel ? 'bg-blue-600/25 text-white font-medium' : 'text-slate-200 hover:bg-white/[0.06]'
                         }`}
                       >
                         <span className="flex items-center gap-2 min-w-0">
@@ -908,7 +938,7 @@ export default function StudyDesk3DCarousel({
                           <span className="truncate">{d.name}</span>
                         </span>
                         {d.code && (
-                          <span className="text-[10px] font-mono text-amber-300/80 shrink-0">
+                          <span className="text-[10px] text-amber-300/80 shrink-0 tabular-nums">
                             {d.code}
                           </span>
                         )}
@@ -924,15 +954,14 @@ export default function StudyDesk3DCarousel({
         {/* Estado vazio centralizado sobre o prato giratório */}
         {disciplines.length === 0 && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-4">
-            <div className="pointer-events-auto max-w-md w-full rounded-2xl bg-[#090f1d]/95 border border-white/[0.15] px-5 py-4 text-center space-y-3 shadow-2xl">
-              <div className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 mx-auto">
+            <div className="pointer-events-auto max-w-md w-full rounded-xl bg-[#202020] border border-white/[0.09] px-5 py-4 text-center space-y-3 shadow-2xl">
+              <div className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#141414] border border-white/[0.08] text-blue-400 mx-auto">
                 <BookOpen size={17} />
               </div>
               <div className="space-y-1">
                 <h4 className="text-sm font-medium text-white">Nenhuma matéria na bancada</h4>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Cadastre uma disciplina acima ou importe as matérias do banco de questões para
-                  montar os livros.
+                  Cadastre uma disciplina ou importe as matérias do banco de questões para montar os livros.
                 </p>
               </div>
               {emptyStateActions}
@@ -947,24 +976,24 @@ export default function StudyDesk3DCarousel({
               type="button"
               onClick={goPrev}
               aria-label="Disciplina anterior"
-              className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-[#0a101d] hover:bg-[#1a2438] border border-white/[0.18] text-white flex items-center justify-center shadow-lg transition-colors"
+              className="absolute left-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg bg-[#202020]/90 hover:bg-[#2a2a2a] border border-white/[0.1] text-white flex items-center justify-center shadow-lg transition-colors"
             >
-              <ChevronLeft size={17} />
+              <ChevronLeft size={16} />
             </button>
             <button
               type="button"
               onClick={goNext}
               aria-label="Próxima disciplina"
-              className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-[#0a101d] hover:bg-[#1a2438] border border-white/[0.18] text-white flex items-center justify-center shadow-lg transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg bg-[#202020]/90 hover:bg-[#2a2a2a] border border-white/[0.1] text-white flex items-center justify-center shadow-lg transition-colors"
             >
-              <ChevronRight size={17} />
+              <ChevronRight size={16} />
             </button>
           </>
         )}
 
         {/* Indicador inferior */}
         <div className="pointer-events-none absolute inset-x-0 bottom-3 flex items-center justify-center z-20">
-          <div className="pointer-events-auto inline-flex items-center gap-3 px-3.5 py-1.5 rounded-xl bg-[#090f1d] border border-white/[0.18] shadow-lg">
+          <div className="pointer-events-auto inline-flex items-center gap-3 px-3 py-1 rounded-lg bg-[#202020]/95 border border-white/[0.1] shadow-lg">
             <button
               type="button"
               onClick={goPrev}
@@ -974,7 +1003,7 @@ export default function StudyDesk3DCarousel({
             >
               <ChevronLeft size={13} />
             </button>
-            <span className="text-xs font-mono font-light text-white tracking-[0.14em] tabular-nums">
+            <span className="text-xs font-medium text-slate-200 tabular-nums">
               {currentStr} de {totalStr}
             </span>
             <button
@@ -990,7 +1019,7 @@ export default function StudyDesk3DCarousel({
         </div>
       </div>
 
-      {/* ── PAINEL À DIREITA (DESEMPENHO COMPARATIVO) ── */}
+      {/* ── PAINEL À DIREITA (CARD DE CONFIGURAÇÃO DA DISCIPLINA) ── */}
       {rightPanel && <div className="lg:col-span-7 flex flex-col">{rightPanel}</div>}
     </div>
   );

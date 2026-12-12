@@ -329,19 +329,9 @@ export default function StudyPlannerTab({
   };
 
   return (
-    <div className="w-full max-w-none mx-auto pb-6">
-      <div
-        className={`rounded-2xl border border-white/[0.06] overflow-hidden ${
-          subTab === 'execute' ? 'bg-[#17181c]' : 'bg-[#070b14] shadow-2xl'
-        }`}
-      >
-        <main
-          className={`w-full min-w-0 space-y-5 ${
-            subTab === 'execute'
-              ? 'p-4 sm:p-6 lg:p-7 bg-[#17181c]'
-              : 'p-3 sm:p-5 bg-gradient-to-b from-[#0a1120] via-[#070b14] to-[#060911]'
-          }`}
-        >
+    <div className="w-full max-w-none mx-auto pb-6 font-sans">
+      <div className="rounded-2xl border border-white/[0.06] overflow-hidden bg-[#191919]">
+        <main className="w-full min-w-0 space-y-4 p-3 sm:p-5 lg:p-6 bg-[#191919]">
           {/* ── SUB-ABA: BANCADA UNIFICADA (3D + DISCIPLINAS) ── */}
           {subTab === 'bench' && (
             <StudyBenchWorkspace
@@ -358,9 +348,6 @@ export default function StudyPlannerTab({
               onDeleteDiscipline={async (id) => {
                 applyBundle(await apiDeleteDiscipline(userId, id));
               }}
-              onSaveActivity={handleSaveActivityAndReturn}
-              onUpdateActivity={handleUpdateActivityById}
-              onStartTimerForActivity={handleStartTimerForActivity}
               onImportBankDisciplines={handleImportBankDisciplines}
               onOpenDisciplineActivities={(opts) => {
                 setPreselectedExecution(opts);
