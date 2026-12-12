@@ -4,7 +4,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Activity,
   BarChart2,
-  CheckCircle2,
   Clock,
   Coffee,
   Compass,
@@ -39,11 +38,11 @@ export const TIMER_ACCENT_THEMES: Record<TimerAccentTheme, AccentThemeSpec> = {
   sky: {
     id: 'sky',
     label: 'Azul',
-    primary: '#38bdf8',
+    primary: '#3b82f6',
     secondary: '#2563eb',
-    glowRgba: 'rgba(56, 189, 248, 0.14)',
-    textCls: 'text-sky-300',
-    barCls: 'bg-sky-400',
+    glowRgba: 'rgba(37, 99, 235, 0.14)',
+    textCls: 'text-blue-400',
+    barCls: 'bg-blue-500',
   },
   emerald: {
     id: 'emerald',
@@ -92,6 +91,8 @@ export interface StudyTimerVisualStageProps {
   title: string;
   subtitle: string;
   phaseBadge: string;
+  modeLabel?: string;
+  statusLabel?: string;
   sessionQuestionsDone?: number;
   sessionQuestionsCorrect?: number;
   isGoalReached?: boolean;
@@ -107,6 +108,7 @@ export interface StudyTimerVisualStageProps {
   onAdvancePhase?: () => void;
   onComplete?: () => void;
   onCancel?: () => void;
+  actionSlot?: React.ReactNode;
 }
 
 export default function StudyTimerVisualStage({
@@ -114,15 +116,13 @@ export default function StudyTimerVisualStage({
   isPaused,
   mode,
   pomodoroPhase,
-  pomodoroCyclesCompleted,
-  pomodoroCyclesBeforeLongBreak = 4,
   displayTimeText,
   activeSeconds,
-  pausedSeconds,
-  pauseCount,
   progressRatio,
   title,
   phaseBadge,
+  modeLabel,
+  statusLabel,
   sessionQuestionsDone = 0,
   sessionQuestionsCorrect = 0,
   isGoalReached = false,
@@ -138,6 +138,7 @@ export default function StudyTimerVisualStage({
   onAdvancePhase,
   onComplete,
   onCancel,
+  actionSlot,
 }: StudyTimerVisualStageProps) {
   const [internalVisualStyle, setInternalVisualStyle] = useState<TimerVisualStyle>('orbital');
   const [internalAccentTheme, setInternalAccentTheme] = useState<TimerAccentTheme>('sky');
@@ -168,25 +169,25 @@ export default function StudyTimerVisualStage({
       return {
         primary: '#f59e0b',
         secondary: '#b45309',
-        glowRgba: 'rgba(245, 158, 11, 0.14)',
+        glowRgba: 'rgba(245, 158, 11, 0.12)',
         textCls: 'text-amber-300',
         barCls: 'bg-amber-400',
       };
     }
     if (isGoalReached) {
       return {
-        primary: '#eab308',
-        secondary: '#ca8a04',
-        glowRgba: 'rgba(234, 179, 8, 0.16)',
-        textCls: 'text-yellow-300',
-        barCls: 'bg-yellow-400',
+        primary: '#3b82f6',
+        secondary: '#1d4ed8',
+        glowRgba: 'rgba(59, 130, 246, 0.16)',
+        textCls: 'text-blue-300',
+        barCls: 'bg-blue-500',
       };
     }
     if (mode === 'pomodoro' && pomodoroPhase !== 'focus') {
       return {
         primary: '#10b981',
         secondary: '#047857',
-        glowRgba: 'rgba(16, 185, 129, 0.15)',
+        glowRgba: 'rgba(16, 185, 129, 0.14)',
         textCls: 'text-emerald-300',
         barCls: 'bg-emerald-400',
       };
@@ -195,16 +196,29 @@ export default function StudyTimerVisualStage({
   }, [accentTheme, isGoalReached, isPaused, mode, pomodoroPhase]);
 
   const clampedProgress = Math.max(0, Math.min(1, progressRatio || 0));
-  const totalSessionSeconds = activeSeconds + pausedSeconds;
-  const focusEfficiencyPct =
-    totalSessionSeconds > 0
-      ? Math.round((activeSeconds / totalSessionSeconds) * 100)
-      : 100;
-  const sessionXpEarned = Math.max(0, Math.floor(activeSeconds / 60));
-  const questionAccuracyPct =
-    sessionQuestionsDone > 0
-      ? Math.round((sessionQuestionsCorrect / sessionQuestionsDone) * 100)
-      : null;
+  const resolvedModeLabel =
+    modeLabel ??
+    (mode === 'pomodoro'
+      ? pomodoroPhase === 'focus'
+        ? 'Pomodoro'
+        : pomodoroPhase === 'short_break'
+        ? 'Pausa Curta'
+        : 'Pausa Longa'
+      : mode === 'countdown'
+      ? 'Meta Fixa'
+      : 'Contagem Livre');
+
+  const resolvedStatusLabel =
+    statusLabel ??
+    (!isActive
+      ? 'Pronto para começar'
+      : isGoalReached
+      ? 'Tempo concluído'
+      : isPaused
+      ? 'Pausado'
+      : mode === 'pomodoro' && pomodoroPhase !== 'focus'
+      ? 'Em descanso'
+      : 'Em foco');
 
   const StageIcon = isGoalReached
     ? Trophy
@@ -216,7 +230,7 @@ export default function StudyTimerVisualStage({
 
   const outerR = 115;
   const outerCirc = 2 * Math.PI * outerR;
-  const innerR = 92;
+  const innerR = 96;
   const innerCirc = 2 * Math.PI * innerR;
   const secHandRad = (((activeSeconds % 60) / 60) * 360 - 90) * (Math.PI / 180);
   const tipX = 140 + Math.cos(secHandRad) * outerR;
@@ -232,53 +246,41 @@ export default function StudyTimerVisualStage({
     Math.round(clampedProgress * segmentCount)
   );
 
-  const totalCycleSlots = Math.max(2, Math.min(6, pomodoroCyclesBeforeLongBreak));
-  const currentCycleIndex = pomodoroCyclesCompleted % totalCycleSlots;
-
   return (
     <div
       className={
         fullscreenFocus
-          ? 'fixed inset-3 sm:inset-5 z-50 rounded-2xl border border-white/[0.1] bg-[#101116] shadow-2xl p-5 sm:p-8 flex flex-col justify-between overflow-y-auto'
-          : 'relative rounded-xl border border-white/[0.07] bg-[#131418] p-4 sm:p-6 overflow-visible space-y-5'
+          ? 'fixed inset-3 sm:inset-5 z-50 rounded-2xl border border-white/[0.1] bg-[#101116] shadow-2xl p-6 sm:p-10 flex flex-col justify-between overflow-y-auto'
+          : 'relative flex flex-col items-center justify-center py-6 sm:py-12'
       }
       style={{
-        backgroundImage:
-          visualStyle === 'orbital'
-            ? `radial-gradient(circle at 28% 50%, ${palette.glowRgba}, transparent 54%)`
-            : `radial-gradient(circle at 50% 24%, ${palette.glowRgba}, transparent 58%)`,
+        backgroundImage: `radial-gradient(circle at 50% 44%, ${palette.glowRgba}, transparent 58%)`,
       }}
     >
-      {/* Cabeçalho renderizado apenas em Tela Cheia ou quando hideHeader=false */}
+      {/* Cabeçalho opcional apenas em tela cheia ou quando hideHeader=false */}
       {(!hideHeader || fullscreenFocus) && (
-        <div className="flex items-center justify-between gap-3">
+        <div className="w-full flex items-center justify-between gap-3 mb-6">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className="w-10 h-10 rounded-xl border flex items-center justify-center shrink-0"
+              className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
               style={{
-                borderColor: `${palette.primary}66`,
+                borderColor: `${palette.primary}55`,
                 backgroundColor: '#18191e',
                 color: palette.primary,
               }}
             >
-              <StageIcon size={18} />
+              <StageIcon size={17} />
             </div>
             <div className="min-w-0">
               <div className="text-sm sm:text-base font-semibold text-white truncate">
                 {title}
               </div>
-              <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums">
-                <span className={palette.textCls}>{phaseBadge}</span>
-                {isActive && (
-                  <>
-                    <span className="text-slate-600">·</span>
-                    <span className="text-amber-300 font-semibold">+{sessionXpEarned} XP</span>
-                  </>
-                )}
+              <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-400">
+                <span>{phaseBadge}</span>
                 {sessionQuestionsDone > 0 && (
                   <>
                     <span className="text-slate-600">·</span>
-                    <span className="text-emerald-300">
+                    <span className="text-slate-300">
                       {sessionQuestionsDone} quest. ({sessionQuestionsCorrect} acertos)
                     </span>
                   </>
@@ -305,7 +307,7 @@ export default function StudyTimerVisualStage({
                   title="Preferências visuais"
                   className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors ${
                     prefsOpen
-                      ? 'border-sky-500/50 bg-sky-500/15 text-sky-200'
+                      ? 'border-blue-500/50 bg-blue-500/15 text-blue-200'
                       : 'border-white/[0.08] bg-[#18191e] hover:bg-white/[0.07] text-slate-300'
                   }`}
                 >
@@ -333,7 +335,7 @@ export default function StudyTimerVisualStage({
                             }}
                             className={`px-2 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 border transition-colors ${
                               visualStyle === id
-                                ? 'border-sky-500/50 bg-sky-500/15 text-white'
+                                ? 'border-blue-500/50 bg-blue-500/15 text-white'
                                 : 'border-white/[0.07] bg-[#131418] text-slate-400 hover:text-white'
                             }`}
                           >
@@ -345,7 +347,7 @@ export default function StudyTimerVisualStage({
                     </div>
 
                     <div className="space-y-1.5 pt-2 border-t border-white/[0.07]">
-                      <div className="text-[11px] font-medium text-slate-400">Cor do Relógio</div>
+                      <div className="text-[11px] font-medium text-slate-400">Cor do Arco</div>
                       <div className="grid grid-cols-4 gap-1.5">
                         {(Object.keys(ACCENT_THEMES) as TimerAccentTheme[]).map((tid) => {
                           const spec = ACCENT_THEMES[tid];
@@ -382,430 +384,222 @@ export default function StudyTimerVisualStage({
         </div>
       )}
 
-      {/* Main Stage Body */}
+      {/* Relógio Protagonista Centralizado com Respiro Visual */}
       {visualStyle === 'orbital' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center py-1">
-          {/* Precision Chronograph Dial */}
-          <div className="lg:col-span-6 flex items-center justify-center">
-            <div
-              className={`relative flex items-center justify-center ${
-                fullscreenFocus
-                  ? 'w-[320px] h-[320px] sm:w-[360px] sm:h-[360px]'
-                  : 'w-[264px] h-[264px] sm:w-[292px] sm:h-[292px]'
-              }`}
+        <div className="flex flex-col items-center justify-center">
+          <div
+            className={`relative flex items-center justify-center ${
+              fullscreenFocus
+                ? 'w-[310px] h-[310px] sm:w-[360px] sm:h-[360px]'
+                : 'w-[268px] h-[268px] sm:w-[308px] sm:h-[308px]'
+            }`}
+          >
+            <svg
+              viewBox="0 0 280 280"
+              className="w-full h-full overflow-visible"
+              aria-hidden="true"
             >
-              <svg
-                viewBox="0 0 280 280"
-                className="w-full h-full overflow-visible"
-                aria-hidden="true"
-              >
-                <defs>
-                  <linearGradient id="timerArcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor={palette.primary} />
-                    <stop offset="100%" stopColor={palette.secondary} />
-                  </linearGradient>
-                  <filter id="timerGlow" x="-25%" y="-25%" width="150%" height="150%">
-                    <feGaussianBlur stdDeviation="3.2" result="blur" />
-                    <feMerge>
-                      <feMergeNode in="blur" />
-                      <feMergeNode in="SourceGraphic" />
-                    </feMerge>
-                  </filter>
-                </defs>
+              <defs>
+                <linearGradient id="timerArcGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor={palette.primary} />
+                  <stop offset="100%" stopColor={palette.secondary} />
+                </linearGradient>
+                <filter id="timerGlow" x="-25%" y="-25%" width="150%" height="150%">
+                  <feGaussianBlur stdDeviation="3.4" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
 
-                {/* Outer machined bezel ring */}
-                <circle
-                  cx="140"
-                  cy="140"
-                  r="134"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.06)"
-                  strokeWidth="1"
-                />
+              {/* Outer fine bezel */}
+              <circle
+                cx="140"
+                cy="140"
+                r="134"
+                fill="none"
+                stroke="rgba(255,255,255,0.05)"
+                strokeWidth="1"
+              />
 
-                {/* 60 Chronograph minute/second graduations */}
-                {Array.from({ length: 60 }).map((_, idx) => {
-                  const angle = (idx / 60) * Math.PI * 2 - Math.PI / 2;
-                  const isMajor = idx % 5 === 0;
-                  const r1 = isMajor ? 121 : 125;
-                  const r2 = 130;
-                  const activeTick = idx <= activeSeconds % 60 && isActive;
-                  return (
-                    <line
-                      key={idx}
-                      x1={140 + Math.cos(angle) * r1}
-                      y1={140 + Math.sin(angle) * r1}
-                      x2={140 + Math.cos(angle) * r2}
-                      y2={140 + Math.sin(angle) * r2}
-                      stroke={
-                        activeTick
-                          ? palette.primary
-                          : isMajor
-                          ? 'rgba(226,232,240,0.42)'
-                          : 'rgba(148,163,184,0.16)'
-                      }
-                      strokeWidth={isMajor ? 1.8 : 1}
-                      strokeLinecap="round"
-                    />
-                  );
-                })}
+              {/* 60 subtle minute/second ticks */}
+              {Array.from({ length: 60 }).map((_, idx) => {
+                const angle = (idx / 60) * Math.PI * 2 - Math.PI / 2;
+                const isMajor = idx % 5 === 0;
+                const r1 = isMajor ? 122 : 126;
+                const r2 = 130;
+                const activeTick = idx <= activeSeconds % 60 && isActive;
+                return (
+                  <line
+                    key={idx}
+                    x1={140 + Math.cos(angle) * r1}
+                    y1={140 + Math.sin(angle) * r1}
+                    x2={140 + Math.cos(angle) * r2}
+                    y2={140 + Math.sin(angle) * r2}
+                    stroke={
+                      activeTick
+                        ? palette.primary
+                        : isMajor
+                        ? 'rgba(226,232,240,0.34)'
+                        : 'rgba(148,163,184,0.14)'
+                    }
+                    strokeWidth={isMajor ? 1.6 : 1}
+                    strokeLinecap="round"
+                  />
+                );
+              })}
 
-                {/* Outer second sweep track */}
-                <circle
-                  cx="140"
-                  cy="140"
-                  r={outerR}
-                  fill="none"
-                  stroke="rgba(255,255,255,0.045)"
-                  strokeWidth="2.5"
-                />
-                <circle
-                  cx="140"
-                  cy="140"
-                  r={outerR}
-                  fill="none"
-                  stroke={palette.primary}
-                  strokeOpacity={0.38}
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeDasharray={outerCirc}
-                  strokeDashoffset={
-                    outerCirc * (1 - (isActive ? (activeSeconds % 60) / 60 || 0.02 : 0))
-                  }
-                  transform="rotate(-90 140 140)"
-                  style={{ transition: 'stroke-dashoffset 0.35s linear' }}
-                />
-
-                {isActive && (
+              {/* Subtle second sweep track */}
+              <circle
+                cx="140"
+                cy="140"
+                r={outerR}
+                fill="none"
+                stroke="rgba(255,255,255,0.035)"
+                strokeWidth="2"
+              />
+              {isActive && (
+                <>
+                  <circle
+                    cx="140"
+                    cy="140"
+                    r={outerR}
+                    fill="none"
+                    stroke={palette.primary}
+                    strokeOpacity={0.34}
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeDasharray={outerCirc}
+                    strokeDashoffset={
+                      outerCirc * (1 - ((activeSeconds % 60) / 60 || 0.02))
+                    }
+                    transform="rotate(-90 140 140)"
+                    style={{ transition: 'stroke-dashoffset 0.35s linear' }}
+                  />
                   <g filter="url(#timerGlow)">
                     <circle
                       cx={tipX}
                       cy={tipY}
-                      r="5"
+                      r="4.5"
                       fill={palette.primary}
                       fillOpacity="0.32"
                     />
-                    <circle cx={tipX} cy={tipY} r="2.6" fill="#ffffff" />
+                    <circle cx={tipX} cy={tipY} r="2.3" fill="#ffffff" />
                   </g>
-                )}
-
-                {/* Recessed chronograph face + primary progress arc */}
-                <circle
-                  cx="140"
-                  cy="140"
-                  r={innerR}
-                  fill="rgba(16, 17, 22, 0.94)"
-                  stroke="rgba(255,255,255,0.06)"
-                  strokeWidth="9.5"
-                />
-                <circle
-                  cx="140"
-                  cy="140"
-                  r={innerR}
-                  fill="none"
-                  stroke="url(#timerArcGrad)"
-                  strokeWidth="9.5"
-                  strokeLinecap="round"
-                  strokeDasharray={innerCirc}
-                  strokeDashoffset={innerCirc * (1 - clampedProgress)}
-                  transform="rotate(-90 140 140)"
-                  filter="url(#timerGlow)"
-                  style={{ transition: 'stroke-dashoffset 0.55s ease-out' }}
-                />
-
-                <circle
-                  cx={progTipX}
-                  cy={progTipY}
-                  r="4"
-                  fill="#ffffff"
-                  stroke={palette.primary}
-                  strokeWidth="2"
-                />
-
-                {/* Crisp static inner dial hairline */}
-                <circle
-                  cx="140"
-                  cy="140"
-                  r="76"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.05)"
-                  strokeWidth="1"
-                />
-              </svg>
-
-              {/* Dial Center Readout */}
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
-                <span className={`text-[10.5px] font-medium tracking-wide ${palette.textCls} mb-1`}>
-                  {phaseBadge}
-                </span>
-                <div className="text-3xl sm:text-[38px] leading-none font-bold text-white font-mono tabular-nums tracking-tight">
-                  {displayTimeText}
-                </div>
-                <div className="mt-2 text-[11px] font-mono text-slate-400 tabular-nums">
-                  {Math.round(clampedProgress * 100)}%
-                  {isActive && sessionXpEarned > 0 ? ` · +${sessionXpEarned} XP` : ''}
-                </div>
-                {sessionQuestionsDone > 0 && (
-                  <div className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-mono text-emerald-300 tabular-nums">
-                    <CheckCircle2 size={10.5} />
-                    <span>
-                      {sessionQuestionsDone} quest. · {sessionQuestionsCorrect} acertos
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Unified Hairline-Divided Telemetry Instrument Panel */}
-          <div className="lg:col-span-6">
-            <div className="rounded-xl border border-white/[0.07] bg-[#18191e]/95 divide-y divide-white/[0.07]">
-              {/* Section 1: Foco & Tempo */}
-              <div className="p-4 space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-300 font-medium">Foco Líquido</span>
-                  <span className={`font-mono font-semibold tabular-nums ${palette.textCls}`}>
-                    {focusEfficiencyPct}%
-                  </span>
-                </div>
-
-                <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden flex">
-                  <div
-                    className={`h-full transition-all duration-500 ${palette.barCls}`}
-                    style={{ width: `${focusEfficiencyPct}%` }}
-                  />
-                  {pausedSeconds > 0 && (
-                    <div
-                      className="h-full bg-amber-500/70 transition-all duration-500"
-                      style={{ width: `${Math.max(0, 100 - focusEfficiencyPct)}%` }}
-                    />
-                  )}
-                </div>
-
-                <div className="grid grid-cols-3 gap-3 pt-1 text-[11px] font-mono tabular-nums">
-                  <div>
-                    <div className="text-slate-500 font-sans">Líquido</div>
-                    <div className="text-white font-semibold mt-0.5 text-sm">
-                      {formatClockHms(activeSeconds)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-slate-500 font-sans">Pausado</div>
-                    <div className="text-amber-300 font-semibold mt-0.5 text-sm">
-                      {formatClockHms(pausedSeconds)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-slate-500 font-sans">Pausas</div>
-                    <div className="text-slate-200 font-semibold mt-0.5 text-sm">
-                      {pauseCount}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Section 2: Questões na Sessão (Caderno + Notion + Contador) */}
-              <div className="p-4 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-300 font-medium">Questões na Sessão</span>
-                  <span className="text-[11px] text-slate-500">
-                    Caderno · Notion · Contador
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-3 text-[11px] font-mono tabular-nums">
-                  <div>
-                    <div className="text-slate-500 font-sans">Respondidas</div>
-                    <div className="text-white font-semibold mt-0.5 text-sm">
-                      {sessionQuestionsDone}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-slate-500 font-sans">Acertos</div>
-                    <div className="text-emerald-300 font-semibold mt-0.5 text-sm">
-                      {sessionQuestionsCorrect}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-slate-500 font-sans">Aproveitamento</div>
-                    <div className="text-sky-300 font-semibold mt-0.5 text-sm">
-                      {questionAccuracyPct !== null ? `${questionAccuracyPct}%` : '—'}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Section 3: Progresso Segmentado */}
-              <div className="p-4 space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-slate-400">
-                  <span>Progresso da Fase</span>
-                  <span className="font-mono tabular-nums">
-                    {litSegments}/{segmentCount}
-                  </span>
-                </div>
-                <div className="grid grid-cols-12 sm:grid-cols-24 gap-1">
-                  {Array.from({ length: segmentCount }).map((_, idx) => {
-                    const activeBlock = idx < litSegments;
-                    return (
-                      <div
-                        key={idx}
-                        className={`h-2 rounded-[2px] transition-colors duration-300 ${
-                          activeBlock ? palette.barCls : 'bg-white/[0.06]'
-                        }`}
-                        style={
-                          activeBlock
-                            ? { opacity: 0.45 + (idx / segmentCount) * 0.55 }
-                            : undefined
-                        }
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Section 4: Ciclos Pomodoro (when applicable) */}
-              {mode === 'pomodoro' && (
-                <div className="p-4 space-y-2">
-                  <div className="flex items-center justify-between text-[11px] text-slate-400">
-                    <span>Ciclo Pomodoro</span>
-                    <span className="font-mono tabular-nums">
-                      {pomodoroCyclesCompleted} concluído(s)
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {Array.from({ length: totalCycleSlots }).map((_, idx) => {
-                      const completed = idx < currentCycleIndex;
-                      const current = idx === currentCycleIndex && isActive;
-                      return (
-                        <div
-                          key={idx}
-                          className={`px-2 py-1.5 rounded-lg border text-center transition-colors ${
-                            completed
-                              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
-                              : current
-                              ? 'border-sky-500/45 bg-sky-500/12 text-white'
-                              : 'border-white/[0.06] bg-[#131418] text-slate-500'
-                          }`}
-                        >
-                          <div className="text-[10px] font-mono">#{idx + 1}</div>
-                          <div className="text-[10.5px] font-medium">
-                            {completed ? 'Feito' : current ? 'Atual' : 'Fila'}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                </>
               )}
+
+              {/* Recessed chronograph face + primary progress arc */}
+              <circle
+                cx="140"
+                cy="140"
+                r={innerR}
+                fill="rgba(16, 17, 22, 0.94)"
+                stroke="rgba(255,255,255,0.06)"
+                strokeWidth="9.5"
+              />
+              <circle
+                cx="140"
+                cy="140"
+                r={innerR}
+                fill="none"
+                stroke="url(#timerArcGrad)"
+                strokeWidth="9.5"
+                strokeLinecap="round"
+                strokeDasharray={innerCirc}
+                strokeDashoffset={innerCirc * (1 - clampedProgress)}
+                transform="rotate(-90 140 140)"
+                filter="url(#timerGlow)"
+                style={{ transition: 'stroke-dashoffset 0.55s ease-out' }}
+              />
+
+              <circle
+                cx={progTipX}
+                cy={progTipY}
+                r="4"
+                fill="#ffffff"
+                stroke={palette.primary}
+                strokeWidth="2"
+              />
+
+              {/* Crisp inner hairline */}
+              <circle
+                cx="140"
+                cy="140"
+                r="79"
+                fill="none"
+                stroke="rgba(255,255,255,0.045)"
+                strokeWidth="1"
+              />
+            </svg>
+
+            {/* Centro minimalista: apenas Modo Ativo + Tempo Grande + Status */}
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-7">
+              <span className="text-[11px] font-medium tracking-wide text-slate-400 mb-1.5">
+                {resolvedModeLabel}
+              </span>
+              <div className="text-4xl sm:text-[42px] leading-none font-bold text-white font-mono tabular-nums tracking-tight">
+                {displayTimeText}
+              </div>
+              <span className="mt-2.5 text-[11.5px] font-medium text-slate-400">
+                {resolvedStatusLabel}
+              </span>
             </div>
           </div>
         </div>
       )}
 
       {visualStyle === 'cockpit' && (
-        <div className="space-y-4 py-1">
-          <div className="rounded-xl border border-white/[0.07] bg-[#18191e]/85 overflow-hidden">
-            <div className="p-5 sm:p-7 text-center space-y-4">
-              <div className={`text-[11px] font-medium tracking-wide ${palette.textCls}`}>
-                {phaseBadge}
-              </div>
-              <div className="text-5xl sm:text-7xl font-bold font-mono tabular-nums tracking-tight text-white">
-                {displayTimeText}
-              </div>
-
-              <div className="max-w-2xl mx-auto pt-1">
-                <div className="grid grid-cols-12 sm:grid-cols-24 gap-1">
-                  {Array.from({ length: segmentCount }).map((_, idx) => {
-                    const activeBlock = idx < litSegments;
-                    return (
-                      <div
-                        key={idx}
-                        className={`h-2.5 rounded-[2px] transition-all duration-300 ${
-                          activeBlock ? palette.barCls : 'bg-white/[0.06]'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-5 border-t border-white/[0.07] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.07]">
-              <div className="p-3.5">
-                <div className="text-[10.5px] text-slate-400">Líquido</div>
-                <div className="text-base font-mono font-semibold text-white tabular-nums mt-0.5">
-                  {formatClockHms(activeSeconds)}
-                </div>
-              </div>
-              <div className="p-3.5">
-                <div className="text-[10.5px] text-slate-400">Pausado</div>
-                <div className="text-base font-mono font-semibold text-amber-300 tabular-nums mt-0.5">
-                  {formatClockHms(pausedSeconds)}
-                </div>
-              </div>
-              <div className="p-3.5">
-                <div className="text-[10.5px] text-slate-400">Foco</div>
-                <div
-                  className={`text-base font-mono font-semibold tabular-nums mt-0.5 ${palette.textCls}`}
-                >
-                  {focusEfficiencyPct}%
-                </div>
-              </div>
-              <div className="p-3.5">
-                <div className="text-[10.5px] text-slate-400">Questões</div>
-                <div className="text-base font-mono font-semibold text-emerald-300 tabular-nums mt-0.5">
-                  {sessionQuestionsDone}
-                  {sessionQuestionsDone > 0 && (
-                    <span className="text-xs text-slate-400 font-normal ml-1">
-                      ({sessionQuestionsCorrect})
-                    </span>
-                  )}
-                </div>
-              </div>
-              <div className="p-3.5">
-                <div className="text-[10.5px] text-slate-400">Ciclos</div>
-                <div className="text-base font-mono font-semibold text-slate-200 tabular-nums mt-0.5">
-                  {pomodoroCyclesCompleted}
-                </div>
-              </div>
-            </div>
+        <div className="w-full max-w-md mx-auto py-4 text-center space-y-5">
+          <div className="text-xs font-medium text-slate-400">{resolvedModeLabel}</div>
+          <div className="text-5xl sm:text-6xl font-bold font-mono tabular-nums tracking-tight text-white">
+            {displayTimeText}
           </div>
+          <div className="grid grid-cols-12 sm:grid-cols-24 gap-1 max-w-sm mx-auto">
+            {Array.from({ length: segmentCount }).map((_, idx) => {
+              const activeBlock = idx < litSegments;
+              return (
+                <div
+                  key={idx}
+                  className={`h-2 rounded-[2px] transition-all duration-300 ${
+                    activeBlock ? palette.barCls : 'bg-white/[0.06]'
+                  }`}
+                />
+              );
+            })}
+          </div>
+          <div className="text-xs font-medium text-slate-400">{resolvedStatusLabel}</div>
         </div>
       )}
 
       {visualStyle === 'zen' && (
-        <div className="py-8 sm:py-10 flex flex-col items-center justify-center text-center space-y-5">
-          <div className="text-6xl sm:text-8xl font-bold text-white font-mono tabular-nums tracking-tight">
+        <div className="w-full max-w-md mx-auto py-6 flex flex-col items-center justify-center text-center space-y-4">
+          <div className="text-xs font-medium text-slate-400">{resolvedModeLabel}</div>
+          <div className="text-6xl sm:text-7xl font-bold text-white font-mono tabular-nums tracking-tight">
             {displayTimeText}
           </div>
-
-          <div className="w-full max-w-md space-y-2.5">
-            <div className="h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
-              <div
-                className={`h-full transition-all duration-500 ${palette.barCls}`}
-                style={{ width: `${Math.round(clampedProgress * 100)}%` }}
-              />
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400 tabular-nums">
-              <span>{formatClockHms(activeSeconds)}</span>
-              {sessionQuestionsDone > 0 && (
-                <span className="text-emerald-300">
-                  {sessionQuestionsDone} quest. ({sessionQuestionsCorrect} acertos)
-                </span>
-              )}
-              <span>Pausa: {formatClockHms(pausedSeconds)}</span>
-            </div>
+          <div className="w-full max-w-xs h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
+            <div
+              className={`h-full transition-all duration-500 ${palette.barCls}`}
+              style={{ width: `${Math.round(clampedProgress * 100)}%` }}
+            />
           </div>
+          <div className="text-xs font-medium text-slate-400">{resolvedStatusLabel}</div>
         </div>
       )}
 
-      {/* Barra de ação em Tela Cheia */}
-      {fullscreenFocus && isActive && (
-        <div className="pt-4 border-t border-white/[0.07] flex flex-wrap items-center justify-center gap-2.5">
+      {/* Botão principal / Controles discretos centralizados logo abaixo do círculo */}
+      {actionSlot && <div className="mt-7 flex items-center justify-center">{actionSlot}</div>}
+
+      {/* Barra de ação em Tela Cheia quando nenhum actionSlot customizado é usado */}
+      {fullscreenFocus && isActive && !actionSlot && (
+        <div className="mt-6 pt-4 border-t border-white/[0.07] flex flex-wrap items-center justify-center gap-2.5">
           {isPaused ? (
             <button
               type="button"
               onClick={onResume}
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
+              className="px-5 py-2.5 rounded-full border border-white/[0.12] bg-[#18191e] hover:bg-white/[0.08] text-white text-xs font-medium inline-flex items-center gap-1.5"
             >
               <Play size={13} />
               <span>Retomar</span>
@@ -814,7 +608,7 @@ export default function StudyTimerVisualStage({
             <button
               type="button"
               onClick={onPause}
-              className="px-4 py-2 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-medium inline-flex items-center gap-1.5"
+              className="px-5 py-2.5 rounded-full border border-white/[0.12] bg-[#18191e] hover:bg-white/[0.08] text-slate-200 text-xs font-medium inline-flex items-center gap-1.5"
             >
               <Pause size={13} />
               <span>Pausar</span>
@@ -825,9 +619,9 @@ export default function StudyTimerVisualStage({
             <button
               type="button"
               onClick={onAdvancePhase}
-              className="px-3.5 py-2 rounded-lg border border-white/[0.09] bg-[#18191e] hover:bg-white/[0.07] text-xs text-slate-200 inline-flex items-center gap-1.5"
+              className="px-4 py-2.5 rounded-full border border-white/[0.09] bg-[#18191e] hover:bg-white/[0.07] text-xs text-slate-300 inline-flex items-center gap-1.5"
             >
-              <SkipForward size={13} className="text-sky-400" />
+              <SkipForward size={13} />
               <span>Avançar Fase</span>
             </button>
           )}
@@ -842,10 +636,10 @@ export default function StudyTimerVisualStage({
               }
               onComplete?.();
             }}
-            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium inline-flex items-center gap-1.5"
+            className="px-5 py-2.5 rounded-full border border-white/[0.12] bg-[#18191e] hover:bg-white/[0.08] text-slate-200 text-xs font-medium inline-flex items-center gap-1.5"
           >
             <Square size={12} />
-            <span>Concluir</span>
+            <span>Encerrar</span>
           </button>
 
           {onCancel && (
@@ -859,10 +653,10 @@ export default function StudyTimerVisualStage({
                 }
                 onCancel();
               }}
-              className="px-3.5 py-2 rounded-lg border border-rose-500/40 bg-rose-500/12 hover:bg-rose-500/20 text-rose-200 text-xs font-medium inline-flex items-center gap-1.5"
+              className="px-4 py-2.5 rounded-full border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-200 text-xs font-medium inline-flex items-center gap-1.5"
             >
               <Trash2 size={12} />
-              <span>Cancelar</span>
+              <span>Descartar</span>
             </button>
           )}
         </div>

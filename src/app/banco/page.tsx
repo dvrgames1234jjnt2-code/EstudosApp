@@ -325,7 +325,7 @@ export default function BancoPage() {
   const [navMenuOpen, setNavMenuOpen] = useState(false);
   const [sidebarSlim, setSidebarSlim] = useState(false);
   const [plannerSubTab, setPlannerSubTab] = useState<
-    "bench" | "disciplines" | "execute" | "timer"
+    "bench" | "execute" | "timer"
   >("bench");
   const [studyEntries, setStudyEntries] = useState<StudyPlanEntry[]>([]);
   const [cycleConfig, setCycleConfig] = useState<StudyCycleConfig>(DEFAULT_STUDY_CYCLE_CONFIG);
@@ -2963,7 +2963,6 @@ export default function BancoPage() {
                         {(
                           [
                             { id: "bench", label: "Bancada" },
-                            { id: "disciplines", label: "Disciplinas" },
                             { id: "execute", label: "Atividades" },
                             { id: "timer", label: "Cronômetro" },
                           ] as const
@@ -3075,7 +3074,6 @@ export default function BancoPage() {
                       {(
                         [
                           { id: "bench", label: "Bancada" },
-                          { id: "disciplines", label: "Disciplinas" },
                           { id: "execute", label: "Atividades" },
                           { id: "timer", label: "Cronômetro" },
                         ] as const

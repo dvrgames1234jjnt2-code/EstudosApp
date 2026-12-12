@@ -18,18 +18,12 @@ import {
   type StudyTimeSession,
 } from '@/types/studyPlanner';
 import {
-  apiAdvancePlanCycle,
   apiCreateActivityRecord,
   apiCreateDiscipline,
-  apiCreateStudyPlan,
   apiDeleteActivityRecord,
   apiDeleteDiscipline,
-  apiDeleteStudyPlan,
-  apiSetActiveStudyPlan,
-  apiStartNextPlanRound,
   apiUpdateActivityRecord,
   apiUpdateDiscipline,
-  apiUpdateStudyPlan,
   fetchStudyPlannerBundle,
   readActivePlanIdCache,
   readActivitiesCache,
@@ -45,11 +39,10 @@ import StudyIntelligentTimer, {
   type ActiveTimerLinkUpdate,
   type StartIntelligentTimerOptions,
 } from './StudyIntelligentTimer';
-import StudyPlansAndDisciplinesView from './StudyPlansAndDisciplinesView';
 import StudyExecutionAndHistoryView from './StudyExecutionAndHistoryView';
 import StudyBenchWorkspace from './StudyBenchWorkspace';
 
-export type PlannerSubTab = 'bench' | 'disciplines' | 'execute' | 'timer';
+export type PlannerSubTab = 'bench' | 'execute' | 'timer';
 
 interface StudyPlannerTabProps {
   userId?: string;
@@ -349,12 +342,10 @@ export default function StudyPlannerTab({
               : 'p-3 sm:p-5 bg-gradient-to-b from-[#0a1120] via-[#070b14] to-[#060911]'
           }`}
         >
-          {/* ── SUB-ABA: BANCADA 3D ── */}
+          {/* ── SUB-ABA: BANCADA UNIFICADA (3D + DISCIPLINAS) ── */}
           {subTab === 'bench' && (
             <StudyBenchWorkspace
               disciplines={disciplines}
-              plans={plans}
-              activePlanId={activePlanId}
               activities={activities}
               onCreateDiscipline={async (input) => {
                 const bundle = await apiCreateDiscipline(userId, input);
@@ -366,71 +357,12 @@ export default function StudyPlannerTab({
               }}
               onDeleteDiscipline={async (id) => {
                 applyBundle(await apiDeleteDiscipline(userId, id));
-              }}
-              onCreatePlan={async (plan) => {
-                applyBundle(await apiCreateStudyPlan(userId, plan));
-              }}
-              onUpdatePlan={async (planId, patch) => {
-                applyBundle(await apiUpdateStudyPlan(userId, planId, patch));
-              }}
-              onSetActivePlan={async (planId) => {
-                applyBundle(await apiSetActiveStudyPlan(userId, planId));
-              }}
-              onAdvancePlanCycle={async (planId) => {
-                applyBundle(await apiAdvancePlanCycle(userId, planId));
-              }}
-              onStartNextPlanRound={async (planId) => {
-                applyBundle(await apiStartNextPlanRound(userId, planId));
               }}
               onSaveActivity={handleSaveActivityAndReturn}
               onUpdateActivity={handleUpdateActivityById}
-              onDeleteActivity={async (activityId) => {
-                applyBundle(await apiDeleteActivityRecord(userId, activityId));
-              }}
-              activeTimerActivityId={activeTimer?.activityId ?? null}
               onStartTimerForActivity={handleStartTimerForActivity}
               onImportBankDisciplines={handleImportBankDisciplines}
-              onOpenFullPlanner={() => setSubTab('execute')}
-            />
-          )}
-
-          {/* ── SUB-ABA: DISCIPLINAS ── */}
-          {subTab === 'disciplines' && (
-            <StudyPlansAndDisciplinesView
-              disciplines={disciplines}
-              plans={plans}
-              activePlanId={activePlanId}
-              activities={activities}
-              onCreateDiscipline={async (input) => {
-                const bundle = await apiCreateDiscipline(userId, input);
-                applyBundle(bundle);
-                return bundle.discipline;
-              }}
-              onUpdateDiscipline={async (id, patch) => {
-                applyBundle(await apiUpdateDiscipline(userId, id, patch));
-              }}
-              onDeleteDiscipline={async (id) => {
-                applyBundle(await apiDeleteDiscipline(userId, id));
-              }}
-              onCreatePlan={async (plan) => {
-                applyBundle(await apiCreateStudyPlan(userId, plan));
-              }}
-              onUpdatePlan={async (planId, patch) => {
-                applyBundle(await apiUpdateStudyPlan(userId, planId, patch));
-              }}
-              onDeletePlan={async (planId) => {
-                applyBundle(await apiDeleteStudyPlan(userId, planId));
-              }}
-              onSetActivePlan={async (planId) => {
-                applyBundle(await apiSetActiveStudyPlan(userId, planId));
-              }}
-              onAdvancePlanCycle={async (planId) => {
-                applyBundle(await apiAdvancePlanCycle(userId, planId));
-              }}
-              onStartNextPlanRound={async (planId) => {
-                applyBundle(await apiStartNextPlanRound(userId, planId));
-              }}
-              onStartExecutionForDiscipline={(opts) => {
+              onOpenDisciplineActivities={(opts) => {
                 setPreselectedExecution(opts);
                 setSubTab('execute');
               }}
@@ -461,7 +393,7 @@ export default function StudyPlannerTab({
               }}
               activeTimerActivityId={activeTimer?.activityId ?? null}
               onStartTimerForActivity={handleStartTimerForActivity}
-              onGoToPlans={() => setSubTab('disciplines')}
+              onGoToPlans={() => setSubTab('bench')}
             />
           )}
 

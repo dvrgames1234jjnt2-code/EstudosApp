@@ -8,13 +8,9 @@ import {
   BarChart2,
   Bell,
   BellOff,
-  CalendarClock,
   Check,
   Clock,
-  Coffee,
   Compass,
-  Flame,
-  Hourglass,
   Layers,
   Link2,
   Maximize2,
@@ -27,18 +23,15 @@ import {
   Search,
   SkipForward,
   Square,
-  Timer,
   Trash2,
   Unlink,
   X,
-  Zap,
 } from 'lucide-react';
 import StudyTimerVisualStage, {
   TIMER_ACCENT_THEMES,
   type TimerAccentTheme,
   type TimerVisualStyle,
 } from './StudyTimerVisualStage';
-import { ACTION_GAME_META } from './studyPlannerGameUi';
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
   actionTypeToBlockType,
@@ -191,12 +184,6 @@ const PAUSE_REASONS = [
   'Descanso rápido',
   'Interrupção externa',
   'Anotação / Material',
-];
-
-const POMODORO_PRESETS = [
-  { id: '25_5', label: '25 / 5 · Clássico', focus: 25, short: 5, long: 15 },
-  { id: '50_10', label: '50 / 10 · Profundo', focus: 50, short: 10, long: 20 },
-  { id: '45_15', label: '45 / 15 · Bloco', focus: 45, short: 15, long: 25 },
 ];
 
 function formatIsoClock(iso: string | null | undefined): string {
@@ -1698,18 +1685,16 @@ export default function StudyIntelligentTimer({
   const [freeDisciplineId, setFreeDisciplineId] = useState<string>('');
   const [freeDiscipline, setFreeDiscipline] = useState<string>('');
   const [freeSubjectTitle, setFreeSubjectTitle] = useState<string>('');
-  const [freeTopics, setFreeTopics] = useState<string[]>([]);
   const [liveTopicInput, setLiveTopicInput] = useState<string>('');
+  const [topicSwitcherOpen, setTopicSwitcherOpen] = useState<boolean>(false);
 
   const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
   const [customPauseReason, setCustomPauseReason] = useState('');
-  const [view3D, setView3D] = useState(true);
-  const [showSetup3D, setShowSetup3D] = useState(true);
   const [visualStyle, setVisualStyle] = useState<TimerVisualStyle>('orbital');
   const [accentTheme, setAccentTheme] = useState<TimerAccentTheme>('sky');
   const [fullscreenFocus, setFullscreenFocus] = useState(false);
-  const [setupPrefsOpen, setSetupPrefsOpen] = useState(false);
-  const [activeMenuOpen, setActiveMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [showSummary, setShowSummary] = useState(false);
 
   useEffect(() => {
     const ms = activeTimer ? 1000 : 15000;
@@ -1798,21 +1783,8 @@ export default function StudyIntelligentTimer({
 
   const effectiveFreeTopics = useMemo(() => {
     const typed = freeSubjectTitle.trim();
-    return typed ? normalizeTopicNames([...freeTopics, typed]) : freeTopics;
-  }, [freeTopics, freeSubjectTitle]);
-
-  const todayLoggedActivities = useMemo(
-    () =>
-      activities
-        .filter((a) => a.actualDate === todayKey)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [activities, todayKey]
-  );
-
-  const todayTotalSeconds = useMemo(
-    () => todayLoggedActivities.reduce((acc, a) => acc + (a.durationSeconds || 0), 0),
-    [todayLoggedActivities]
-  );
+    return typed ? normalizeTopicNames([typed]) : [];
+  }, [freeSubjectTitle]);
 
   const buildConfiguredStartTopics = () => {
     if (sourceKind === 'activity' && selectedActivity) {
@@ -1848,6 +1820,10 @@ export default function StudyIntelligentTimer({
       }
     }
 
+    setMenuOpen(false);
+    setLinkPickerOpen(false);
+    setShowSummary(false);
+
     onStartTimer({
       entryId: null,
       cycleItemId: null,
@@ -1869,14 +1845,6 @@ export default function StudyIntelligentTimer({
       autoStartBreaks,
     });
   };
-
-  const ringRadius = 92;
-  const ringCirc = 2 * Math.PI * ringRadius;
-  const ringDashOffset = live
-    ? activeTimer?.mode === 'stopwatch'
-      ? ringCirc * (1 - ((live.activeSeconds % 3600) / 3600))
-      : ringCirc * (1 - live.progressRatio)
-    : 0;
 
   const activeDisplayText =
     activeTimer && live
@@ -1915,1007 +1883,421 @@ export default function StudyIntelligentTimer({
         : live.progressRatio
       : 0.72;
 
+  const isRunning = Boolean(activeTimer && live);
+  const segmentCount = 48;
+  const clampedProgress = Math.max(0, Math.min(1, activeProgress3D || 0));
+  const litSegments = Math.max(
+    isRunning ? 1 : 0,
+    Math.round(clampedProgress * segmentCount)
+  );
+  const cycleSlotsCount = Math.max(
+    2,
+    Math.min(6, activeTimer ? activeTimer.pomodoroCyclesBeforeLongBreak : pomoCyclesLong)
+  );
+  const completedCycles = activeTimer ? activeTimer.pomodoroCyclesCompleted : 0;
+  const currentCycleIndex = completedCycles % cycleSlotsCount;
+
+  const liveActiveSeconds = live?.activeSeconds ?? 0;
+  const livePausedSeconds = live?.pausedSeconds ?? 0;
+  const livePauseCount = live?.pauseCount ?? 0;
+  const totalSessionSeconds = liveActiveSeconds + livePausedSeconds;
+  const focusEfficiencyPct =
+    totalSessionSeconds > 0
+      ? Math.round((liveActiveSeconds / totalSessionSeconds) * 100)
+      : 100;
+  const questionAccuracyPct =
+    sessionQuestionsDone > 0
+      ? Math.round((sessionQuestionsCorrect / sessionQuestionsDone) * 100)
+      : null;
+  const isPhaseFinished = Boolean(live?.isPhaseFinished);
+  const summaryVisible = showSummary || isPhaseFinished;
+
+  const headerSubtitle = useMemo(() => {
+    if (activeTimer && live) {
+      const actionLabel = ACTION_LABELS[activeTimer.actionType];
+      const modeLabel =
+        activeTimer.mode === 'pomodoro'
+          ? `Pomodoro ${activeTimer.pomodoroFocusMinutes}/${activeTimer.pomodoroShortBreakMinutes}`
+          : activeTimer.mode === 'countdown'
+          ? `Meta ${Math.max(1, Math.round((activeTimer.targetSeconds || 3000) / 60))}m`
+          : 'Contagem Livre';
+      const context =
+        activeLinkedActivity?.disciplineName ||
+        activeTimer.discipline ||
+        activeLinkedActivity?.subject ||
+        activeTimer.subjectTitle ||
+        '';
+      return context
+        ? `${actionLabel} • ${modeLabel} • ${context}`
+        : `${actionLabel} • ${modeLabel}`;
+    }
+    const baseMode =
+      mode === 'pomodoro'
+        ? `Pomodoro ${pomoFocus}/${pomoShortBreak}`
+        : mode === 'countdown'
+        ? `Meta ${targetMinutes}m`
+        : 'Contagem Livre';
+    return `${ACTION_LABELS[actionType]} • ${baseMode}`;
+  }, [
+    actionType,
+    activeLinkedActivity?.disciplineName,
+    activeLinkedActivity?.subject,
+    activeTimer,
+    live,
+    mode,
+    pomoFocus,
+    pomoShortBreak,
+    targetMinutes,
+  ]);
+
+  const dialModeLabel = useMemo(() => {
+    if (activeTimer) {
+      if (activeTimer.mode === 'pomodoro') {
+        return phaseLabel(activeTimer.pomodoroPhase);
+      }
+      if (activeTimer.mode === 'countdown') return 'Meta Fixa';
+      return 'Contagem Livre';
+    }
+    if (mode === 'pomodoro') return 'Pomodoro';
+    if (mode === 'countdown') return 'Meta Fixa';
+    return 'Contagem Livre';
+  }, [activeTimer, mode]);
+
+  const dialStatusLabel = useMemo(() => {
+    if (!activeTimer || !live) return 'Pronto para começar';
+    if (live.isPhaseFinished) return 'Tempo finalizado';
+    if (activeTimer.isPaused) return 'Pausado';
+    if (activeTimer.mode === 'pomodoro' && activeTimer.pomodoroPhase !== 'focus') {
+      return 'Em descanso';
+    }
+    return 'Em foco';
+  }, [activeTimer, live]);
+
+  const timePresetValue = useMemo(() => {
+    if (mode === 'stopwatch') return 'stopwatch:0';
+    if (mode === 'countdown') return `countdown:${targetMinutes}`;
+    return `pomodoro:${pomoFocus}:${pomoShortBreak}:${pomoLongBreak}`;
+  }, [mode, pomoFocus, pomoLongBreak, pomoShortBreak, targetMinutes]);
+
+  const knownTimePresetValues = useMemo(
+    () =>
+      new Set([
+        'pomodoro:25:5:15',
+        'pomodoro:50:10:20',
+        'pomodoro:45:15:25',
+        'countdown:25',
+        'countdown:50',
+        'countdown:60',
+        'countdown:90',
+        'stopwatch:0',
+      ]),
+    []
+  );
+
+  const handleTimePresetChange = (val: string) => {
+    const parts = val.split(':');
+    const kind = parts[0];
+    if (kind === 'stopwatch') {
+      setMode('stopwatch');
+      return;
+    }
+    if (kind === 'countdown') {
+      setMode('countdown');
+      setTargetMinutes(Math.max(5, Number(parts[1]) || 50));
+      return;
+    }
+    if (kind === 'pomodoro') {
+      setMode('pomodoro');
+      setPomoFocus(Math.max(5, Number(parts[1]) || 25));
+      setPomoShortBreak(Math.max(1, Number(parts[2]) || 5));
+      setPomoLongBreak(Math.max(5, Number(parts[3]) || 15));
+    }
+  };
+
+  const primaryStartLabel =
+    mode === 'pomodoro'
+      ? 'Iniciar Pomodoro'
+      : mode === 'countdown'
+      ? 'Iniciar Meta'
+      : 'Iniciar Cronômetro';
+
+  const stageTitle =
+    activeTimer && live
+      ? activeTimer.activeTopic && activeTimerTopics.length >= 2
+        ? activeTimer.activeTopic
+        : activeLinkedActivity?.subject ||
+          activeTimer.subjectTitle ||
+          activeTimer.discipline ||
+          'Cronômetro'
+      : 'Cronômetro';
+
+  const stageSubtitle =
+    activeTimer && live
+      ? activeLinkedActivity?.disciplineName ||
+        activeTimer.discipline ||
+        ACTION_LABELS[activeTimer.actionType]
+      : headerSubtitle;
+
   return (
-    <div className="space-y-5">
-      {activeTimer && live ? (
-        <section className="rounded-xl bg-[#18191e] border border-white/[0.07] p-4 sm:p-6 space-y-5">
-          {/* Cabeçalho limpo do Cronômetro Ativo */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl border border-sky-500/35 bg-[#131418] text-sky-300 flex items-center justify-center shrink-0">
-                <Clock size={19} />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-semibold text-white truncate">
-                  {activeTimer.activeTopic && activeTimerTopics.length >= 2
-                    ? `${activeTimer.activeTopic} · (${activeTimerTopics.length} assuntos)`
-                    : activeLinkedActivity?.subject ||
-                      activeTimer.subjectTitle ||
-                      activeTimer.discipline ||
-                      'Cronômetro'}
-                </h3>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400 font-mono tabular-nums">
-                  <span className="text-sky-300 font-sans font-medium">
-                    {ACTION_LABELS[activeTimer.actionType]}
-                  </span>
-                  {(activeLinkedActivity?.disciplineName || activeTimer.discipline) && (
-                    <>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-slate-200 font-sans">
-                        {activeLinkedActivity?.disciplineName || activeTimer.discipline}
-                      </span>
-                    </>
-                  )}
-                  <span className="text-slate-600">·</span>
-                  <span>Início {formatIsoClock(activeTimer.startedAt).slice(0, 5)}</span>
-                  <span className="text-slate-600">·</span>
-                  {activeLinkedActivity ? (
-                    <span className="text-sky-300/90 font-sans inline-flex items-center gap-1">
-                      <Link2 size={10} />
-                      Atividade vinculada
-                    </span>
-                  ) : (
-                    <span className="text-slate-500 font-sans">Sem vínculo</span>
-                  )}
-                  {sessionQuestionsDone > 0 && (
-                    <>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-emerald-300">
-                        {sessionQuestionsDone} quest. ({sessionQuestionsCorrect} acertos)
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
+    <div className="space-y-4">
+      <section className="relative rounded-2xl bg-[#111216] border border-white/[0.07] px-4 py-4 sm:px-6 sm:py-5 flex flex-col justify-between min-h-[540px]">
+        {/* 1. Cabeçalho Minimalista (Topo) */}
+        <header className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl border border-white/[0.08] bg-[#171920] text-blue-400 flex items-center justify-center shrink-0">
+              <Clock size={18} />
             </div>
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-semibold text-white leading-tight truncate">
+                Cronômetro
+              </h3>
+              <p className="text-xs text-slate-400 truncate mt-0.5">{headerSubtitle}</p>
+            </div>
+          </div>
 
-            <div className="relative flex items-center gap-1.5 shrink-0">
-              {onLinkActiveTimer && (
-                <button
-                  type="button"
-                  onClick={() => setLinkPickerOpen((v) => !v)}
-                  className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
-                    linkPickerOpen || activeLinkedActivity
-                      ? 'border-sky-500/45 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
-                      : 'border-white/[0.09] bg-[#16181d] hover:bg-white/[0.06] text-slate-200'
-                  }`}
-                >
-                  <Link2 size={13} />
-                  <span>{activeLinkedActivity ? 'Trocar Vínculo' : 'Vincular Atividade'}</span>
-                </button>
-              )}
+          <div className="relative flex items-center gap-2 shrink-0">
+            {/* Pílula compacta com as 4 bolinhas do ciclo e contador da fase (ex: 35/48) */}
+            <button
+              type="button"
+              onClick={() => setShowSummary((v) => !v)}
+              title="Ver resumo da sessão"
+              className={`h-8 px-3 rounded-full border inline-flex items-center gap-2.5 transition-colors whitespace-nowrap shrink-0 ${
+                summaryVisible
+                  ? 'border-blue-500/45 bg-blue-500/12 text-white'
+                  : 'border-white/[0.09] bg-[#171920] hover:bg-white/[0.06] text-slate-200'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1" aria-hidden="true">
+                {Array.from({ length: cycleSlotsCount }).map((_, idx) => {
+                  const completed = isRunning && idx < currentCycleIndex;
+                  const current = isRunning && idx === currentCycleIndex;
+                  return (
+                    <span
+                      key={idx}
+                      className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                        completed
+                          ? 'bg-emerald-400'
+                          : current
+                          ? 'bg-blue-400'
+                          : 'bg-slate-600'
+                      }`}
+                    />
+                  );
+                })}
+              </span>
+              <span className="font-mono text-[11px] font-medium tabular-nums text-slate-300">
+                {litSegments}/{segmentCount}
+              </span>
+            </button>
 
-              {view3D && (
-                <button
-                  type="button"
-                  onClick={() => setFullscreenFocus((v) => !v)}
-                  title={fullscreenFocus ? 'Restaurar' : 'Tela cheia'}
-                  className="w-8 h-8 rounded-lg border border-white/[0.09] bg-[#16181d] hover:bg-white/[0.06] text-slate-300 flex items-center justify-center transition-colors"
-                >
-                  {fullscreenFocus ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-                </button>
-              )}
+            <button
+              type="button"
+              onClick={() => setFullscreenFocus((v) => !v)}
+              title={fullscreenFocus ? 'Restaurar' : 'Tela cheia'}
+              className="w-8 h-8 rounded-lg border border-white/[0.08] bg-[#171920] hover:bg-white/[0.06] text-slate-300 flex items-center justify-center transition-colors"
+            >
+              {fullscreenFocus ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveMenuOpen((v) => !v)}
-                title="Preferências e opções da sessão"
-                className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors ${
-                  activeMenuOpen
-                    ? 'border-blue-500/50 bg-blue-500/15 text-blue-200'
-                    : 'border-white/[0.09] bg-[#16181d] hover:bg-white/[0.06] text-slate-300'
-                }`}
-              >
-                <MoreVertical size={15} />
-              </button>
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              title="Opções do Cronômetro"
+              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors ${
+                menuOpen
+                  ? 'border-blue-500/50 bg-blue-500/15 text-blue-200'
+                  : 'border-white/[0.08] bg-[#171920] hover:bg-white/[0.06] text-slate-300'
+              }`}
+            >
+              <MoreVertical size={15} />
+            </button>
 
-              {activeMenuOpen && (
-                <div className="absolute right-0 top-10 z-30 w-64 rounded-xl border border-white/[0.12] bg-[#16181d] p-3 shadow-2xl space-y-2.5 text-xs">
-                  {view3D && (
-                    <div className="space-y-2 pb-2 border-b border-white/[0.07]">
-                      <div className="text-[11px] font-medium text-slate-400">Visor & Cor</div>
-                      <div className="grid grid-cols-3 gap-1">
-                        {(
-                          [
-                            { id: 'orbital', label: 'Orbital', Icon: Compass },
-                            { id: 'cockpit', label: 'Painel', Icon: BarChart2 },
-                            { id: 'zen', label: 'Zen', Icon: Activity },
-                          ] as const
-                        ).map(({ id, label, Icon }) => (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => setVisualStyle(id)}
-                            className={`px-2 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 border transition-colors ${
-                              visualStyle === id
-                                ? 'border-sky-500/50 bg-sky-500/20 text-white'
-                                : 'border-white/[0.07] bg-[#12151c] text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            <Icon size={11} />
-                            <span>{label}</span>
-                          </button>
-                        ))}
-                      </div>
-                      <div className="grid grid-cols-4 gap-1">
-                        {(Object.keys(TIMER_ACCENT_THEMES) as TimerAccentTheme[]).map((tid) => {
-                          const spec = TIMER_ACCENT_THEMES[tid];
-                          return (
-                            <button
-                              key={tid}
-                              type="button"
-                              onClick={() => setAccentTheme(tid)}
-                              className={`px-1.5 py-1 rounded border text-[10px] flex items-center justify-center gap-1 ${
-                                accentTheme === tid
-                                  ? 'border-white text-white bg-white/[0.08]'
-                                  : 'border-white/[0.08] text-slate-400 hover:text-white'
-                              }`}
-                            >
-                              <span
-                                className="w-2 h-2 rounded-sm shrink-0"
-                                style={{ backgroundColor: spec.primary }}
-                              />
-                              <span>{spec.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+            {menuOpen && (
+              <div className="absolute right-0 top-10 z-30 w-72 rounded-xl border border-white/[0.1] bg-[#16181f] p-3.5 shadow-2xl space-y-3 text-xs">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-200">
+                  <span>Opções do Cronômetro</span>
+                  <button
+                    type="button"
+                    onClick={() => setMenuOpen(false)}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
 
-                  <div className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setView3D((v) => !v);
-                        setActiveMenuOpen(false);
-                      }}
-                      className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-slate-200 flex items-center gap-2 text-left"
-                    >
-                      <Compass size={13} className="text-sky-400" />
-                      <span>{view3D ? 'Usar Anel Simples' : 'Usar Visor Completo'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onToggleSound();
-                        setActiveMenuOpen(false);
-                      }}
-                      className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-slate-200 flex items-center gap-2 text-left"
-                    >
-                      {activeTimer.soundEnabled ? (
-                        <>
-                          <Bell size={13} className="text-blue-400" />
-                          <span>Som ativo (Silenciar)</span>
-                        </>
+                {/* Controles de áudio e ações contextuais */}
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isRunning) onToggleSound();
+                      else setSoundEnabled((v) => !v);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg border border-white/[0.07] bg-[#12141a] hover:bg-white/[0.04] flex items-center justify-between text-slate-200"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {(isRunning ? activeTimer?.soundEnabled : soundEnabled) ? (
+                        <Bell size={13} className="text-blue-400" />
                       ) : (
-                        <>
-                          <BellOff size={13} className="text-slate-500" />
-                          <span>Mudo (Ativar som)</span>
-                        </>
+                        <BellOff size={13} className="text-slate-500" />
                       )}
-                    </button>
+                      <span>Alerta sonoro</span>
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-400">
+                      {(isRunning ? activeTimer?.soundEnabled : soundEnabled) ? 'Ativo' : 'Mudo'}
+                    </span>
+                  </button>
 
-                    {activeTimer.mode === 'pomodoro' && (
+                  {isRunning && activeTimer ? (
+                    <>
+                      {onLinkActiveTimer && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLinkPickerOpen((v) => !v);
+                            setMenuOpen(false);
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.05] text-slate-200 flex items-center gap-2 text-left"
+                        >
+                          <Link2 size={13} className="text-blue-400" />
+                          <span>
+                            {activeLinkedActivity ? 'Trocar atividade vinculada' : 'Vincular atividade'}
+                          </span>
+                        </button>
+                      )}
+
+                      {(onSwitchTimerTopic || onAddTimerTopic) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTopicSwitcherOpen((v) => !v);
+                            setMenuOpen(false);
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.05] text-slate-200 flex items-center gap-2 text-left"
+                        >
+                          <Layers size={13} className="text-blue-400" />
+                          <span>Alternar / adicionar assunto</span>
+                        </button>
+                      )}
+
+                      {!activeTimer.isPaused && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPauseMenuOpen((v) => !v);
+                            setMenuOpen(false);
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.05] text-amber-200 flex items-center gap-2 text-left"
+                        >
+                          <Pause size={13} />
+                          <span>Pausar com motivo...</span>
+                        </button>
+                      )}
+
+                      {activeTimer.mode === 'pomodoro' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAdvancePomodoroPhase();
+                            setMenuOpen(false);
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.05] text-slate-200 flex items-center gap-2 text-left"
+                        >
+                          <SkipForward size={13} className="text-blue-400" />
+                          <span>Avançar fase Pomodoro</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => {
                           onResetCurrentPhase();
-                          setActiveMenuOpen(false);
+                          setMenuOpen(false);
                         }}
-                        className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-slate-200 flex items-center gap-2 text-left"
+                        className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.05] text-slate-200 flex items-center gap-2 text-left"
                       >
                         <RotateCcw size={13} className="text-slate-400" />
-                        <span>Reiniciar fase</span>
+                        <span>Reiniciar fase atual</span>
                       </button>
-                    )}
 
-                    {!activeTimer.isPaused && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPauseMenuOpen((v) => !v);
-                          setActiveMenuOpen(false);
-                        }}
-                        className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-amber-200 flex items-center gap-2 text-left"
-                      >
-                        <Pause size={13} />
-                        <span>Pausar com motivo...</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="pt-1 border-t border-white/[0.07]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveMenuOpen(false);
-                        onCancelTimer();
-                      }}
-                      className="w-full px-2.5 py-2 rounded-lg hover:bg-rose-500/15 text-rose-300 flex items-center gap-2 text-left"
-                    >
-                      <Trash2 size={13} />
-                      <span>Descartar sessão</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {linkPickerOpen && onLinkActiveTimer && (
-            <div className="rounded-xl border border-sky-500/35 bg-[#16181d] p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-semibold text-sky-200 flex items-center gap-1.5">
-                  <Link2 size={14} />
-                  <span>Vincular Cronômetro em Andamento a uma Atividade</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {activeLinkedActivity && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onLinkActiveTimer({ activityId: null });
-                        setLinkPickerOpen(false);
-                      }}
-                      className="px-2.5 py-1 rounded-lg border border-rose-500/35 bg-rose-500/10 text-[11px] text-rose-200 inline-flex items-center gap-1"
-                    >
-                      <Unlink size={11} />
-                      <span>Desvincular</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setLinkPickerOpen(false)}
-                    className="p-1 text-slate-400 hover:text-white"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="relative">
-                <Search
-                  size={13}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
-                />
-                <input
-                  type="text"
-                  value={linkPickerSearch}
-                  onChange={(e) => setLinkPickerSearch(e.target.value)}
-                  placeholder="Buscar por assunto ou disciplina..."
-                  className="w-full h-8 pl-8 pr-3 rounded-lg bg-[#11151d] border border-white/[0.09] text-xs text-white focus:outline-none focus:border-sky-500"
-                />
-              </div>
-
-              {filteredActivePickerActivities.length === 0 ? (
-                <div className="text-xs text-slate-400 py-3 text-center">
-                  Nenhuma atividade cadastrada. Você poderá criar uma nova ao concluir a sessão.
-                </div>
-              ) : (
-                <div className="max-h-48 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
-                  {filteredActivePickerActivities.map((item) => {
-                    const selected = activeTimer.activityId === item.id;
-                    const blockMeta = getStudyBlockMeta(item.blockType);
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          onLinkActiveTimer({
-                            activityId: item.id,
-                            disciplineId: item.disciplineId,
-                            planId: item.planId ?? activePlanId ?? null,
-                            blockType: item.blockType,
-                            discipline: item.disciplineName,
-                            subjectTitle: item.subject,
-                            topicItems: getActivityTopics(item).map((t) => t.name),
-                            actionType: blockTypeToActionType(item.blockType),
-                          });
-                          setLinkPickerOpen(false);
-                        }}
-                        className={`text-left p-2.5 rounded-lg border transition-colors flex items-center justify-between gap-2 ${
-                          selected
-                            ? 'border-sky-500 bg-sky-500/15'
-                            : 'border-white/[0.07] bg-[#12161f] hover:border-white/[0.2]'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-medium text-white truncate">
-                              {item.subject}
-                            </span>
-                            {!item.actualDate && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-[9px] text-amber-200 shrink-0">
-                                Prog.
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[10.5px] text-slate-400 truncate">
-                            {item.disciplineName} · {blockMeta.label}
-                          </div>
-                        </div>
-                        {selected && <Check size={13} className="text-sky-400 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {view3D ? (
-            <StudyTimerVisualStage
-              isActive={true}
-              isPaused={activeTimer.isPaused}
-              mode={activeTimer.mode}
-              pomodoroPhase={activeTimer.pomodoroPhase}
-              pomodoroCyclesCompleted={activeTimer.pomodoroCyclesCompleted}
-              pomodoroCyclesBeforeLongBreak={activeTimer.pomodoroCyclesBeforeLongBreak}
-              displayTimeText={activeDisplayText}
-              activeSeconds={live.activeSeconds}
-              pausedSeconds={live.pausedSeconds}
-              pauseCount={live.pauseCount}
-              pauses={activeTimer.pauses}
-              progressRatio={activeProgress3D}
-              sessionQuestionsDone={sessionQuestionsDone}
-              sessionQuestionsCorrect={sessionQuestionsCorrect}
-              title={
-                activeTimer.activeTopic && activeTimerTopics.length >= 2
-                  ? activeTimer.activeTopic
-                  : activeLinkedActivity?.subject ||
-                    activeTimer.subjectTitle ||
-                    activeTimer.discipline ||
-                    'Sessão de Estudo'
-              }
-              subtitle={
-                activeTimer.activeTopic && activeTimerTopics.length >= 2
-                  ? `${activeLinkedActivity?.disciplineName || activeTimer.discipline || ACTION_LABELS[activeTimer.actionType]} · Pacote (${activeTimerTopics.length})`
-                  : activeLinkedActivity?.disciplineName ||
-                    activeTimer.discipline ||
-                    ACTION_LABELS[activeTimer.actionType]
-              }
-              phaseBadge={activePhaseBadge}
-              isGoalReached={activeTimer.mode === 'countdown' && live.isPhaseFinished}
-              hideHeader={true}
-              visualStyle={visualStyle}
-              onChangeVisualStyle={setVisualStyle}
-              accentTheme={accentTheme}
-              onChangeAccentTheme={setAccentTheme}
-              fullscreenFocus={fullscreenFocus}
-              onToggleFullscreen={() => setFullscreenFocus((v) => !v)}
-              onPause={() => onPauseTimer('Pausa manual')}
-              onResume={onResumeTimer}
-              onAdvancePhase={onAdvancePomodoroPhase}
-              onComplete={onRequestCompleteTimer}
-              onCancel={onCancelTimer}
-            />
-          ) : (
-            <div className="flex flex-col items-center justify-center py-4">
-              <div className="relative w-[220px] h-[220px] flex items-center justify-center">
-                <svg
-                  className="w-full h-full -rotate-90"
-                  viewBox="0 0 210 210"
-                  aria-hidden="true"
-                >
-                  <circle
-                    cx="105"
-                    cy="105"
-                    r={ringRadius}
-                    fill="none"
-                    stroke="rgba(255,255,255,0.06)"
-                    strokeWidth="8"
-                  />
-                  <circle
-                    cx="105"
-                    cy="105"
-                    r={ringRadius}
-                    fill="none"
-                    stroke={
-                      activeTimer.isPaused
-                        ? '#f59e0b'
-                        : activeTimer.mode === 'pomodoro' &&
-                          activeTimer.pomodoroPhase !== 'focus'
-                        ? '#10b981'
-                        : '#3b82f6'
-                    }
-                    strokeWidth="8"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCirc}
-                    strokeDashoffset={ringDashOffset}
-                    className="transition-all duration-500"
-                  />
-                </svg>
-
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-                  <span className="text-[11px] font-medium text-slate-400">
-                    {activePhaseBadge}
-                  </span>
-
-                  <div className="text-3xl sm:text-4xl font-semibold text-white font-mono tabular-nums tracking-tight mt-1">
-                    {activeDisplayText}
-                  </div>
-
-                  <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-1.5">
-                    {formatClockHms(live.activeSeconds)}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-4">
-            {!view3D && (
-              <div className="grid grid-cols-2 sm:grid-cols-5 rounded-xl border border-white/[0.07] bg-[#131418] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.07]">
-                <div className="px-3.5 py-2.5">
-                  <div className="text-[10.5px] text-slate-400">Líquido</div>
-                  <div className="text-base font-semibold text-white font-mono tabular-nums mt-0.5">
-                    {formatClockHms(live.activeSeconds)}
-                  </div>
-                </div>
-                <div className="px-3.5 py-2.5">
-                  <div className="text-[10.5px] text-slate-400">Pausado</div>
-                  <div className="text-base font-semibold text-amber-300 font-mono tabular-nums mt-0.5">
-                    {formatClockHms(live.pausedSeconds)}
-                  </div>
-                </div>
-                <div className="px-3.5 py-2.5">
-                  <div className="text-[10.5px] text-slate-400">Pausas</div>
-                  <div className="text-base font-semibold text-white font-mono tabular-nums mt-0.5">
-                    {live.pauseCount}
-                  </div>
-                </div>
-                <div className="px-3.5 py-2.5">
-                  <div className="text-[10.5px] text-slate-400">Questões</div>
-                  <div className="text-base font-semibold text-emerald-300 font-mono tabular-nums mt-0.5">
-                    {sessionQuestionsDone}
-                    {sessionQuestionsDone > 0 && (
-                      <span className="text-xs text-slate-400 font-normal ml-1">
-                        ({sessionQuestionsCorrect})
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="px-3.5 py-2.5">
-                  <div className="text-[10.5px] text-slate-400">Pomodoros</div>
-                  <div className="text-base font-semibold text-sky-300 font-mono tabular-nums mt-0.5">
-                    {activeTimer.pomodoroCyclesCompleted}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-3">
-              {/* Barra principal completa de controle do cronômetro */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl border border-white/[0.07] bg-[#131418]">
-                <div className="flex flex-wrap items-center gap-2">
-                  {activeTimer.isPaused ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPauseMenuOpen(false);
-                        setConfirmCancelOpen(false);
-                        onResumeTimer();
-                      }}
-                      className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
-                    >
-                      <Play size={13} />
-                      <span>Retomar</span>
-                    </button>
+                      <div className="pt-1 border-t border-white/[0.07]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            if (liveActiveSeconds < 10) {
+                              onCancelTimer();
+                            } else {
+                              setConfirmCancelOpen(true);
+                            }
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg hover:bg-rose-500/15 text-rose-300 flex items-center gap-2 text-left"
+                        >
+                          <Trash2 size={13} />
+                          <span>Descartar sessão</span>
+                        </button>
+                      </div>
+                    </>
                   ) : (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setConfirmCancelOpen(false);
-                          onPauseTimer('Pausa manual');
-                        }}
-                        className="px-4 py-2 rounded-lg border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5"
-                      >
-                        <Pause size={13} />
-                        <span>Pausar</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setConfirmCancelOpen(false);
-                          onPauseTimer('Água / Café');
-                        }}
-                        className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#1e2128] hover:bg-white/[0.06] text-xs text-slate-200 inline-flex items-center gap-1.5"
-                      >
-                        <Coffee size={13} className="text-amber-300" />
-                        <span>Café</span>
-                      </button>
+                      {activities.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLinkPickerOpen((v) => !v);
+                            setMenuOpen(false);
+                          }}
+                          className="w-full px-2.5 py-2 rounded-lg border border-white/[0.07] bg-[#12141a] hover:bg-white/[0.04] flex items-center justify-between text-slate-200"
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <Link2 size={13} className="text-blue-400" />
+                            <span>Vincular atividade planejada</span>
+                          </span>
+                          {sourceKind === 'activity' && selectedActivity && (
+                            <span className="text-[10px] text-blue-300 font-mono">Ativo</span>
+                          )}
+                        </button>
+                      )}
                     </>
                   )}
-
-                  {activeTimer.mode === 'pomodoro' && (
-                    <button
-                      type="button"
-                      onClick={onAdvancePomodoroPhase}
-                      className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#1e2128] hover:bg-white/[0.06] text-xs text-slate-200 inline-flex items-center gap-1.5"
-                    >
-                      <SkipForward size={13} className="text-blue-400" />
-                      <span>
-                        {activeTimer.pomodoroPhase === 'focus' ? 'Descanso' : 'Foco'}
-                      </span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmCancelOpen(false);
-                      onStartTimer({
-                        entryId: activeTimer.entryId ?? null,
-                        cycleItemId: activeTimer.cycleItemId ?? null,
-                        activityId: activeTimer.activityId ?? null,
-                        disciplineId: activeTimer.disciplineId ?? null,
-                        planId: activeTimer.planId ?? null,
-                        blockType: activeTimer.blockType,
-                        discipline: activeTimer.discipline,
-                        subjectTitle: activeTimer.subjectTitle,
-                        topicItems: activeTimerTopics.length > 0 ? activeTimerTopics : undefined,
-                        actionType: activeTimer.actionType,
-                        mode: activeTimer.mode,
-                        targetMinutes: Math.max(1, Math.round((activeTimer.targetSeconds || 3000) / 60)),
-                        pomodoroFocusMinutes: activeTimer.pomodoroFocusMinutes,
-                        pomodoroShortBreakMinutes: activeTimer.pomodoroShortBreakMinutes,
-                        pomodoroLongBreakMinutes: activeTimer.pomodoroLongBreakMinutes,
-                        pomodoroCyclesBeforeLongBreak: activeTimer.pomodoroCyclesBeforeLongBreak,
-                        soundEnabled: activeTimer.soundEnabled,
-                        autoStartBreaks: activeTimer.autoStartBreaks,
-                      });
-                    }}
-                    title="Zerar o tempo desta sessão e recomeçar"
-                    className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#1e2128] hover:bg-white/[0.06] text-xs text-slate-200 inline-flex items-center gap-1.5"
-                  >
-                    <RotateCcw size={13} className="text-slate-300" />
-                    <span>Reiniciar</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (live.activeSeconds < 10) {
-                        onCancelTimer();
-                      } else {
-                        setConfirmCancelOpen((v) => !v);
-                      }
-                    }}
-                    className="px-3 py-2 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-200 text-xs font-medium inline-flex items-center gap-1.5"
-                  >
-                    <X size={13} />
-                    <span>Cancelar</span>
-                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmCancelOpen(false);
-                    onRequestCompleteTimer();
-                  }}
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm"
-                >
-                  <Square size={12} />
-                  <span>Concluir & Salvar ({formatClockHms(live.activeSeconds)})</span>
-                </button>
-              </div>
-
-              {/* Seletor ao vivo do pacote de assuntos ("Passar cronômetro para...") */}
-              {(onSwitchTimerTopic || onAddTimerTopic) && (
-                <div className="p-3 rounded-xl border border-white/[0.08] bg-[#16181d] space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
-                      <Layers size={13} className="text-sky-400" />
-                      <span>
-                        {activeTimerTopics.length >= 2
-                          ? `Passar cronômetro entre assuntos (${activeTimerTopics.length})`
-                          : 'Assunto(s) em contagem nesta sessão'}
-                      </span>
-                    </div>
-                    {activeTimer.activeTopic && (
-                      <span className="text-[11px] text-emerald-300 font-mono tabular-nums">
-                        Contando: {activeTimer.activeTopic}
-                      </span>
-                    )}
-                  </div>
-
-                  {activeTimerTopics.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {activeTimerTopics.map((topicName) => {
-                        const isCurrent =
-                          activeTimer.activeTopic?.trim().toLowerCase() ===
-                          topicName.trim().toLowerCase();
-                        const secs = liveTopicSeconds[topicName] ?? 0;
-                        return (
-                          <div
-                            key={topicName}
-                            className={`inline-flex items-center rounded-lg border transition-colors ${
-                              isCurrent
-                                ? 'border-emerald-500/60 bg-emerald-500/15 text-white'
-                                : 'border-white/[0.09] bg-[#1d212b] text-slate-300 hover:border-sky-500/50 hover:text-white'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => onSwitchTimerTopic?.(topicName)}
-                              title={
-                                isCurrent
-                                  ? 'Assunto recebendo o tempo agora'
-                                  : `Passar cronômetro para ${topicName}`
-                              }
-                              className="px-2.5 py-1.5 text-xs inline-flex items-center gap-2 text-left"
-                            >
-                              <span
-                                className={`w-2 h-2 rounded-full shrink-0 ${
-                                  isCurrent
-                                    ? activeTimer.isPaused
-                                      ? 'bg-amber-400'
-                                      : 'bg-emerald-400'
-                                    : 'bg-slate-600'
-                                }`}
-                              />
-                              <span className="font-medium truncate max-w-[180px]">
-                                {topicName}
-                              </span>
-                              <span className="font-mono text-[11px] text-slate-300 tabular-nums">
-                                {formatClockHms(secs)}
-                              </span>
-                            </button>
-                            {onRemoveTimerTopic && activeTimerTopics.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => onRemoveTimerTopic(topicName)}
-                                aria-label={`Remover ${topicName}`}
-                                className="pr-2 pl-0.5 py-1.5 text-slate-500 hover:text-rose-300"
-                              >
-                                <X size={11} />
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {onAddTimerTopic && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        type="text"
-                        value={liveTopicInput}
-                        onChange={(e) => setLiveTopicInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && liveTopicInput.trim()) {
-                            e.preventDefault();
-                            onAddTimerTopic(liveTopicInput, true);
-                            setLiveTopicInput('');
-                          }
-                        }}
-                        placeholder="Adicionar outro assunto e passar o tempo para ele..."
-                        className="flex-1 min-w-[200px] h-8 px-2.5 rounded-lg bg-[#11141c] border border-white/[0.09] text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-                      />
+                {/* Personalização do visor e tempos */}
+                <div className="space-y-2 pt-2.5 border-t border-white/[0.07]">
+                  <div className="text-[11px] font-medium text-slate-400">Visor</div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'orbital', label: 'Orbital', Icon: Compass },
+                        { id: 'cockpit', label: 'Painel', Icon: BarChart2 },
+                        { id: 'zen', label: 'Zen', Icon: Activity },
+                      ] as const
+                    ).map(({ id, label, Icon }) => (
                       <button
+                        key={id}
                         type="button"
-                        disabled={!liveTopicInput.trim()}
-                        onClick={() => {
-                          if (!liveTopicInput.trim()) return;
-                          onAddTimerTopic(liveTopicInput, true);
-                          setLiveTopicInput('');
-                        }}
-                        className="h-8 px-3 rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-35 text-xs font-medium text-sky-200 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                        onClick={() => setVisualStyle(id)}
+                        className={`px-2 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 border transition-colors ${
+                          visualStyle === id
+                            ? 'border-blue-500/50 bg-blue-500/15 text-white'
+                            : 'border-white/[0.07] bg-[#12141a] text-slate-400 hover:text-white'
+                        }`}
                       >
-                        <Plus size={12} />
-                        <span>Incluir & Passar Tempo</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {activeTimerDiscipline &&
-                    (activeTimerDiscipline.subjects ?? []).some(
-                      (s) =>
-                        !activeTimerTopics.some(
-                          (t) => t.toLowerCase() === s.trim().toLowerCase()
-                        )
-                    ) && (
-                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                        <span className="text-[10px] text-slate-500 mr-1">
-                          Outros da disciplina:
-                        </span>
-                        {(activeTimerDiscipline.subjects ?? [])
-                          .filter(
-                            (s) =>
-                              !activeTimerTopics.some(
-                                (t) => t.toLowerCase() === s.trim().toLowerCase()
-                              )
-                          )
-                          .slice(0, 6)
-                          .map((sug) => (
-                            <button
-                              key={sug}
-                              type="button"
-                              onClick={() => onAddTimerTopic?.(sug, true)}
-                              className="px-2 py-0.5 rounded border border-white/[0.08] bg-[#11141c] hover:border-sky-500/50 text-[10.5px] text-slate-300"
-                            >
-                              + {sug}
-                            </button>
-                          ))}
-                      </div>
-                    )}
-                </div>
-              )}
-
-              {/* Troca rápida de disciplina durante a contagem livre */}
-              {onLinkActiveTimer && !activeLinkedActivity && activeDisciplines.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-lg border border-white/[0.07] bg-[#181a1f]">
-                  <span className="text-[11px] text-slate-400 shrink-0">
-                    Disciplina desta sessão:
-                  </span>
-                  <select
-                    value={activeTimer.disciplineId ?? ''}
-                    onChange={(e) => {
-                      const chosen = activeDisciplines.find((d) => d.id === e.target.value);
-                      onLinkActiveTimer({
-                        activityId: null,
-                        disciplineId: chosen?.id ?? null,
-                        discipline: chosen?.name ?? undefined,
-                      });
-                    }}
-                    className="h-7 px-2 rounded bg-[#12151c] border border-white/[0.09] text-xs text-white"
-                  >
-                    <option value="">Escolher ao concluir...</option>
-                    {activeDisciplines.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {confirmCancelOpen && (
-                <div className="p-3 rounded-lg border border-rose-500/40 bg-rose-950/25 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-rose-200">
-                    Cancelar sessão e descartar {formatClockHms(live.activeSeconds)} registrados?
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmCancelOpen(false)}
-                      className="px-3 py-1.5 rounded-md border border-white/[0.1] bg-[#181a1f] text-slate-200"
-                    >
-                      Continuar estudando
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmCancelOpen(false);
-                        onCancelTimer();
-                      }}
-                      className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-medium"
-                    >
-                      Sim, cancelar
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {pauseMenuOpen && !activeTimer.isPaused && (
-                <div className="p-3 rounded-lg border border-white/[0.08] bg-[#181a1f] space-y-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {PAUSE_REASONS.map((reason) => (
-                      <button
-                        key={reason}
-                        type="button"
-                        onClick={() => {
-                          onPauseTimer(reason);
-                          setPauseMenuOpen(false);
-                        }}
-                        className="px-2.5 py-1 rounded-md border border-white/[0.1] bg-[#202020] hover:bg-white/[0.07] text-[11px] text-slate-200"
-                      >
-                        {reason}
+                        <Icon size={11} />
+                        <span>{label}</span>
                       </button>
                     ))}
                   </div>
-                  <div className="flex items-center gap-2 pt-1">
-                    <input
-                      type="text"
-                      value={customPauseReason}
-                      onChange={(e) => setCustomPauseReason(e.target.value)}
-                      placeholder="Motivo..."
-                      className="flex-1 h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.08] text-xs text-white focus:outline-none focus:border-blue-500/60"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onPauseTimer(customPauseReason.trim() || 'Pausa manual');
-                        setCustomPauseReason('');
-                        setPauseMenuOpen(false);
-                      }}
-                      className="h-8 px-3 rounded bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium"
-                    >
-                      Pausar
-                    </button>
-                  </div>
                 </div>
-              )}
-            </div>
 
-            {activeTimer.pauses.length > 0 && (
-              <div className="pt-3 border-t border-white/[0.06] flex flex-wrap gap-2">
-                {activeTimer.pauses.map((p, idx) => (
-                  <div
-                    key={`live-p-${idx}`}
-                    className="px-2.5 py-1 rounded-md border border-white/[0.07] bg-[#181a1f] text-[11px] font-mono text-slate-300 tabular-nums"
-                  >
-                    #{idx + 1} · {formatIsoClock(p.pausedAt).slice(0, 5)} →{' '}
-                    {p.resumedAt ? formatIsoClock(p.resumedAt).slice(0, 5) : 'pausa'}
-                    {p.reason ? (
-                      <span className="font-sans text-slate-400 ml-1.5">
-                        ({p.reason})
-                      </span>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-      ) : (
-        <section className="rounded-xl bg-[#18191e] border border-white/[0.07] p-5 sm:p-6 space-y-5">
-          {/* Topo único do Card do Cronômetro */}
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl border border-sky-500/35 bg-[#131418] text-sky-300 flex items-center justify-center shrink-0">
-                <Clock size={20} />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-base sm:text-lg font-semibold text-white truncate">
-                  {sourceKind === 'activity' && selectedActivity
-                    ? selectedActivity.subject
-                    : effectiveFreeTopics.length > 0
-                    ? formatTopicsPackageTitle(effectiveFreeTopics)
-                    : selectedFreeDisc?.name ||
-                      freeDiscipline.trim() ||
-                      'Cronômetro'}
-                </h3>
-                <div className="text-[11px] font-mono text-sky-300 tabular-nums">
-                  {activePhaseBadge} ·{' '}
-                  {sourceKind === 'activity' && selectedActivity
-                    ? `${selectedActivity.disciplineName} · ${getStudyBlockMeta(selectedActivity.blockType).label}`
-                    : ACTION_LABELS[actionType]}
-                </div>
-              </div>
-            </div>
-
-            <div className="relative flex items-center gap-1.5 shrink-0">
-              {showSetup3D && (
-                <button
-                  type="button"
-                  onClick={() => setFullscreenFocus((v) => !v)}
-                  title={fullscreenFocus ? 'Restaurar' : 'Tela cheia'}
-                  className="w-8 h-8 rounded-lg border border-white/[0.09] bg-[#16181d] hover:bg-white/[0.06] text-slate-300 flex items-center justify-center transition-colors"
-                >
-                  {fullscreenFocus ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setSetupPrefsOpen((v) => !v)}
-                title="Preferências do Cronômetro"
-                className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors ${
-                  setupPrefsOpen
-                    ? 'border-blue-500/50 bg-blue-500/15 text-blue-200'
-                    : 'border-white/[0.09] bg-[#16181d] hover:bg-white/[0.06] text-slate-300'
-                }`}
-              >
-                <MoreVertical size={15} />
-              </button>
-
-              {setupPrefsOpen && (
-                <div className="absolute right-0 top-10 z-30 w-72 rounded-xl border border-white/[0.12] bg-[#16181d] p-4 shadow-2xl space-y-3.5 text-xs">
-                  <div className="text-[11px] font-semibold text-slate-200">
-                    Preferências do Cronômetro
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowSetup3D((v) => !v)}
-                      className="w-full px-2.5 py-2 rounded-lg border border-white/[0.07] bg-[#12151c] hover:bg-white/[0.04] flex items-center justify-between text-slate-200"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <Compass size={13} className="text-sky-400" />
-                        <span>Painel visual</span>
-                      </span>
-                      <span className="text-[11px] font-mono text-sky-300">
-                        {showSetup3D ? 'Ativo' : 'Oculto'}
-                      </span>
-                    </button>
-
-                    {showSetup3D && (
-                      <div className="p-2 rounded-lg border border-white/[0.07] bg-[#12151c] space-y-2">
-                        <div className="grid grid-cols-3 gap-1">
-                          {(
-                            [
-                              { id: 'orbital', label: 'Orbital', Icon: Compass },
-                              { id: 'cockpit', label: 'Painel', Icon: BarChart2 },
-                              { id: 'zen', label: 'Zen', Icon: Activity },
-                            ] as const
-                          ).map(({ id, label, Icon }) => (
-                            <button
-                              key={id}
-                              type="button"
-                              onClick={() => setVisualStyle(id)}
-                              className={`px-2 py-1.5 rounded text-[11px] font-medium inline-flex items-center justify-center gap-1 border ${
-                                visualStyle === id
-                                  ? 'border-sky-500/50 bg-sky-500/20 text-white'
-                                  : 'border-white/[0.07] bg-[#0e1118] text-slate-400 hover:text-white'
-                              }`}
-                            >
-                              <Icon size={11} />
-                              <span>{label}</span>
-                            </button>
-                          ))}
-                        </div>
-                        <div className="grid grid-cols-4 gap-1">
-                          {(Object.keys(TIMER_ACCENT_THEMES) as TimerAccentTheme[]).map((tid) => {
-                            const spec = TIMER_ACCENT_THEMES[tid];
-                            return (
-                              <button
-                                key={tid}
-                                type="button"
-                                onClick={() => setAccentTheme(tid)}
-                                className={`px-1.5 py-1 rounded border text-[10px] flex items-center justify-center gap-1 ${
-                                  accentTheme === tid
-                                    ? 'border-white text-white bg-white/[0.08]'
-                                    : 'border-white/[0.08] text-slate-400 hover:text-white'
-                                }`}
-                              >
-                                <span
-                                  className="w-2 h-2 rounded-sm shrink-0"
-                                  style={{ backgroundColor: spec.primary }}
-                                />
-                                <span>{spec.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setSoundEnabled((v) => !v)}
-                      className="w-full px-2.5 py-2 rounded-lg border border-white/[0.07] bg-[#12151c] hover:bg-white/[0.04] flex items-center justify-between text-slate-200"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        {soundEnabled ? (
-                          <Bell size={13} className="text-blue-400" />
-                        ) : (
-                          <BellOff size={13} className="text-slate-500" />
-                        )}
-                        <span>Alerta sonoro</span>
-                      </span>
-                      <span className="text-[11px] font-mono text-blue-300">
-                        {soundEnabled ? 'Ativo' : 'Mudo'}
-                      </span>
-                    </button>
-                  </div>
-
-                  <div className="pt-2.5 border-t border-white/[0.07] space-y-2.5">
+                {!isRunning && mode === 'pomodoro' && (
+                  <div className="pt-2.5 border-t border-white/[0.07] space-y-2">
                     <div className="text-[11px] font-medium text-slate-400">
                       Tempos Pomodoro (min)
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[10px] text-slate-500 mb-0.5">
-                          Foco
-                        </label>
+                        <label className="block text-[10px] text-slate-500 mb-0.5">Foco</label>
                         <input
                           type="number"
                           min={5}
@@ -2984,594 +2366,617 @@ export default function StudyIntelligentTimer({
                       <span>Troca automática foco/descanso</span>
                     </label>
                   </div>
-                </div>
+                )}
+              </div>
+            )}
+          </div>
+        </header>
+
+        {/* Popovers opcionais acionados pelo menu */}
+        {linkPickerOpen && (
+          <div className="mt-4 rounded-xl border border-white/[0.1] bg-[#16181f] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-white inline-flex items-center gap-1.5">
+                <Link2 size={14} className="text-blue-400" />
+                <span>
+                  {isRunning ? 'Vincular sessão em andamento' : 'Vincular atividade planejada'}
+                </span>
+              </span>
+              <div className="flex items-center gap-2">
+                {((isRunning && activeLinkedActivity && onLinkActiveTimer) ||
+                  (!isRunning && sourceKind === 'activity')) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isRunning && onLinkActiveTimer) {
+                        onLinkActiveTimer({ activityId: null });
+                      } else {
+                        setSourceKind('free');
+                      }
+                      setLinkPickerOpen(false);
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-rose-500/35 bg-rose-500/10 text-[11px] text-rose-200 inline-flex items-center gap-1"
+                  >
+                    <Unlink size={11} />
+                    <span>Desvincular</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLinkPickerOpen(false)}
+                  className="p-1 text-slate-400 hover:text-white"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+
+            <div className="relative">
+              <Search
+                size={13}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+              />
+              <input
+                type="text"
+                value={isRunning ? linkPickerSearch : activitySearch}
+                onChange={(e) =>
+                  isRunning
+                    ? setLinkPickerSearch(e.target.value)
+                    : setActivitySearch(e.target.value)
+                }
+                placeholder="Buscar por assunto ou disciplina..."
+                className="w-full h-8 pl-8 pr-3 rounded-lg bg-[#111319] border border-white/[0.09] text-xs text-white focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <div className="max-h-44 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
+              {(isRunning ? filteredActivePickerActivities : filteredSetupActivities).map(
+                (item) => {
+                  const selected = isRunning
+                    ? activeTimer?.activityId === item.id
+                    : sourceKind === 'activity' && selectedActivity?.id === item.id;
+                  const blockMeta = getStudyBlockMeta(item.blockType);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (isRunning && onLinkActiveTimer) {
+                          onLinkActiveTimer({
+                            activityId: item.id,
+                            disciplineId: item.disciplineId,
+                            planId: item.planId ?? activePlanId ?? null,
+                            blockType: item.blockType,
+                            discipline: item.disciplineName,
+                            subjectTitle: item.subject,
+                            topicItems: getActivityTopics(item).map((t) => t.name),
+                            actionType: blockTypeToActionType(item.blockType),
+                          });
+                        } else {
+                          setSourceKind('activity');
+                          setSelectedActivityId(item.id);
+                          setActionType(blockTypeToActionType(item.blockType));
+                          setFreeDisciplineId(item.disciplineId);
+                          setFreeDiscipline(item.disciplineName);
+                          setFreeSubjectTitle(item.subject);
+                        }
+                        setLinkPickerOpen(false);
+                      }}
+                      className={`text-left p-2.5 rounded-lg border transition-colors flex items-center justify-between gap-2 ${
+                        selected
+                          ? 'border-blue-500/70 bg-blue-500/15'
+                          : 'border-white/[0.07] bg-[#12141a] hover:border-white/[0.2]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-white truncate">
+                          {item.subject}
+                        </div>
+                        <div className="text-[10.5px] text-slate-400 truncate">
+                          {item.disciplineName} · {blockMeta.label}
+                        </div>
+                      </div>
+                      {selected && <Check size={13} className="text-blue-400 shrink-0" />}
+                    </button>
+                  );
+                }
               )}
             </div>
           </div>
+        )}
 
-          {showSetup3D && (
-            <StudyTimerVisualStage
-              isActive={false}
-              isPaused={false}
-              mode={mode}
-              pomodoroPhase="focus"
-              pomodoroCyclesCompleted={0}
-              pomodoroCyclesBeforeLongBreak={pomoCyclesLong}
-              displayTimeText={activeDisplayText}
-              activeSeconds={0}
-              pausedSeconds={0}
-              pauseCount={0}
-              progressRatio={activeProgress3D}
-              title={
-                sourceKind === 'activity' && selectedActivity
-                  ? selectedActivity.subject
-                  : effectiveFreeTopics.length > 0
-                  ? formatTopicsPackageTitle(effectiveFreeTopics)
-                  : selectedFreeDisc?.name ||
-                    freeDiscipline.trim() ||
-                    'Cronômetro'
-              }
-              subtitle={
-                sourceKind === 'activity' && selectedActivity
-                  ? selectedActivity.disciplineName
-                  : selectedFreeDisc?.name ||
-                    freeDiscipline.trim() ||
-                    ACTION_LABELS[actionType]
-              }
-              phaseBadge={activePhaseBadge}
-              hideHeader={true}
-              visualStyle={visualStyle}
-              onChangeVisualStyle={setVisualStyle}
-              accentTheme={accentTheme}
-              onChangeAccentTheme={setAccentTheme}
-              fullscreenFocus={fullscreenFocus}
-              onToggleFullscreen={() => setFullscreenFocus((v) => !v)}
-            />
-          )}
-
-          {/* Barra de início imediato logo abaixo do visor */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl border border-white/[0.08] bg-[#131418]">
-            <button
-              type="button"
-              onClick={handleStartConfigured}
-              disabled={sourceKind === 'activity' && !selectedActivity}
-              className="px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors"
-            >
-              <Play size={14} />
-              <span>
-                {mode === 'stopwatch'
-                  ? 'Iniciar Cronômetro Agora'
-                  : mode === 'pomodoro'
-                  ? `Iniciar Pomodoro (${pomoFocus}/${pomoShortBreak})`
-                  : `Iniciar Meta (${targetMinutes}m)`}
-              </span>
-            </button>
-
+        {isRunning && activeTimer && pauseMenuOpen && !activeTimer.isPaused && (
+          <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#16181f] p-3.5 space-y-2">
+            <div className="flex items-center justify-between text-xs text-slate-300">
+              <span>Motivo da pausa</span>
+              <button
+                type="button"
+                onClick={() => setPauseMenuOpen(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X size={13} />
+              </button>
+            </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              {PAUSE_REASONS.map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() => {
+                    onPauseTimer(reason);
+                    setPauseMenuOpen(false);
+                  }}
+                  className="px-2.5 py-1 rounded-md border border-white/[0.1] bg-[#1d2028] hover:bg-white/[0.07] text-[11px] text-slate-200"
+                >
+                  {reason}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              <input
+                type="text"
+                value={customPauseReason}
+                onChange={(e) => setCustomPauseReason(e.target.value)}
+                placeholder="Outro motivo..."
+                className="flex-1 h-8 px-2.5 rounded bg-[#111319] border border-white/[0.08] text-xs text-white focus:outline-none focus:border-blue-500/60"
+              />
               <button
                 type="button"
                 onClick={() => {
-                  const act = sourceKind === 'activity' ? selectedActivity : null;
-                  const topicItems = buildConfiguredStartTopics();
-                  onStartTimer({
-                    activityId: act?.id ?? null,
-                    disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
-                    blockType: act?.blockType ?? actionTypeToBlockType(actionType),
-                    discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
-                    subjectTitle:
-                      act?.subject ??
-                      (topicItems.length > 0 ? formatTopicsPackageTitle(topicItems) : undefined),
-                    topicItems: topicItems.length > 0 ? topicItems : undefined,
-                    actionType: act ? blockTypeToActionType(act.blockType) : actionType,
-                    mode: 'stopwatch',
-                    targetMinutes: 50,
-                    pomodoroFocusMinutes: 25,
-                    pomodoroShortBreakMinutes: 5,
-                    pomodoroLongBreakMinutes: 15,
-                    pomodoroCyclesBeforeLongBreak: 4,
-                    soundEnabled,
-                    autoStartBreaks: true,
-                  });
+                  onPauseTimer(customPauseReason.trim() || 'Pausa manual');
+                  setCustomPauseReason('');
+                  setPauseMenuOpen(false);
                 }}
-                className="px-3 py-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200 text-xs font-medium inline-flex items-center gap-1.5"
+                className="h-8 px-3 rounded bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium"
               >
-                <Timer size={13} />
-                <span>Livre (00:00)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const act = sourceKind === 'activity' ? selectedActivity : null;
-                  const topicItems = buildConfiguredStartTopics();
-                  onStartTimer({
-                    activityId: act?.id ?? null,
-                    disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
-                    blockType: act?.blockType ?? actionTypeToBlockType(actionType),
-                    discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
-                    subjectTitle:
-                      act?.subject ??
-                      (topicItems.length > 0 ? formatTopicsPackageTitle(topicItems) : undefined),
-                    topicItems: topicItems.length > 0 ? topicItems : undefined,
-                    actionType: act ? blockTypeToActionType(act.blockType) : actionType,
-                    mode: 'pomodoro',
-                    targetMinutes: 25,
-                    pomodoroFocusMinutes: 25,
-                    pomodoroShortBreakMinutes: 5,
-                    pomodoroLongBreakMinutes: 15,
-                    pomodoroCyclesBeforeLongBreak: 4,
-                    soundEnabled,
-                    autoStartBreaks: true,
-                  });
-                }}
-                className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#1b202b] hover:bg-white/[0.07] text-slate-200 text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Flame size={13} className="text-amber-300" />
-                <span>25/5</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const act = sourceKind === 'activity' ? selectedActivity : null;
-                  const topicItems = buildConfiguredStartTopics();
-                  onStartTimer({
-                    activityId: act?.id ?? null,
-                    disciplineId: act?.disciplineId ?? selectedFreeDisc?.id ?? null,
-                    blockType: act?.blockType ?? actionTypeToBlockType(actionType),
-                    discipline: act?.disciplineName ?? (selectedFreeDisc?.name || undefined),
-                    subjectTitle:
-                      act?.subject ??
-                      (topicItems.length > 0 ? formatTopicsPackageTitle(topicItems) : undefined),
-                    topicItems: topicItems.length > 0 ? topicItems : undefined,
-                    actionType: act ? blockTypeToActionType(act.blockType) : actionType,
-                    mode: 'countdown',
-                    targetMinutes: 50,
-                    pomodoroFocusMinutes: 25,
-                    pomodoroShortBreakMinutes: 5,
-                    pomodoroLongBreakMinutes: 15,
-                    pomodoroCyclesBeforeLongBreak: 4,
-                    soundEnabled,
-                    autoStartBreaks: true,
-                  });
-                }}
-                className="px-3 py-2 rounded-lg border border-white/[0.09] bg-[#1b202b] hover:bg-white/[0.07] text-slate-200 text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Hourglass size={13} className="text-sky-300" />
-                <span>50m</span>
+                Pausar
               </button>
             </div>
           </div>
+        )}
 
-          {/* Configuração Estruturada em 3 Blocos Claros */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-6 space-y-2.5">
-              <div className="text-[11px] font-medium text-slate-400">
-                1. Modo de Contagem
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { id: 'pomodoro', label: 'Pomodoro', Icon: Flame, iconCls: 'text-amber-300' },
-                    { id: 'countdown', label: 'Meta Fixa', Icon: Hourglass, iconCls: 'text-sky-300' },
-                    { id: 'stopwatch', label: 'Contagem Livre', Icon: Timer, iconCls: 'text-emerald-300' },
-                  ] as const
-                ).map((m) => {
-                  const ModeIcon = m.Icon;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setMode(m.id)}
-                      className={`px-2.5 py-2.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                        mode === m.id
-                          ? 'border-blue-500/60 bg-blue-500/12 text-white'
-                          : 'border-white/[0.08] bg-[#181a1f] text-slate-300 hover:bg-white/[0.05]'
-                      }`}
-                    >
-                      <ModeIcon size={14} className={m.iconCls} />
-                      <span className="truncate">{m.label}</span>
-                    </button>
-                  );
-                })}
+        {isRunning && activeTimer && confirmCancelOpen && (
+          <div className="mt-4 p-3 rounded-xl border border-rose-500/40 bg-rose-950/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-rose-200">
+              Descartar sessão e apagar {formatClockHms(liveActiveSeconds)} registrados?
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmCancelOpen(false)}
+                className="px-3 py-1.5 rounded-md border border-white/[0.1] bg-[#181a1f] text-slate-200"
+              >
+                Continuar estudando
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmCancelOpen(false);
+                  onCancelTimer();
+                }}
+                className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-medium"
+              >
+                Sim, descartar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isRunning &&
+          activeTimer &&
+          topicSwitcherOpen &&
+          (onSwitchTimerTopic || onAddTimerTopic) && (
+            <div className="mt-4 p-3.5 rounded-xl border border-white/[0.08] bg-[#16181f] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
+                  <Layers size={13} className="text-blue-400" />
+                  <span>Assuntos nesta sessão</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTopicSwitcherOpen(false)}
+                  className="text-slate-400 hover:text-white"
+                >
+                  <X size={13} />
+                </button>
               </div>
 
-              {mode === 'pomodoro' && (
-                <div className="p-3 rounded-lg border border-white/[0.07] bg-[#181a1f] flex flex-wrap items-center gap-1.5">
-                  {POMODORO_PRESETS.map((pr) => {
-                    const active =
-                      pomoFocus === pr.focus &&
-                      pomoShortBreak === pr.short &&
-                      pomoLongBreak === pr.long;
+              {activeTimerTopics.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {activeTimerTopics.map((topicName) => {
+                    const isCurrent =
+                      activeTimer.activeTopic?.trim().toLowerCase() ===
+                      topicName.trim().toLowerCase();
+                    const secs = liveTopicSeconds[topicName] ?? 0;
                     return (
-                      <button
-                        key={pr.id}
-                        type="button"
-                        onClick={() => {
-                          setPomoFocus(pr.focus);
-                          setPomoShortBreak(pr.short);
-                          setPomoLongBreak(pr.long);
-                        }}
-                        className={`px-2.5 py-1.5 rounded-md text-[11px] font-medium border transition-colors ${
-                          active
-                            ? 'border-blue-500/50 bg-blue-600/20 text-blue-200'
-                            : 'border-white/[0.08] bg-[#202020] text-slate-300 hover:bg-white/[0.06]'
+                      <div
+                        key={topicName}
+                        className={`inline-flex items-center rounded-lg border transition-colors ${
+                          isCurrent
+                            ? 'border-blue-500/60 bg-blue-500/15 text-white'
+                            : 'border-white/[0.09] bg-[#1d212b] text-slate-300 hover:border-blue-500/40 hover:text-white'
                         }`}
                       >
-                        {pr.label}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => onSwitchTimerTopic?.(topicName)}
+                          className="px-2.5 py-1.5 text-xs inline-flex items-center gap-2 text-left"
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              isCurrent ? 'bg-blue-400' : 'bg-slate-600'
+                            }`}
+                          />
+                          <span className="font-medium truncate max-w-[180px]">
+                            {topicName}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-300 tabular-nums">
+                            {formatClockHms(secs)}
+                          </span>
+                        </button>
+                        {onRemoveTimerTopic && activeTimerTopics.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveTimerTopic(topicName)}
+                            aria-label={`Remover ${topicName}`}
+                            className="pr-2 pl-0.5 py-1.5 text-slate-500 hover:text-rose-300"
+                          >
+                            <X size={11} />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
               )}
 
-              {mode === 'countdown' && (
-                <div className="p-3 rounded-lg border border-white/[0.07] bg-[#181a1f] flex flex-wrap items-center gap-1.5">
-                  {[25, 45, 50, 60, 90, 120].map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setTargetMinutes(m)}
-                      className={`px-2.5 py-1.5 rounded-md text-[11px] font-mono border ${
-                        targetMinutes === m
-                          ? 'border-blue-500/50 bg-blue-600/20 text-blue-200'
-                          : 'border-white/[0.08] bg-[#202020] text-slate-300'
-                      }`}
-                    >
-                      {m}m
-                    </button>
-                  ))}
+              {onAddTimerTopic && (
+                <div className="flex items-center gap-2">
                   <input
-                    type="number"
-                    min={5}
-                    max={360}
-                    value={targetMinutes}
-                    onChange={(e) =>
-                      setTargetMinutes(Math.max(5, Number(e.target.value) || 50))
-                    }
-                    aria-label="Minutos customizados"
-                    className="w-16 h-7 px-2 rounded bg-[#14161a] border border-white/[0.09] text-xs font-mono text-white ml-auto"
+                    type="text"
+                    value={liveTopicInput}
+                    onChange={(e) => setLiveTopicInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && liveTopicInput.trim()) {
+                        e.preventDefault();
+                        onAddTimerTopic(liveTopicInput, true);
+                        setLiveTopicInput('');
+                      }
+                    }}
+                    placeholder="Novo assunto para contar..."
+                    className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#11141c] border border-white/[0.09] text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
                   />
+                  <button
+                    type="button"
+                    disabled={!liveTopicInput.trim()}
+                    onClick={() => {
+                      if (!liveTopicInput.trim()) return;
+                      onAddTimerTopic(liveTopicInput, true);
+                      setLiveTopicInput('');
+                    }}
+                    className="h-8 px-3 rounded-lg border border-white/[0.1] bg-[#1d212b] hover:bg-white/[0.08] disabled:opacity-35 text-xs font-medium text-slate-200 inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Plus size={12} />
+                    <span>Incluir</span>
+                  </button>
                 </div>
+              )}
+
+              {activeTimerDiscipline &&
+                (activeTimerDiscipline.subjects ?? []).some(
+                  (s) =>
+                    !activeTimerTopics.some(
+                      (t) => t.toLowerCase() === s.trim().toLowerCase()
+                    )
+                ) && (
+                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    {(activeTimerDiscipline.subjects ?? [])
+                      .filter(
+                        (s) =>
+                          !activeTimerTopics.some(
+                            (t) => t.toLowerCase() === s.trim().toLowerCase()
+                          )
+                      )
+                      .slice(0, 6)
+                      .map((sug) => (
+                        <button
+                          key={sug}
+                          type="button"
+                          onClick={() => onAddTimerTopic?.(sug, true)}
+                          className="px-2 py-0.5 rounded border border-white/[0.08] bg-[#11141c] hover:border-blue-500/50 text-[10.5px] text-slate-300"
+                        >
+                          + {sug}
+                        </button>
+                      ))}
+                  </div>
+                )}
+            </div>
+          )}
+
+        {/* 2. Palco Central de Ação (Meio) */}
+        <div className="flex-1 flex flex-col items-center justify-center">
+          <StudyTimerVisualStage
+            isActive={isRunning}
+            isPaused={Boolean(activeTimer?.isPaused)}
+            mode={activeTimer?.mode ?? mode}
+            pomodoroPhase={activeTimer?.pomodoroPhase ?? 'focus'}
+            pomodoroCyclesCompleted={completedCycles}
+            pomodoroCyclesBeforeLongBreak={cycleSlotsCount}
+            displayTimeText={activeDisplayText}
+            activeSeconds={liveActiveSeconds}
+            pausedSeconds={livePausedSeconds}
+            pauseCount={livePauseCount}
+            pauses={activeTimer?.pauses}
+            progressRatio={activeProgress3D}
+            sessionQuestionsDone={sessionQuestionsDone}
+            sessionQuestionsCorrect={sessionQuestionsCorrect}
+            title={stageTitle}
+            subtitle={stageSubtitle}
+            phaseBadge={activePhaseBadge}
+            modeLabel={dialModeLabel}
+            statusLabel={dialStatusLabel}
+            isGoalReached={Boolean(activeTimer?.mode === 'countdown' && isPhaseFinished)}
+            hideHeader={true}
+            visualStyle={visualStyle}
+            onChangeVisualStyle={setVisualStyle}
+            accentTheme={accentTheme}
+            onChangeAccentTheme={setAccentTheme}
+            fullscreenFocus={fullscreenFocus}
+            onToggleFullscreen={() => setFullscreenFocus((v) => !v)}
+            onPause={() => onPauseTimer('Pausa manual')}
+            onResume={onResumeTimer}
+            onAdvancePhase={onAdvancePomodoroPhase}
+            onComplete={onRequestCompleteTimer}
+            onCancel={onCancelTimer}
+            actionSlot={
+              isRunning && activeTimer ? (
+                <div className="flex items-center justify-center gap-2.5">
+                  {activeTimer.isPaused ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPauseMenuOpen(false);
+                        setConfirmCancelOpen(false);
+                        onResumeTimer();
+                      }}
+                      className="px-6 py-2.5 rounded-full border border-white/[0.14] bg-[#1b1e26] hover:bg-white/[0.08] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <Play size={13} />
+                      <span>Retomar</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmCancelOpen(false);
+                        onPauseTimer('Pausa manual');
+                      }}
+                      className="px-6 py-2.5 rounded-full border border-white/[0.12] bg-[#181a20] hover:bg-white/[0.07] text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <Pause size={13} />
+                      <span>Pausar</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmCancelOpen(false);
+                      setFullscreenFocus(false);
+                      onRequestCompleteTimer();
+                    }}
+                    className="px-6 py-2.5 rounded-full border border-white/[0.12] bg-[#181a20] hover:bg-white/[0.07] text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Square size={12} />
+                    <span>Encerrar</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleStartConfigured}
+                  disabled={sourceKind === 'activity' && !selectedActivity}
+                  className="px-7 py-3 rounded-full bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-40 text-white text-sm font-semibold inline-flex items-center gap-2 shadow-lg shadow-blue-600/25 transition-all"
+                >
+                  <Play size={15} fill="currentColor" />
+                  <span>{primaryStartLabel}</span>
+                </button>
+              )
+            }
+          />
+        </div>
+
+        {/* 4. Modo Resumo (Exibido apenas ao finalizar o tempo ou ao clicar no indicador no topo) */}
+        {summaryVisible && (
+          <div className="mb-4 max-w-3xl w-full mx-auto rounded-xl border border-white/[0.08] bg-[#16181f] overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-white/[0.07] flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-200">
+                {isPhaseFinished ? 'Resumo da Sessão Concluída' : 'Resumo da Sessão'}
+              </span>
+              {!isPhaseFinished && (
+                <button
+                  type="button"
+                  onClick={() => setShowSummary(false)}
+                  className="text-[11px] text-slate-400 hover:text-white inline-flex items-center gap-1"
+                >
+                  <X size={12} />
+                  <span>Ocultar</span>
+                </button>
               )}
             </div>
-
-            <div className="lg:col-span-6 space-y-2.5">
-              <div className="text-[11px] font-medium text-slate-400">
-                2. O que está estudando? (opcional — pode escolher depois ao salvar)
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSourceKind('free')}
-                  className={`px-2 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
-                    sourceKind === 'free'
-                      ? 'border-emerald-500/60 bg-emerald-500/12 text-white'
-                      : 'border-white/[0.08] bg-[#181a1f] text-slate-300'
-                  }`}
-                >
-                  <Zap size={13} className="text-emerald-300" />
-                  <span>Tempo Livre / Nova Atividade</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSourceKind('activity')}
-                  className={`px-2 py-2.5 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
-                    sourceKind === 'activity'
-                      ? 'border-sky-500/70 bg-sky-500/15 text-white'
-                      : 'border-white/[0.08] bg-[#181a1f] text-slate-300'
-                  }`}
-                >
-                  <Layers size={13} className="text-sky-300" />
-                  <span>Vincular a Atividade</span>
-                </button>
+            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.07]">
+              <div className="p-3.5">
+                <div className="text-[11px] text-slate-400">Foco Líquido</div>
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="text-lg font-semibold font-mono tabular-nums text-white">
+                    {formatClockHms(liveActiveSeconds)}
+                  </span>
+                  <span className="text-xs font-mono tabular-nums text-blue-400">
+                    {focusEfficiencyPct}%
+                  </span>
+                </div>
               </div>
 
-              {sourceKind === 'activity' && (
-                <div className="p-3 rounded-lg border border-white/[0.07] bg-[#181a1f] space-y-2.5">
-                  {activities.length === 0 ? (
-                    <div className="text-xs text-slate-400">
-                      Nenhuma atividade cadastrada ainda. Use &ldquo;Sessão Livre&rdquo; ou registre
-                      uma atividade na Bancada.
-                    </div>
-                  ) : (
-                    <>
-                      <div className="relative">
-                        <Search
-                          size={12}
-                          className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500"
-                        />
-                        <input
-                          type="text"
-                          value={activitySearch}
-                          onChange={(e) => setActivitySearch(e.target.value)}
-                          placeholder="Buscar atividade programada ou realizada..."
-                          className="w-full h-8 pl-7 pr-2.5 rounded-lg bg-[#14161a] border border-white/[0.09] text-xs text-white focus:outline-none focus:border-sky-500/60"
-                        />
-                      </div>
-
-                      <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
-                        {filteredSetupActivities.map((item) => {
-                          const selected = selectedActivity?.id === item.id;
-                          const disc = activeDisciplines.find(
-                            (d) => d.id === item.disciplineId
-                          );
-                          const colorMeta = getDisciplineColorMeta(disc?.color);
-                          const blockMeta = getStudyBlockMeta(item.blockType);
-                          const isPlanned = !item.actualDate;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedActivityId(item.id);
-                                setActionType(blockTypeToActionType(item.blockType));
-                              }}
-                              className={`w-full text-left p-2.5 rounded-lg border transition-colors flex items-center justify-between gap-2.5 ${
-                                selected
-                                  ? 'border-sky-500/70 bg-sky-500/15'
-                                  : 'border-white/[0.07] bg-[#12151c] hover:border-white/[0.18]'
-                              }`}
-                            >
-                              <div className="min-w-0 space-y-0.5">
-                                <div className="flex items-center gap-1.5">
-                                  <span
-                                    className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`}
-                                  />
-                                  <span className="text-xs font-medium text-white truncate">
-                                    {item.subject}
-                                  </span>
-                                  {isPlanned && (
-                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[9.5px] text-amber-200 inline-flex items-center gap-1 shrink-0">
-                                      <CalendarClock size={9} />
-                                      Programada
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[10.5px] text-slate-400 truncate pl-3.5">
-                                  {item.disciplineName} · {blockMeta.label} ·{' '}
-                                  {item.durationSeconds > 0
-                                    ? formatDurationSeconds(item.durationSeconds)
-                                    : 'Não iniciado'}
-                                </div>
-                              </div>
-                              {selected && (
-                                <Check size={13} className="text-sky-400 shrink-0" />
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
+              <div className="p-3.5">
+                <div className="text-[11px] text-slate-400">Pausas</div>
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="text-lg font-semibold font-mono tabular-nums text-white">
+                    {livePauseCount}
+                  </span>
+                  <span className="text-xs font-mono tabular-nums text-slate-400">
+                    {formatClockHms(livePausedSeconds)}
+                  </span>
                 </div>
-              )}
+              </div>
 
-              {sourceKind === 'free' && (
-                <div className="p-3 rounded-lg border border-white/[0.07] bg-[#181a1f] space-y-2.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {activeDisciplines.length > 0 ? (
-                      <select
-                        value={freeDisciplineId}
-                        onChange={(e) => {
-                          setFreeDisciplineId(e.target.value);
-                          const d = activeDisciplines.find(
-                            (x) => x.id === e.target.value
-                          );
-                          setFreeDiscipline(d?.name ?? '');
-                        }}
-                        className="w-full h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.09] text-xs text-white"
-                      >
-                        <option value="">Selecionar disciplina (opcional)</option>
-                        {activeDisciplines.map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.name}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        type="text"
-                        value={freeDiscipline}
-                        onChange={(e) => setFreeDiscipline(e.target.value)}
-                        placeholder="Matéria (opcional)"
-                        className="w-full h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.09] text-xs text-white"
-                      />
-                    )}
-                    <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        value={freeSubjectTitle}
-                        onChange={(e) => setFreeSubjectTitle(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && freeSubjectTitle.trim()) {
-                            e.preventDefault();
-                            setFreeTopics((prev) =>
-                              normalizeTopicNames([...prev, freeSubjectTitle])
-                            );
-                            setFreeSubjectTitle('');
-                          }
-                        }}
-                        placeholder={
-                          freeTopics.length > 0
-                            ? 'Outro assunto (Enter)...'
-                            : 'Assunto(s) (Enter p/ vários)'
-                        }
-                        className="flex-1 min-w-0 h-8 px-2.5 rounded bg-[#14161a] border border-white/[0.09] text-xs text-white"
-                      />
-                      <button
-                        type="button"
-                        disabled={!freeSubjectTitle.trim()}
-                        onClick={() => {
-                          if (!freeSubjectTitle.trim()) return;
-                          setFreeTopics((prev) =>
-                            normalizeTopicNames([...prev, freeSubjectTitle])
-                          );
-                          setFreeSubjectTitle('');
-                        }}
-                        title="Incluir no pacote de assuntos"
-                        className="h-8 px-2.5 rounded border border-sky-500/35 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-35 text-xs text-sky-200 inline-flex items-center shrink-0"
-                      >
-                        <Plus size={12} />
-                      </button>
-                    </div>
-                  </div>
-                  {freeTopics.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {freeTopics.map((topicName) => (
-                        <span
-                          key={topicName}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-sky-500/40 bg-sky-500/15 text-[11px] text-sky-100"
-                        >
-                          <span>{topicName}</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFreeTopics((prev) =>
-                                prev.filter(
-                                  (t) => t.toLowerCase() !== topicName.toLowerCase()
-                                )
-                              )
-                            }
-                            className="text-sky-300 hover:text-white"
-                          >
-                            <X size={10} />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {(selectedFreeDisc?.subjects ?? []).length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {(selectedFreeDisc?.subjects ?? []).slice(0, 10).map((sug) => {
-                        const selected = freeTopics.some(
-                          (t) => t.toLowerCase() === sug.trim().toLowerCase()
-                        );
-                        return (
-                          <button
-                            key={sug}
-                            type="button"
-                            onClick={() =>
-                              setFreeTopics((prev) => {
-                                const exists = prev.some(
-                                  (t) => t.toLowerCase() === sug.trim().toLowerCase()
-                                );
-                                return exists
-                                  ? prev.filter(
-                                      (t) => t.toLowerCase() !== sug.trim().toLowerCase()
-                                    )
-                                  : normalizeTopicNames([...prev, sug]);
-                              })
-                            }
-                            className={`px-2 py-0.5 rounded border text-[10.5px] inline-flex items-center gap-1 ${
-                              selected
-                                ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
-                                : 'border-white/[0.08] bg-[#12151c] hover:border-sky-500/40 text-slate-300'
-                            }`}
-                          >
-                            {selected && <Check size={9} className="text-sky-300" />}
-                            <span>{sug}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+              <div className="p-3.5">
+                <div className="text-[11px] text-slate-400">Questões na Sessão</div>
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="text-lg font-semibold font-mono tabular-nums text-white">
+                    {sessionQuestionsDone}
+                    <span className="text-xs text-slate-400 font-normal ml-1.5">
+                      ({sessionQuestionsCorrect} acertos)
+                    </span>
+                  </span>
+                  <span className="text-xs font-mono tabular-nums text-emerald-300">
+                    {questionAccuracyPct !== null ? `${questionAccuracyPct}%` : '—'}
+                  </span>
                 </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                {(['estudo', 'revisao', 'pratica', 'retomada'] as const).map((act) => {
-                  const ActIcon = ACTION_GAME_META[act].Icon;
-                  return (
-                    <button
-                      key={act}
-                      type="button"
-                      onClick={() => setActionType(act)}
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 ${
-                        actionType === act
-                          ? 'border-blue-500/50 bg-blue-600/20 text-blue-200'
-                          : 'border-white/[0.08] bg-[#131418] text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      <ActIcon size={12} className={ACTION_GAME_META[act].colorCls} />
-                      <span>{ACTION_LABELS[act]}</span>
-                    </button>
-                  );
-                })}
               </div>
             </div>
           </div>
+        )}
 
-          {/* Resumo de hoje direto na aba do cronômetro */}
-          {todayLoggedActivities.length > 0 && (
-            <div className="p-4 rounded-xl border border-white/[0.07] bg-[#181a1f] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                  <Clock size={14} className="text-emerald-400" />
-                  <span>Registrado hoje ({todayLoggedActivities.length})</span>
-                </div>
-                <span className="text-xs font-mono font-semibold text-emerald-300 tabular-nums">
-                  Total hoje: {formatDurationSeconds(todayTotalSeconds)}
-                </span>
+        {/* 3. Barra de Configuração Flutuante (Rodapé — visível APENAS no Modo Preparação) */}
+        {!isRunning && (
+          <div className="w-full max-w-4xl mx-auto">
+            <div className="rounded-2xl border border-white/[0.08] bg-[#16181f]/95 p-2 sm:px-3 sm:py-2.5 shadow-xl flex flex-wrap md:flex-nowrap items-center gap-2">
+              {/* Tempo */}
+              <div className="min-w-[145px] flex-1 md:flex-none md:w-44">
+                <label className="sr-only" htmlFor="timer-time-select">
+                  Tempo
+                </label>
+                <select
+                  id="timer-time-select"
+                  value={timePresetValue}
+                  onChange={(e) => handleTimePresetChange(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#111319] border border-white/[0.08] text-xs text-slate-200 focus:outline-none focus:border-blue-500/60"
+                >
+                  <option value="pomodoro:25:5:15">Pomodoro 25/5</option>
+                  <option value="pomodoro:50:10:20">Pomodoro 50/10</option>
+                  <option value="pomodoro:45:15:25">Pomodoro 45/15</option>
+                  {mode === 'pomodoro' && !knownTimePresetValues.has(timePresetValue) && (
+                    <option value={timePresetValue}>
+                      Pomodoro {pomoFocus}/{pomoShortBreak}
+                    </option>
+                  )}
+                  <option value="countdown:25">Meta 25m</option>
+                  <option value="countdown:50">Meta 50m</option>
+                  <option value="countdown:60">Meta 60m</option>
+                  <option value="countdown:90">Meta 90m</option>
+                  {mode === 'countdown' && !knownTimePresetValues.has(timePresetValue) && (
+                    <option value={timePresetValue}>Meta {targetMinutes}m</option>
+                  )}
+                  <option value="stopwatch:0">Contagem Livre</option>
+                </select>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {todayLoggedActivities.slice(0, 6).map((item) => {
-                  const disc = activeDisciplines.find((d) => d.id === item.disciplineId);
-                  const colorMeta = getDisciplineColorMeta(disc?.color);
-                  const blockMeta = getStudyBlockMeta(item.blockType);
-                  return (
-                    <div
-                      key={item.id}
-                      className="p-2.5 rounded-lg border border-white/[0.07] bg-[#13161d] flex items-center justify-between gap-2.5"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`} />
-                          <span className="text-xs font-medium text-white truncate">
-                            {item.disciplineName}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-400 truncate pl-3.5">
-                          {item.subject} · {blockMeta.label} ·{' '}
-                          <span className="text-emerald-300 font-mono">
-                            {formatDurationSeconds(item.durationSeconds)}
-                          </span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const topicItems = getActivityTopics(item).map((t) => t.name);
-                          onStartTimer({
-                            activityId: null,
-                            disciplineId: item.disciplineId,
-                            blockType: item.blockType,
-                            discipline: item.disciplineName,
-                            subjectTitle: item.subject,
-                            topicItems: topicItems.length > 0 ? topicItems : undefined,
-                            actionType: blockTypeToActionType(item.blockType),
-                            mode,
-                            targetMinutes,
-                            pomodoroFocusMinutes: pomoFocus,
-                            pomodoroShortBreakMinutes: pomoShortBreak,
-                            pomodoroLongBreakMinutes: pomoLongBreak,
-                            pomodoroCyclesBeforeLongBreak: pomoCyclesLong,
-                            soundEnabled,
-                            autoStartBreaks,
-                          });
-                        }}
-                        title="Iniciar nova contagem nesta disciplina"
-                        className="w-7 h-7 rounded-lg border border-white/[0.09] bg-[#1b202b] hover:bg-blue-600 hover:border-blue-500 text-slate-200 hover:text-white flex items-center justify-center shrink-0 transition-colors"
-                      >
-                        <Play size={12} />
-                      </button>
-                    </div>
-                  );
-                })}
+              {/* Disciplina */}
+              <div className="min-w-[150px] flex-1 md:w-48">
+                <label className="sr-only" htmlFor="timer-discipline-select">
+                  Disciplina
+                </label>
+                {activeDisciplines.length > 0 ? (
+                  <select
+                    id="timer-discipline-select"
+                    value={freeDisciplineId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSourceKind('free');
+                      setFreeDisciplineId(nextId);
+                      const d = activeDisciplines.find((x) => x.id === nextId);
+                      setFreeDiscipline(d?.name ?? '');
+                    }}
+                    className="w-full h-9 px-2.5 rounded-lg bg-[#111319] border border-white/[0.08] text-xs text-slate-200 focus:outline-none focus:border-blue-500/60"
+                  >
+                    <option value="">Disciplina (opcional)</option>
+                    {activeDisciplines.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id="timer-discipline-select"
+                    type="text"
+                    value={freeDiscipline}
+                    onChange={(e) => {
+                      setSourceKind('free');
+                      setFreeDiscipline(e.target.value);
+                    }}
+                    placeholder="Disciplina (opcional)"
+                    className="w-full h-9 px-2.5 rounded-lg bg-[#111319] border border-white/[0.08] text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500/60"
+                  />
+                )}
+              </div>
+
+              {/* Tipo de Estudo */}
+              <div className="min-w-[130px] flex-1 md:flex-none md:w-36">
+                <label className="sr-only" htmlFor="timer-action-select">
+                  Tipo de Estudo
+                </label>
+                <select
+                  id="timer-action-select"
+                  value={actionType}
+                  onChange={(e) =>
+                    setActionType(e.target.value as StudySessionActionType)
+                  }
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#111319] border border-white/[0.08] text-xs text-slate-200 focus:outline-none focus:border-blue-500/60"
+                >
+                  {(['estudo', 'revisao', 'pratica', 'retomada'] as const).map((act) => (
+                    <option key={act} value={act}>
+                      {ACTION_LABELS[act]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Campo de texto curto para Assunto */}
+              <div className="min-w-[170px] flex-[1.4] flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={
+                    sourceKind === 'activity' && selectedActivity
+                      ? selectedActivity.subject
+                      : freeSubjectTitle
+                  }
+                  onChange={(e) => {
+                    if (sourceKind === 'activity') setSourceKind('free');
+                    setFreeSubjectTitle(e.target.value);
+                  }}
+                  placeholder="Assunto (opcional)..."
+                  aria-label="Assunto"
+                  className="w-full h-9 px-3 rounded-lg bg-[#111319] border border-white/[0.08] text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500/60"
+                />
+                {sourceKind === 'activity' && selectedActivity && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSourceKind('free');
+                      setFreeSubjectTitle('');
+                    }}
+                    title="Desvincular atividade"
+                    className="w-8 h-9 rounded-lg border border-white/[0.08] bg-[#111319] text-slate-400 hover:text-white flex items-center justify-center shrink-0"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
             </div>
-          )}
-        </section>
-      )}
+          </div>
+        )}
+      </section>
 
       {pendingCompletion && (
         <PendingCompletionDialog

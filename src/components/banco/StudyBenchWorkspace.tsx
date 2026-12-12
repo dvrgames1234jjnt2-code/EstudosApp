@@ -2,19 +2,21 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
+  ArrowUpRight,
   BarChart3,
+  BookOpen,
   CalendarClock,
-  Check,
   CheckCircle2,
+  Clock,
   Edit3,
-  History,
   ImagePlus,
   Layers,
-  Play,
   Plus,
   RotateCcw,
   Save,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -29,23 +31,18 @@ import {
   getActivityTopics,
   getActivityWeakPoints,
   getDisciplineColorMeta,
-  getMoodMeta,
   getNextAvailableDisciplineColor,
-  getStudyBlockMeta,
   STUDY_BLOCK_OPTIONS,
   type StudyActivityRecord,
   type StudyBlockType,
   type StudyBookCoverStyle,
   type StudyDiscipline,
-  type StudyPlan,
 } from '@/types/studyPlanner';
 import StudyActivityFormModal from './StudyActivityFormModal';
 import StudyDesk3DCarousel from './StudyDesk3DCarousel';
 
 interface StudyBenchWorkspaceProps {
   disciplines: StudyDiscipline[];
-  plans?: StudyPlan[];
-  activePlanId?: string | null;
   activities: StudyActivityRecord[];
   onCreateDiscipline: (input: {
     name: string;
@@ -59,20 +56,13 @@ interface StudyBenchWorkspaceProps {
   }) => Promise<StudyDiscipline | void>;
   onUpdateDiscipline: (id: string, patch: Partial<StudyDiscipline>) => Promise<void>;
   onDeleteDiscipline: (id: string) => Promise<void>;
-  onCreatePlan?: (plan: Partial<StudyPlan>) => Promise<void>;
-  onUpdatePlan?: (planId: string, patch: Partial<StudyPlan>) => Promise<void>;
-  onSetActivePlan?: (planId: string | null) => Promise<void>;
-  onAdvancePlanCycle?: (planId: string) => Promise<void>;
-  onStartNextPlanRound?: (planId: string) => Promise<void>;
   onSaveActivity: (
     activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>
   ) => Promise<StudyActivityRecord | void>;
   onUpdateActivity?: (activityId: string, patch: Partial<StudyActivityRecord>) => Promise<void>;
-  onDeleteActivity: (activityId: string) => Promise<void>;
-  activeTimerActivityId?: string | null;
   onStartTimerForActivity?: (activity: StudyActivityRecord) => void;
   onImportBankDisciplines?: () => Promise<number>;
-  onOpenFullPlanner: () => void;
+  onOpenDisciplineActivities: (opts: { disciplineId: string; subjectHint?: string }) => void;
 }
 
 export default function StudyBenchWorkspace({
@@ -83,11 +73,9 @@ export default function StudyBenchWorkspace({
   onDeleteDiscipline,
   onSaveActivity,
   onUpdateActivity,
-  onDeleteActivity,
-  activeTimerActivityId,
   onStartTimerForActivity,
   onImportBankDisciplines,
-  onOpenFullPlanner,
+  onOpenDisciplineActivities,
 }: StudyBenchWorkspaceProps) {
   const [selectedDisciplineId, setSelectedDisciplineId] = useState<string | null>(null);
   const [editingDisciplineOpen, setEditingDisciplineOpen] = useState(false);
@@ -98,7 +86,7 @@ export default function StudyBenchWorkspace({
   const [chartMetric, setChartMetric] = useState<'time' | 'questions'>('time');
   const [hoveredSliceId, setHoveredSliceId] = useState<string | null>(null);
 
-  // Cadastro rápido de disciplina / assunto
+  // Cadastro rápido de disciplina
   const [showNewDisc, setShowNewDisc] = useState(false);
   const [newDiscName, setNewDiscName] = useState('');
   const [newDiscCode, setNewDiscCode] = useState('');
@@ -108,9 +96,8 @@ export default function StudyBenchWorkspace({
   const [newDiscHideTitle, setNewDiscHideTitle] = useState(false);
   const [discBusy, setDiscBusy] = useState(false);
   const [discError, setDiscError] = useState<string | null>(null);
-  const [newSubjectInput, setNewSubjectInput] = useState('');
 
-  // Rascunhos do painel Editar Matéria
+  // Rascunhos do painel Editar Matéria (capa, cor, identidade)
   const [editName, setEditName] = useState('');
   const [editCode, setEditCode] = useState('');
   const [editCoverStyle, setEditCoverStyle] = useState<StudyBookCoverStyle>('classic');
@@ -120,14 +107,16 @@ export default function StudyBenchWorkspace({
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
-  // Modal melhorado de registro/programação/edição de atividade
+  // Gestão de Tópicos e Pontos Fracos da disciplina selecionada
+  const [newSubjectInput, setNewSubjectInput] = useState('');
+  const [subjectBusy, setSubjectBusy] = useState(false);
+  const [newWeakPointInput, setNewWeakPointInput] = useState('');
+  const [weakPointBusy, setWeakPointBusy] = useState(false);
+  const [panelError, setPanelError] = useState<string | null>(null);
+
+  // Modal unificado de registro/programação de atividade
   const [activityModalOpen, setActivityModalOpen] = useState(false);
   const [activityModalMode, setActivityModalMode] = useState<'completed' | 'planned'>('completed');
-  const [editingActivity, setEditingActivity] = useState<StudyActivityRecord | null>(null);
-
-  // Filtros do histórico (por padrão filtra pela matéria selecionada no carrossel)
-  const [onlySelectedDiscipline, setOnlySelectedDiscipline] = useState(true);
-  const [benchListFilter, setBenchListFilter] = useState<'all' | 'planned' | 'completed'>('all');
 
   const resizeImageFileToDataUrl = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -164,21 +153,19 @@ export default function StudyBenchWorkspace({
     [disciplines]
   );
 
-  const carouselDisciplines = activeDisciplines;
-
   useEffect(() => {
-    if (carouselDisciplines.length === 0) {
+    if (activeDisciplines.length === 0) {
       setSelectedDisciplineId(null);
       return;
     }
-    if (!selectedDisciplineId || !carouselDisciplines.some((d) => d.id === selectedDisciplineId)) {
-      setSelectedDisciplineId(carouselDisciplines[0].id);
+    if (!selectedDisciplineId || !activeDisciplines.some((d) => d.id === selectedDisciplineId)) {
+      setSelectedDisciplineId(activeDisciplines[0].id);
     }
-  }, [carouselDisciplines, selectedDisciplineId]);
+  }, [activeDisciplines, selectedDisciplineId]);
 
   const selectedDiscipline = useMemo(
-    () => carouselDisciplines.find((d) => d.id === selectedDisciplineId) ?? carouselDisciplines[0] ?? null,
-    [carouselDisciplines, selectedDisciplineId]
+    () => activeDisciplines.find((d) => d.id === selectedDisciplineId) ?? activeDisciplines[0] ?? null,
+    [activeDisciplines, selectedDisciplineId]
   );
 
   useEffect(() => {
@@ -190,7 +177,8 @@ export default function StudyBenchWorkspace({
     setEditCoverImageUrl(selectedDiscipline.coverImageUrl ?? '');
     setEditHideCoverTitle(Boolean(selectedDiscipline.hideCoverTitle));
     setEditError(null);
-  }, [selectedDiscipline?.id, editingDisciplineOpen]);
+    setPanelError(null);
+  }, [selectedDiscipline, editingDisciplineOpen]);
 
   const resolvedNewDiscColor = useMemo(() => {
     if (!findDisciplineUsingColor(newDiscColor, activeDisciplines)) {
@@ -276,25 +264,77 @@ export default function StudyBenchWorkspace({
     }
   };
 
-  const handleAddSubjectToSelected = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedDiscipline || !newSubjectInput.trim()) return;
-    setEditError(null);
-    setEditBusy(true);
+  const handleAddSubject = async (e?: React.FormEvent, explicitName?: string) => {
+    if (e) e.preventDefault();
+    if (!selectedDiscipline) return;
+    const raw = (explicitName ?? newSubjectInput).trim();
+    if (!raw) return;
+    setPanelError(null);
+    setSubjectBusy(true);
     try {
-      const next = Array.from(
-        new Set([...(selectedDiscipline.subjects ?? []), newSubjectInput.trim()])
-      );
-      await onUpdateDiscipline(selectedDiscipline.id, { subjects: next });
-      setNewSubjectInput('');
+      const current = selectedDiscipline.subjects ?? [];
+      if (current.some((s) => s.trim().toLowerCase() === raw.toLowerCase())) {
+        if (!explicitName) setNewSubjectInput('');
+        return;
+      }
+      await onUpdateDiscipline(selectedDiscipline.id, { subjects: [...current, raw] });
+      if (!explicitName) setNewSubjectInput('');
     } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'Erro ao incluir assunto.');
+      setPanelError(err instanceof Error ? err.message : 'Erro ao incluir tópico.');
     } finally {
-      setEditBusy(false);
+      setSubjectBusy(false);
     }
   };
 
+  const handleRemoveSubject = async (subjectToRemove: string) => {
+    if (!selectedDiscipline) return;
+    setPanelError(null);
+    setSubjectBusy(true);
+    try {
+      const next = (selectedDiscipline.subjects ?? []).filter((s) => s !== subjectToRemove);
+      await onUpdateDiscipline(selectedDiscipline.id, { subjects: next });
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Erro ao remover tópico.');
+    } finally {
+      setSubjectBusy(false);
+    }
+  };
 
+  const handleAddWeakPoint = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedDiscipline) return;
+    const raw = newWeakPointInput.trim();
+    if (!raw) return;
+    setPanelError(null);
+    setWeakPointBusy(true);
+    try {
+      const current = selectedDiscipline.weakPoints ?? [];
+      if (current.some((w) => w.trim().toLowerCase() === raw.toLowerCase())) {
+        setNewWeakPointInput('');
+        return;
+      }
+      await onUpdateDiscipline(selectedDiscipline.id, { weakPoints: [...current, raw] });
+      setNewWeakPointInput('');
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Erro ao incluir ponto fraco.');
+    } finally {
+      setWeakPointBusy(false);
+    }
+  };
+
+  const handleRemoveWeakPoint = async (weakPointToRemove: string) => {
+    if (!selectedDiscipline) return;
+    setPanelError(null);
+    setWeakPointBusy(true);
+    try {
+      const next = (selectedDiscipline.weakPoints ?? []).filter((w) => w !== weakPointToRemove);
+      await onUpdateDiscipline(selectedDiscipline.id, { weakPoints: next });
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Erro ao remover ponto fraco.');
+    } finally {
+      setWeakPointBusy(false);
+    }
+  };
 
   const handleImportFromBank = async () => {
     if (!onImportBankDisciplines || importingBank) return;
@@ -310,49 +350,11 @@ export default function StudyBenchWorkspace({
   };
 
   const openNewActivityForm = (mode: 'completed' | 'planned' = 'completed') => {
-    setEditingActivity(null);
     setActivityModalMode(mode);
     setActivityModalOpen(true);
   };
 
-  const openEditActivityForm = (act: StudyActivityRecord) => {
-    setEditingActivity(act);
-    setActivityModalMode(act.actualDate ? 'completed' : 'planned');
-    setActivityModalOpen(true);
-  };
-
   const todayKey = useMemo(() => formatLocalDateKey(new Date()), []);
-
-  const filteredActivities = useMemo(() => {
-    return activities.filter((a) => {
-      if (onlySelectedDiscipline && selectedDiscipline && a.disciplineId !== selectedDiscipline.id) {
-        return false;
-      }
-      return true;
-    });
-  }, [activities, onlySelectedDiscipline, selectedDiscipline]);
-
-  const plannedBenchActivities = useMemo(
-    () =>
-      filteredActivities
-        .filter((a) => !a.actualDate)
-        .sort((a, b) => (a.plannedDate || '9999-12-31').localeCompare(b.plannedDate || '9999-12-31')),
-    [filteredActivities]
-  );
-
-  const completedBenchActivities = useMemo(
-    () =>
-      filteredActivities
-        .filter((a) => Boolean(a.actualDate))
-        .sort((a, b) => (b.actualDate || '').localeCompare(a.actualDate || '')),
-    [filteredActivities]
-  );
-
-  const displayedBenchActivities = useMemo(() => {
-    if (benchListFilter === 'planned') return plannedBenchActivities;
-    if (benchListFilter === 'completed') return completedBenchActivities;
-    return filteredActivities;
-  }, [benchListFilter, filteredActivities, plannedBenchActivities, completedBenchActivities]);
 
   const comparativeRows = useMemo(() => {
     const map = new Map<
@@ -369,7 +371,7 @@ export default function StudyBenchWorkspace({
       }
     >();
 
-    for (const d of carouselDisciplines) {
+    for (const d of activeDisciplines) {
       map.set(d.id, {
         id: d.id,
         name: d.name,
@@ -409,7 +411,7 @@ export default function StudyBenchWorkspace({
         avgFocus: r.sessions > 0 ? Number((r.focusSum / r.sessions).toFixed(1)) : 0,
       }))
       .sort((a, b) => b.seconds - a.seconds);
-  }, [activities, carouselDisciplines, disciplines]);
+  }, [activities, activeDisciplines, disciplines]);
 
   const donutData = useMemo(() => {
     const totalValue = comparativeRows.reduce(
@@ -482,46 +484,164 @@ export default function StudyBenchWorkspace({
     return { streak, last7, totalAllSec, totalAllQuestions };
   }, [activities, todayKey]);
 
-  const metrics = useMemo(() => {
-    let totalSec = 0;
-    let totalQuestions = 0;
-    let completedCount = 0;
-    let plannedCount = 0;
-    const uniqueDays = new Set<string>();
-    const byBlock: Record<StudyBlockType, number> = {
-      revisao: 0,
-      estudo: 0,
-      questoes: 0,
-      retomada: 0,
+  // Métricas, horas por bloco, tópicos e pontos fracos da disciplina selecionada
+  const selectedDisciplineInsight = useMemo(() => {
+    if (!selectedDiscipline) return null;
+
+    const discActivities = activities.filter((a) => a.disciplineId === selectedDiscipline.id);
+    const completed = discActivities.filter((a) => Boolean(a.actualDate));
+    const planned = discActivities.filter((a) => !a.actualDate);
+
+    let totalSeconds = 0;
+    let plannedSeconds = 0;
+    let questionsDone = 0;
+    let questionsCorrect = 0;
+    let focusSum = 0;
+
+    const blockBreakdown: Record<StudyBlockType, { seconds: number; sessions: number }> = {
+      estudo: { seconds: 0, sessions: 0 },
+      revisao: { seconds: 0, sessions: 0 },
+      questoes: { seconds: 0, sessions: 0 },
+      retomada: { seconds: 0, sessions: 0 },
     };
 
-    for (const a of activities) {
-      if (a.actualDate) {
-        completedCount += 1;
+    const topicMap = new Map<
+      string,
+      {
+        name: string;
+        seconds: number;
+        sessions: number;
+        revisions: number;
+        plannedCount: number;
+        lastDate: string;
+        saved: boolean;
+      }
+    >();
+
+    for (const savedTopic of selectedDiscipline.subjects ?? []) {
+      const clean = savedTopic.trim();
+      if (!clean) continue;
+      topicMap.set(clean.toLowerCase(), {
+        name: clean,
+        seconds: 0,
+        sessions: 0,
+        revisions: 0,
+        plannedCount: 0,
+        lastDate: '',
+        saved: true,
+      });
+    }
+
+    const weakPointCounts = new Map<string, number>();
+
+    for (const act of discActivities) {
+      const isDone = Boolean(act.actualDate);
+      const dur = Math.max(0, act.durationSeconds || 0);
+      const topics = getActivityTopics(act);
+
+      if (isDone) {
+        totalSeconds += dur;
+        questionsDone += Math.max(0, act.questionsDone || 0);
+        questionsCorrect += Math.max(0, act.questionsCorrect || 0);
+        focusSum += act.focus || 3;
+
+        // Distribuição precisa de horas e sessões por bloco
+        if (topics.length > 0 && topics.some((t) => t.durationSeconds > 0)) {
+          let attributedSec = 0;
+          const blocksSeenInAct = new Set<StudyBlockType>();
+          for (const t of topics) {
+            const b = t.blockType ?? act.blockType;
+            const tSec = Math.max(0, t.durationSeconds || 0);
+            blockBreakdown[b].seconds += tSec;
+            attributedSec += tSec;
+            blocksSeenInAct.add(b);
+          }
+          if (dur > attributedSec) {
+            blockBreakdown[act.blockType].seconds += dur - attributedSec;
+          }
+          for (const b of blocksSeenInAct) {
+            blockBreakdown[b].sessions += 1;
+          }
+        } else {
+          blockBreakdown[act.blockType].seconds += dur;
+          blockBreakdown[act.blockType].sessions += 1;
+        }
       } else {
-        plannedCount += 1;
+        plannedSeconds += dur;
+      }
+
+      // Contagem de pontos fracos nas atividades da disciplina
+      for (const wp of getActivityWeakPoints(act)) {
+        const key = wp.trim().toLowerCase();
+        if (!key) continue;
+        weakPointCounts.set(key, (weakPointCounts.get(key) || 0) + 1);
+      }
+
+      // Acumulado por tópico
+      const topicEntries =
+        topics.length > 0
+          ? topics
+          : act.subject.trim()
+          ? [{ name: act.subject.trim(), durationSeconds: dur, blockType: act.blockType }]
+          : [];
+
+      const singleTopic = topicEntries.length === 1;
+      for (const t of topicEntries) {
+        const cleanName = t.name.trim();
+        if (!cleanName) continue;
+        const key = cleanName.toLowerCase();
+        const existing = topicMap.get(key) ?? {
+          name: cleanName,
+          seconds: 0,
+          sessions: 0,
+          revisions: 0,
+          plannedCount: 0,
+          lastDate: '',
+          saved: false,
+        };
+        if (isDone) {
+          existing.sessions += 1;
+          if ((t.blockType ?? act.blockType) === 'revisao') {
+            existing.revisions += 1;
+          }
+          const topicSec =
+            t.durationSeconds > 0 ? t.durationSeconds : singleTopic ? dur : 0;
+          existing.seconds += topicSec;
+          const actDate = act.actualDate || '';
+          if (actDate > existing.lastDate) existing.lastDate = actDate;
+        } else {
+          existing.plannedCount += 1;
+        }
+        topicMap.set(key, existing);
       }
     }
 
-    for (const a of filteredActivities) {
-      if (a.actualDate) {
-        totalSec += a.durationSeconds || 0;
-        totalQuestions += a.questionsDone || 0;
-        uniqueDays.add(a.actualDate);
-      }
-      byBlock[a.blockType] = (byBlock[a.blockType] || 0) + 1;
-    }
+    const topicRows = Array.from(topicMap.values()).sort((a, b) => {
+      if (b.seconds !== a.seconds) return b.seconds - a.seconds;
+      if (b.sessions !== a.sessions) return b.sessions - a.sessions;
+      if (a.saved !== b.saved) return a.saved ? -1 : 1;
+      return a.name.localeCompare(b.name, 'pt-BR');
+    });
+
+    const accuracyPct =
+      questionsDone > 0 ? Math.round((questionsCorrect / questionsDone) * 100) : null;
+    const avgFocus =
+      completed.length > 0 ? Number((focusSum / completed.length).toFixed(1)) : null;
 
     return {
-      totalSec,
-      totalQuestions,
-      sessions: filteredActivities.length,
-      completedCount,
-      plannedCount,
-      frequencyDays: uniqueDays.size,
-      byBlock,
+      totalSeconds,
+      plannedSeconds,
+      completedCount: completed.length,
+      plannedCount: planned.length,
+      questionsDone,
+      questionsCorrect,
+      accuracyPct,
+      avgFocus,
+      blockBreakdown,
+      topicRows,
+      weakPointCounts,
     };
-  }, [activities, filteredActivities]);
+  }, [selectedDiscipline, activities]);
 
   const focusedSegment = useMemo(
     () =>
@@ -531,36 +651,34 @@ export default function StudyBenchWorkspace({
 
   // Painel à direita do carrossel: Desempenho Comparativo (Gráfico Rosca Animado)
   const comparativeDonutPanel = (
-    <section className="card-editorial p-5 flex flex-col justify-between h-full min-h-[430px] sm:min-h-[500px] gap-3.5">
+    <section className="card-editorial p-5 flex flex-col justify-between h-full min-h-[410px] sm:min-h-[460px] gap-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <BarChart3 size={14} className="text-sky-400/90" />
           <h3 className="text-sm font-light tracking-tight text-white">Desempenho Comparativo</h3>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <div className="inline-flex rounded-lg bg-[#090e1a] border border-white/[0.12] border-b-2 p-0.5 text-[10px]">
-            <button
-              type="button"
-              onClick={() => setChartMetric('time')}
-              className={`px-2 py-0.5 rounded-md font-light transition-colors ${
-                chartMetric === 'time' ? 'bg-blue-600/90 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Tempo
-            </button>
-            <button
-              type="button"
-              onClick={() => setChartMetric('questions')}
-              className={`px-2 py-0.5 rounded-md font-light transition-colors ${
-                chartMetric === 'questions'
-                  ? 'bg-blue-600/90 text-white'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Questões
-            </button>
-          </div>
+        <div className="inline-flex rounded-lg bg-[#090e1a] border border-white/[0.12] p-0.5 text-[10px] shrink-0">
+          <button
+            type="button"
+            onClick={() => setChartMetric('time')}
+            className={`px-2.5 py-0.5 rounded-md font-light transition-colors whitespace-nowrap ${
+              chartMetric === 'time' ? 'bg-blue-600/90 text-white' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            Tempo
+          </button>
+          <button
+            type="button"
+            onClick={() => setChartMetric('questions')}
+            className={`px-2.5 py-0.5 rounded-md font-light transition-colors whitespace-nowrap ${
+              chartMetric === 'questions'
+                ? 'bg-blue-600/90 text-white'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            Questões
+          </button>
         </div>
       </div>
 
@@ -570,28 +688,7 @@ export default function StudyBenchWorkspace({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-2 text-center rounded-xl bg-[#090e1a]/80 border border-white/[0.06] px-2.5 py-2.5">
-            <div>
-              <span className="block text-[9px] uppercase tracking-[0.14em] text-slate-500">Tempo</span>
-              <span className="text-xs font-mono font-light text-white">
-                {formatDurationSeconds(weeklySummary.totalAllSec)}
-              </span>
-            </div>
-            <div>
-              <span className="block text-[9px] uppercase tracking-[0.14em] text-slate-500">Questões</span>
-              <span className="text-xs font-mono font-light text-emerald-300">
-                {weeklySummary.totalAllQuestions}
-              </span>
-            </div>
-            <div>
-              <span className="block text-[9px] uppercase tracking-[0.14em] text-slate-500">Sequência</span>
-              <span className="text-xs font-mono font-light text-amber-300">
-                {weeklySummary.streak} {weeklySummary.streak === 1 ? 'dia' : 'dias'}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-center py-0.5">
+          <div className="flex items-center justify-center py-1">
             <div className="relative w-44 h-44 flex items-center justify-center group">
               <svg
                 viewBox="0 0 200 200"
@@ -634,12 +731,12 @@ export default function StudyBenchWorkspace({
                     <span className="text-[10px] uppercase tracking-wider text-slate-400 truncate max-w-[96px]">
                       {focusedSegment.name}
                     </span>
-                    <span className="text-base font-bold text-white font-mono">
+                    <span className="text-base font-bold text-white font-mono tabular-nums">
                       {chartMetric === 'time'
                         ? formatDurationSeconds(focusedSegment.seconds)
                         : `${focusedSegment.questionsDone} q`}
                     </span>
-                    <span className="text-[11px] font-semibold text-sky-300">
+                    <span className="text-[11px] font-semibold text-sky-300 font-mono tabular-nums">
                       {focusedSegment.pct}%
                     </span>
                   </>
@@ -648,7 +745,7 @@ export default function StudyBenchWorkspace({
                     <span className="text-[10px] uppercase tracking-wider text-slate-400">
                       {chartMetric === 'time' ? 'Tempo total' : 'Questões'}
                     </span>
-                    <span className="text-base font-bold text-white font-mono">
+                    <span className="text-base font-bold text-white font-mono tabular-nums">
                       {chartMetric === 'time'
                         ? formatDurationSeconds(donutData.totalValue)
                         : donutData.totalValue}
@@ -662,7 +759,7 @@ export default function StudyBenchWorkspace({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1 max-h-28">
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-1 pr-1 max-h-36">
             {donutData.segments.map((seg) => {
               const isSelected = seg.id === selectedDiscipline?.id;
               return (
@@ -684,12 +781,10 @@ export default function StudyBenchWorkspace({
                       style={{ backgroundColor: seg.hex }}
                     />
                     <span className="font-medium text-white truncate">{seg.name}</span>
-                    <span className="font-semibold text-sky-300 shrink-0">{seg.pct}%</span>
+                    <span className="font-mono tabular-nums text-sky-300 shrink-0">{seg.pct}%</span>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-slate-200">
-                      {formatDurationSeconds(seg.seconds)}
-                    </span>
+                  <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
+                    <span className="text-slate-200">{formatDurationSeconds(seg.seconds)}</span>
                     <span className="text-indigo-300">{seg.questionsDone}q</span>
                   </div>
                 </button>
@@ -698,9 +793,12 @@ export default function StudyBenchWorkspace({
           </div>
 
           {/* Mini evolução dos últimos 7 dias */}
-          <div className="pt-1 border-t border-white/[0.06] flex items-center justify-between gap-2">
-            <span className="text-[10px] text-slate-400 shrink-0">Últimos 7 dias</span>
-            <svg viewBox="0 0 140 24" className="w-36 h-6 overflow-visible">
+          <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2">
+            <span className="text-[10px] text-slate-400 shrink-0">
+              Últimos 7 dias · {weeklySummary.streak}{' '}
+              {weeklySummary.streak === 1 ? 'dia' : 'dias'} seguidos
+            </span>
+            <svg viewBox="0 0 140 24" className="w-32 h-6 overflow-visible shrink-0">
               {(() => {
                 const maxM = Math.max(10, ...weeklySummary.last7.map((d) => d.minutes));
                 const pts = weeklySummary.last7
@@ -735,66 +833,93 @@ export default function StudyBenchWorkspace({
     </section>
   );
 
+  const selectedColorMeta = selectedDiscipline
+    ? getDisciplineColorMeta(selectedDiscipline.color)
+    : null;
+
   return (
     <div className="space-y-5">
-      {/* ── BARRA COMPACTA DE DISCIPLINAS & ATIVIDADES ── */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 card-editorial px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#080d1a] border border-white/[0.12] border-b-2 px-3 py-1 text-xs font-light text-slate-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+      {/* ── BARRA COMPACTA DE BANCADA & DISCIPLINAS ── */}
+      <div className="flex flex-wrap items-center justify-between gap-3 card-editorial px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
+          <div className="text-xs font-light text-slate-300 font-mono tabular-nums flex items-center gap-1.5">
+            <BookOpen size={13} className="text-sky-400 shrink-0" />
             <span>{activeDisciplines.length} disciplinas</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setDiscError(null);
-              setNewDiscColor(getNextAvailableDisciplineColor(activeDisciplines));
-              setShowNewDisc((v) => !v);
-            }}
-            className="btn-carton px-2.5 py-1.5 bg-white/[0.03] hover:bg-white/[0.07] text-xs font-light text-slate-200 inline-flex items-center gap-1"
-          >
-            <Plus size={12} />
-            Disciplina
-          </button>
-          {selectedDiscipline && (
+            <span className="text-slate-600">·</span>
+            <span>{formatDurationSeconds(weeklySummary.totalAllSec)}</span>
+            <span className="text-slate-600">·</span>
+            <span>{weeklySummary.totalAllQuestions} questões</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setEditingDisciplineOpen((v) => !v)}
-              className={`btn-carton px-2.5 py-1.5 text-xs font-light inline-flex items-center gap-1.5 ${
-                editingDisciplineOpen
-                  ? 'border-blue-400/60 bg-blue-600/80 text-white'
+              onClick={() => {
+                setDiscError(null);
+                setNewDiscColor(getNextAvailableDisciplineColor(activeDisciplines));
+                setShowNewDisc((v) => !v);
+              }}
+              className={`btn-carton px-2.5 py-1.5 text-xs font-light inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                showNewDisc
+                  ? 'border-sky-400/50 bg-sky-600/25 text-sky-200'
                   : 'bg-white/[0.03] hover:bg-white/[0.07] text-slate-200'
               }`}
             >
-              <Edit3 size={12} />
-              Editar matéria
+              <Plus size={12} />
+              Disciplina
             </button>
-          )}
-          {archivedDisciplines.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowArchivedList((v) => !v)}
-              className={`btn-carton px-2.5 py-1.5 text-xs font-light inline-flex items-center gap-1.5 ${
-                showArchivedList
-                  ? 'border-amber-500/60 bg-amber-500/20 text-amber-200'
-                  : 'bg-white/[0.03] hover:bg-white/[0.07] text-amber-300'
-              }`}
-            >
-              <Archive size={12} />
-              Arquivadas ({archivedDisciplines.length})
-            </button>
-          )}
+
+            {selectedDiscipline && (
+              <button
+                type="button"
+                onClick={() => setEditingDisciplineOpen((v) => !v)}
+                className={`btn-carton px-2.5 py-1.5 text-xs font-light inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                  editingDisciplineOpen
+                    ? 'border-blue-400/60 bg-blue-600/80 text-white'
+                    : 'bg-white/[0.03] hover:bg-white/[0.07] text-slate-200'
+                }`}
+              >
+                <Edit3 size={12} />
+                Editar matéria
+              </button>
+            )}
+
+            {archivedDisciplines.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowArchivedList((v) => !v)}
+                className={`btn-carton px-2.5 py-1.5 text-xs font-light inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                  showArchivedList
+                    ? 'border-amber-500/60 bg-amber-500/20 text-amber-200'
+                    : 'bg-white/[0.03] hover:bg-white/[0.07] text-amber-300'
+                }`}
+              >
+                <Archive size={12} />
+                Arquivadas ({archivedDisciplines.length})
+              </button>
+            )}
+          </div>
         </div>
 
         {activeDisciplines.length > 0 && (
-          <button
-            type="button"
-            onClick={() => openNewActivityForm('completed')}
-            className="btn-carton px-3 py-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-xs font-light text-emerald-200 inline-flex items-center gap-1.5"
-          >
-            <Plus size={12} />
-            Nova Atividade
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => openNewActivityForm('planned')}
+              className="btn-carton px-2.5 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/40 text-xs font-light text-amber-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+            >
+              <CalendarClock size={12} />
+              Programar
+            </button>
+            <button
+              type="button"
+              onClick={() => openNewActivityForm('completed')}
+              className="btn-carton px-3 py-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-xs font-light text-emerald-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Plus size={12} />
+              Registrar Atividade
+            </button>
+          </div>
         )}
       </div>
 
@@ -966,7 +1091,7 @@ export default function StudyBenchWorkspace({
         </form>
       )}
 
-      {/* ── MODAL/PAINEL DE EDIÇÃO DA MATÉRIA (SÓ APARECE AO CLICAR EM EDITAR MATÉRIA) ── */}
+      {/* ── PAINEL DE EDIÇÃO DA MATÉRIA (CAPA, IDENTIDADE, ARQUIVO/EXCLUSÃO) ── */}
       {editingDisciplineOpen && selectedDiscipline && (
         <section className="rounded-xl bg-[#131a29] border border-blue-500/40 p-5 space-y-4">
           <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] pb-2.5">
@@ -986,8 +1111,8 @@ export default function StudyBenchWorkspace({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <form onSubmit={handleSaveDisciplineEdits} className="space-y-3">
+          <form onSubmit={handleSaveDisciplineEdits} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+            <div className="md:col-span-6 space-y-3">
               <div className="grid grid-cols-12 gap-2">
                 <div className="col-span-8">
                   <label className="block text-[10px] text-slate-400 mb-1">Nome da matéria</label>
@@ -1058,103 +1183,62 @@ export default function StudyBenchWorkspace({
                   </div>
                 </div>
               </div>
+            </div>
 
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="px-2.5 py-1.5 rounded-lg border border-white/[0.1] bg-[#0c1322] hover:bg-white/[0.05] text-[11px] text-slate-200 inline-flex items-center gap-1.5 cursor-pointer">
-                    <ImagePlus size={12} />
-                    <span>Enviar imagem na capa</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        const dataUrl = await resizeImageFileToDataUrl(file);
-                        setEditCoverImageUrl(dataUrl);
-                      }}
-                    />
-                  </label>
-                  {editCoverImageUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setEditCoverImageUrl('')}
-                      className="text-[11px] text-rose-300 hover:text-rose-200"
-                    >
-                      Remover imagem
-                    </button>
-                  )}
-                </div>
-                <input
-                  type="url"
-                  value={editCoverImageUrl.startsWith('data:') ? '' : editCoverImageUrl}
-                  onChange={(e) => setEditCoverImageUrl(e.target.value)}
-                  placeholder="Ou cole a URL da imagem para atualizar a capa..."
-                  className="w-full rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1.5 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={editHideCoverTitle}
-                      onChange={(e) => setEditHideCoverTitle(e.target.checked)}
-                      className="rounded border-white/20 bg-[#0c1322] text-blue-600 focus:ring-0"
-                    />
-                    <span>Ocultar nome da matéria na capa</span>
-                  </label>
+            <div className="md:col-span-6 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="px-2.5 py-1.5 rounded-lg border border-white/[0.1] bg-[#0c1322] hover:bg-white/[0.05] text-[11px] text-slate-200 inline-flex items-center gap-1.5 cursor-pointer">
+                  <ImagePlus size={12} />
+                  <span>Enviar imagem na capa</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const dataUrl = await resizeImageFileToDataUrl(file);
+                      setEditCoverImageUrl(dataUrl);
+                    }}
+                  />
+                </label>
+                {editCoverImageUrl && (
                   <button
-                    type="submit"
-                    disabled={editBusy}
-                    className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white inline-flex items-center gap-1.5"
+                    type="button"
+                    onClick={() => setEditCoverImageUrl('')}
+                    className="text-[11px] text-rose-300 hover:text-rose-200"
                   >
-                    <Save size={12} />
-                    {editBusy ? 'Salvando...' : 'Salvar alterações'}
+                    Remover imagem
                   </button>
-                </div>
-                {editError && <p className="text-xs text-rose-400">{editError}</p>}
+                )}
               </div>
-            </form>
-
-            <div className="space-y-3">
-              <form onSubmit={handleAddSubjectToSelected} className="flex gap-2">
-                <input
-                  type="text"
-                  value={newSubjectInput}
-                  onChange={(e) => setNewSubjectInput(e.target.value)}
-                  placeholder="Novo assunto da disciplina..."
-                  className="flex-1 min-w-0 rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1.5 text-xs text-white focus:outline-none"
-                />
+              <input
+                type="url"
+                value={editCoverImageUrl.startsWith('data:') ? '' : editCoverImageUrl}
+                onChange={(e) => setEditCoverImageUrl(e.target.value)}
+                placeholder="Ou cole a URL da imagem para atualizar a capa..."
+                className="w-full rounded-lg bg-[#0c1322] border border-white/[0.1] px-2.5 py-1.5 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={editHideCoverTitle}
+                    onChange={(e) => setEditHideCoverTitle(e.target.checked)}
+                    className="rounded border-white/20 bg-[#0c1322] text-blue-600 focus:ring-0"
+                  />
+                  <span>Ocultar nome da matéria na capa</span>
+                </label>
                 <button
                   type="submit"
                   disabled={editBusy}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white"
+                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-medium text-white inline-flex items-center gap-1.5"
                 >
-                  Incluir
+                  <Save size={12} />
+                  {editBusy ? 'Salvando...' : 'Salvar alterações'}
                 </button>
-              </form>
-
-              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-                {(selectedDiscipline.subjects ?? []).map((sub) => (
-                  <span
-                    key={sub}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0c1322] border border-white/[0.08] text-[11px] text-slate-300"
-                  >
-                    {sub}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateDiscipline(selectedDiscipline.id, {
-                          subjects: (selectedDiscipline.subjects ?? []).filter((s) => s !== sub),
-                        })
-                      }
-                      className="text-slate-500 hover:text-rose-400"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
               </div>
+              {editError && <p className="text-xs text-rose-400">{editError}</p>}
 
               <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
                 <button
@@ -1189,13 +1273,13 @@ export default function StudyBenchWorkspace({
                 </button>
               </div>
             </div>
-          </div>
+          </form>
         </section>
       )}
 
-      {/* ── BANCADA COM CARROSSEL + DESEMPENHO COMPARATIVO À DIREITA ── */}
+      {/* ── BANCADA 3D + DESEMPENHO COMPARATIVO ── */}
       <StudyDesk3DCarousel
-        disciplines={carouselDisciplines}
+        disciplines={activeDisciplines}
         selectedDisciplineId={selectedDiscipline?.id ?? null}
         onSelectDiscipline={(id) => setSelectedDisciplineId(id)}
         cycleCurrentDisciplineId={null}
@@ -1228,361 +1312,322 @@ export default function StudyBenchWorkspace({
         }
       />
 
-      {/* ── LINHA INFERIOR: HISTÓRICO & PROGRAMADAS (7 COLS) + RESUMO GERAL (5 COLS) ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <section className="lg:col-span-7 card-editorial p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <History size={15} className="text-amber-300/90" />
-              <h3 className="text-sm font-light tracking-tight text-white">
-                {benchListFilter === 'planned'
-                  ? 'Atividades Programadas'
-                  : benchListFilter === 'completed'
-                  ? 'Atividades Realizadas'
-                  : 'Histórico Recente'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setOnlySelectedDiscipline((v) => !v)}
-                className="text-[11px] font-light px-2.5 py-0.5 rounded-full border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 transition-colors"
-              >
-                {onlySelectedDiscipline && selectedDiscipline
-                  ? selectedDiscipline.name
-                  : 'Todas'}
-              </button>
+      {/* ── PAINEL UNIFICADO DA DISCIPLINA SELECIONADA (ATIVIDADES, HORAS, TÓPICOS E PONTOS FRACOS) ── */}
+      {selectedDiscipline && selectedDisciplineInsight && (
+        <section className="card-editorial p-5 sm:p-6 space-y-6">
+          {/* Cabeçalho da disciplina selecionada na bancada */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.07]">
+            <div className="flex items-center gap-3 min-w-0">
+              <span
+                className={`w-3 h-3 rounded-full shrink-0 ${selectedColorMeta?.dotCls ?? 'bg-sky-400'}`}
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-lg font-medium tracking-tight text-white truncate">
+                    {selectedDiscipline.name}
+                  </h2>
+                  {selectedDiscipline.code && (
+                    <span className="text-[11px] font-mono uppercase tracking-[0.12em] text-amber-300/90">
+                      {selectedDiscipline.code}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs font-light text-slate-400">
+                  Horas acumuladas, distribuição por bloco, tópicos e pontos fracos desta matéria.
+                </p>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
-              {activeDisciplines.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => openNewActivityForm('planned')}
-                    className="btn-carton px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/40 text-xs font-light text-amber-200 inline-flex items-center gap-1"
-                  >
-                    <CalendarClock size={12} />
-                    Programar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openNewActivityForm('completed')}
-                    className="btn-carton px-2.5 py-1 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/40 text-xs font-light text-emerald-200 inline-flex items-center gap-1"
-                  >
-                    <Plus size={12} />
-                    Registrar
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={onOpenFullPlanner}
-                className="text-xs font-light text-sky-400/90 hover:text-sky-300 inline-flex items-center gap-1 transition-colors"
-              >
-                Ver Todos →
-              </button>
-            </div>
-          </div>
-
-          {/* Separador: Todas / Programadas / Realizadas */}
-          <div className="inline-flex rounded-xl bg-[#090e1a] border border-white/[0.08] p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setBenchListFilter('all')}
-              className={`px-2.5 py-1 rounded-lg transition-colors ${
-                benchListFilter === 'all'
-                  ? 'bg-white/[0.12] text-white font-medium'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Todas ({filteredActivities.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setBenchListFilter('planned')}
-              className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 transition-colors ${
-                benchListFilter === 'planned'
-                  ? 'bg-amber-500/25 text-amber-200 font-medium'
-                  : 'text-slate-400 hover:text-amber-200'
-              }`}
-            >
-              <CalendarClock size={11} />
-              <span>Programadas ({plannedBenchActivities.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setBenchListFilter('completed')}
-              className={`px-2.5 py-1 rounded-lg inline-flex items-center gap-1 transition-colors ${
-                benchListFilter === 'completed'
-                  ? 'bg-emerald-500/25 text-emerald-200 font-medium'
-                  : 'text-slate-400 hover:text-emerald-200'
-              }`}
-            >
-              <CheckCircle2 size={11} />
-              <span>Realizadas ({completedBenchActivities.length})</span>
-            </button>
-          </div>
-
-        {displayedBenchActivities.length === 0 ? (
-          <p className="text-xs font-light text-slate-500 py-8 text-center">
-            {benchListFilter === 'planned'
-              ? 'Nenhuma atividade programada ainda.'
-              : benchListFilter === 'completed'
-              ? 'Nenhuma atividade realizada ainda.'
-              : 'Nenhuma atividade registrada ainda.'}
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-white/[0.07] text-[10px] uppercase tracking-[0.12em] text-slate-500">
-                  <th className="py-2.5 pr-3 font-light">Data</th>
-                  <th className="py-2.5 pr-3 font-light">Disciplina</th>
-                  <th className="py-2.5 pr-3 font-light">Assunto</th>
-                  <th className="py-2.5 pr-3 font-light">Bloco</th>
-                  <th className="py-2.5 pr-3 font-light">Tempo</th>
-                  <th className="py-2.5 pr-3 font-light text-center">Humor</th>
-                  <th className="py-2.5 font-light text-right">Objetivo</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.04]">
-                {displayedBenchActivities.slice(0, benchListFilter === 'all' ? 6 : 12).map((act) => {
-                  const disc = disciplines.find((d) => d.id === act.disciplineId);
-                  const actTopics = getActivityTopics(act);
-                  const distinctTopicBlocks = Array.from(
-                    new Set(
-                      actTopics.length > 0
-                        ? actTopics.map((t) => t.blockType ?? act.blockType)
-                        : [act.blockType]
-                    )
-                  );
-                  const isMixedBlock = distinctTopicBlocks.length > 1;
-                  const hasPerTopicBlocks =
-                    isMixedBlock ||
-                    actTopics.some((t) => Boolean(t.blockType && t.blockType !== act.blockType));
-                  const blockLabel = isMixedBlock
-                    ? 'Misto'
-                    : getStudyBlockMeta(distinctTopicBlocks[0] ?? act.blockType).label;
-                  const actWeakPoints = getActivityWeakPoints(act);
-                  const durationSec = act.durationSeconds || 0;
-                  const hasDuration = durationSec > 0;
-                  const mins = Math.round(durationSec / 60);
-                  const isPlannedOnly = !act.actualDate;
-                  const moodMeta = getMoodMeta(act.mood);
-                  const moodEmoji = moodMeta.emoji;
-                  return (
-                    <tr key={act.id} className="group hover:bg-white/[0.02] transition-colors">
-                      <td className="py-2.5 pr-3 tabular-nums">
-                        {isPlannedOnly ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <span className="px-1.5 py-0.5 rounded-md border border-amber-400/35 border-b-2 bg-amber-500/10 text-[10px] font-light text-amber-200">
-                              Prog. {act.plannedDate ? formatDateBrShort(act.plannedDate).slice(0, 5) : '—'}
-                            </span>
-                            {onUpdateActivity && (
-                              <button
-                                type="button"
-                                onClick={() => onUpdateActivity(act.id, { actualDate: todayKey })}
-                                className="p-1 rounded-md border border-emerald-400/35 bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 transition-colors"
-                                title="Marcar como realizada hoje"
-                              >
-                                <Check size={10} />
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="leading-tight">
-                            <span className="font-light text-slate-200">
-                              {formatDateBrShort(act.actualDate).slice(0, 5)}
-                            </span>
-                            {act.plannedDate && (
-                              <span className="block text-[9px] font-light text-slate-500">
-                                Des. {formatDateBrShort(act.plannedDate).slice(0, 5)}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 font-normal text-white/95">
-                        {disc?.name ?? act.disciplineName}
-                      </td>
-                      <td className="py-2.5 pr-3 font-light text-slate-300 max-w-[190px]">
-                        <span className="block truncate" title={act.subject}>
-                          {act.subject}
-                        </span>
-                        {(actTopics.length >= 2 || hasPerTopicBlocks) && (
-                          <span
-                            className="block text-[10px] text-slate-500 font-mono tabular-nums truncate"
-                            title={actTopics
-                              .map((t) => {
-                                const tBlock = getStudyBlockMeta(t.blockType ?? act.blockType).label;
-                                if (hasPerTopicBlocks) {
-                                  return t.durationSeconds > 0
-                                    ? `${t.name} (${tBlock} · ${formatDurationSeconds(t.durationSeconds)})`
-                                    : `${t.name} (${tBlock})`;
-                                }
-                                return t.durationSeconds > 0
-                                  ? `${t.name}: ${formatDurationSeconds(t.durationSeconds)}`
-                                  : t.name;
-                              })
-                              .join(' · ')}
-                          >
-                            {hasPerTopicBlocks || actTopics.some((t) => t.durationSeconds > 0)
-                              ? actTopics
-                                  .map((t) => {
-                                    const tBlock = getStudyBlockMeta(t.blockType ?? act.blockType).label;
-                                    if (hasPerTopicBlocks) {
-                                      return t.durationSeconds > 0
-                                        ? `${t.name} (${tBlock} · ${formatDurationSeconds(t.durationSeconds)})`
-                                        : `${t.name} (${tBlock})`;
-                                    }
-                                    return t.durationSeconds > 0
-                                      ? `${t.name} (${formatDurationSeconds(t.durationSeconds)})`
-                                      : t.name;
-                                  })
-                                  .join(' · ')
-                              : `${actTopics.length} assuntos`}
-                          </span>
-                        )}
-                        {actWeakPoints.length > 0 && (
-                          <span
-                            className="block text-[10px] text-amber-300/80 truncate"
-                            title={`Pontos fracos: ${actWeakPoints.join(' · ')}`}
-                          >
-                            Pontos fracos: {actWeakPoints.join(' · ')}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 font-light text-slate-300">{blockLabel}</td>
-                      <td className="py-2.5 pr-3 font-light tabular-nums">
-                        {hasDuration ? (
-                          <span className="text-slate-300">
-                            {durationSec < 60 ? `${durationSec}s` : `${mins} min`}
-                          </span>
-                        ) : (
-                          <span className="text-slate-500">Não iniciado</span>
-                        )}
-                      </td>
-                      <td
-                        className="py-2.5 pr-3 text-center text-sm"
-                        title={getMoodMeta(act.mood).label}
-                      >
-                        {moodEmoji}
-                      </td>
-                      <td className="py-2.5 text-right font-light text-slate-300">
-                        <span className="inline-flex items-center justify-end gap-2 max-w-[240px]">
-                          <span className="truncate">{act.objective || '—'}</span>
-                          {onStartTimerForActivity && isPlannedOnly && (
-                            <button
-                              type="button"
-                              onClick={() => onStartTimerForActivity(act)}
-                              className={`p-1 rounded transition-opacity shrink-0 ${
-                                activeTimerActivityId === act.id
-                                  ? 'text-sky-300 bg-sky-500/20 opacity-100'
-                                  : 'opacity-70 sm:opacity-35 group-hover:opacity-100 text-emerald-300 hover:bg-emerald-500/15'
-                              }`}
-                              title="Iniciar cronômetro vinculado a esta atividade"
-                            >
-                              <Play size={12} />
-                            </button>
-                          )}
-                          {onUpdateActivity && (
-                            <button
-                              type="button"
-                              onClick={() => openEditActivityForm(act)}
-                              className="opacity-70 sm:opacity-30 group-hover:opacity-100 text-slate-400 hover:text-sky-300 transition-opacity shrink-0"
-                              title="Editar registro"
-                            >
-                              <Edit3 size={12} />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => onDeleteActivity(act.id)}
-                            className="opacity-70 sm:opacity-30 group-hover:opacity-100 text-slate-500 hover:text-rose-400 transition-opacity shrink-0"
-                            title="Excluir"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-        {/* RESUMO GERAL + DISTRIBUIÇÃO DOS BLOCOS (5 COLS) */}
-        <section className="lg:col-span-5 card-editorial p-5 flex flex-col justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <BarChart3 size={15} className="text-amber-300/90" />
-            <h3 className="text-sm font-light tracking-tight text-white">Resumo Geral</h3>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2.5">
-            <div className="card-carton bg-[#0b1222] p-3 text-center">
-              <span className="block text-xl font-extralight tracking-tight text-white">{activeDisciplines.length}</span>
-              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Disciplinas</span>
-            </div>
             <button
               type="button"
               onClick={() =>
-                setBenchListFilter((cur) => (cur === 'completed' ? 'all' : 'completed'))
+                onOpenDisciplineActivities({ disciplineId: selectedDiscipline.id })
               }
-              className={`card-carton bg-[#0b1222] p-3 text-center transition-all ${
-                benchListFilter === 'completed' ? 'ring-1 ring-emerald-400/70' : 'hover:border-white/[0.15]'
-              }`}
-              title="Filtrar atividades realizadas"
+              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
-              <span className="block text-xl font-extralight tracking-tight text-emerald-300">{metrics.completedCount}</span>
-              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Realizadas</span>
+              <span>Ver atividades da matéria</span>
+              <ArrowUpRight size={14} />
             </button>
-            <button
-              type="button"
-              onClick={() =>
-                setBenchListFilter((cur) => (cur === 'planned' ? 'all' : 'planned'))
-              }
-              className={`card-carton bg-[#0b1222] p-3 text-center transition-all ${
-                benchListFilter === 'planned' ? 'ring-1 ring-amber-400/70' : 'hover:border-white/[0.15]'
-              }`}
-              title="Filtrar atividades programadas"
-            >
-              <span className="block text-xl font-extralight tracking-tight text-amber-300">{metrics.plannedCount}</span>
-              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Programadas</span>
-            </button>
-            <div className="card-carton bg-[#0b1222] p-3 text-center">
-              <span className="block text-xl font-extralight tracking-tight text-sky-300">
-                {formatDurationSeconds(weeklySummary.totalAllSec)}
+          </div>
+
+          {panelError && (
+            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              {panelError}
+            </div>
+          )}
+
+          {/* Indicadores principais da disciplina (sem caixas aninhadas — divisórias finas) */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.06] border-b border-white/[0.07] pb-5">
+            <div className="pr-4 py-2 lg:py-0">
+              <span className="flex items-center gap-1.5 text-[11px] uppercase tracking-[0.12em] text-slate-400 font-light">
+                <Clock size={12} className="text-sky-400" />
+                Horas Estudadas
               </span>
-              <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">Tempo Total</span>
+              <div className="mt-1 text-xl font-mono font-light text-white tabular-nums">
+                {formatDurationSeconds(selectedDisciplineInsight.totalSeconds)}
+              </div>
+              <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                {selectedDisciplineInsight.completedCount}{' '}
+                {selectedDisciplineInsight.completedCount === 1
+                  ? 'atividade realizada'
+                  : 'atividades realizadas'}
+              </span>
+            </div>
+
+            <div className="pl-0 sm:pl-4 lg:px-5 py-2 lg:py-0">
+              <span className="flex items-center gap-1.5 text-[11px] uppercase tracking-[0.12em] text-slate-400 font-light">
+                <CalendarClock size={12} className="text-amber-400" />
+                Programadas
+              </span>
+              <div className="mt-1 text-xl font-mono font-light text-amber-300 tabular-nums">
+                {selectedDisciplineInsight.plannedCount}
+              </div>
+              <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                {selectedDisciplineInsight.plannedSeconds > 0
+                  ? `${formatDurationSeconds(selectedDisciplineInsight.plannedSeconds)} previstos`
+                  : 'Sem carga prevista'}
+              </span>
+            </div>
+
+            <div className="pr-4 lg:px-5 py-2 lg:py-0">
+              <span className="flex items-center gap-1.5 text-[11px] uppercase tracking-[0.12em] text-slate-400 font-light">
+                <CheckCircle2 size={12} className="text-emerald-400" />
+                Questões
+              </span>
+              <div className="mt-1 text-xl font-mono font-light text-emerald-300 tabular-nums">
+                {selectedDisciplineInsight.questionsDone}
+              </div>
+              <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                {selectedDisciplineInsight.accuracyPct !== null
+                  ? `${selectedDisciplineInsight.accuracyPct}% de acerto (${selectedDisciplineInsight.questionsCorrect})`
+                  : 'Nenhuma questão registrada'}
+              </span>
+            </div>
+
+            <div className="pl-0 sm:pl-4 lg:pl-5 py-2 lg:py-0">
+              <span className="flex items-center gap-1.5 text-[11px] uppercase tracking-[0.12em] text-slate-400 font-light">
+                <Tag size={12} className="text-indigo-400" />
+                Tópicos Ativos
+              </span>
+              <div className="mt-1 text-xl font-mono font-light text-white tabular-nums">
+                {selectedDisciplineInsight.topicRows.length}
+              </div>
+              <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                {selectedDisciplineInsight.avgFocus !== null
+                  ? `Foco médio ${selectedDisciplineInsight.avgFocus}/5`
+                  : 'Sem avaliações de foco'}
+              </span>
             </div>
           </div>
 
-          {/* Distribuição dos Blocos */}
-          <div className="rounded-xl bg-[#090e1a]/80 border border-white/[0.06] p-3.5 space-y-2.5">
-            <span className="block text-[10px] uppercase tracking-[0.12em] font-light text-slate-400">
-              Distribuição dos Blocos
-            </span>
-            <div className="grid grid-cols-2 gap-2 text-xs">
+          {/* Horas e sessões por bloco dentro desta disciplina */}
+          <div className="space-y-2.5">
+            <h3 className="text-[11px] uppercase tracking-[0.14em] text-slate-400 font-light">
+              Horas e Sessões por Bloco
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {STUDY_BLOCK_OPTIONS.map((b) => {
-                const count = metrics.byBlock[b.id] || 0;
-                const pct =
-                  metrics.sessions > 0 ? Math.round((count / metrics.sessions) * 100) : 0;
+                const stats = selectedDisciplineInsight.blockBreakdown[b.id];
+                const sharePct =
+                  selectedDisciplineInsight.totalSeconds > 0
+                    ? Math.round((stats.seconds / selectedDisciplineInsight.totalSeconds) * 100)
+                    : 0;
                 return (
                   <div
                     key={b.id}
-                    className="flex items-center justify-between rounded-lg bg-[#0d1424] px-2.5 py-1.5 border border-white/[0.05]"
+                    className="rounded-xl bg-[#0a101d] border border-white/[0.06] px-3.5 py-2.5 space-y-1.5"
                   >
-                    <span className="font-light text-slate-300">{b.label}</span>
-                    <span className="font-mono font-light text-white">{pct}%</span>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-normal text-slate-200">{b.label}</span>
+                      <span className="font-mono tabular-nums text-[11px] text-slate-400">
+                        {stats.sessions} {stats.sessions === 1 ? 'sessão' : 'sessões'}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-mono tabular-nums text-sm text-white">
+                        {formatDurationSeconds(stats.seconds)}
+                      </span>
+                      <span className="font-mono tabular-nums text-[11px] text-sky-300/90">
+                        {sharePct}%
+                      </span>
+                    </div>
+                    <div className="h-1 w-full rounded-full bg-white/[0.06] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-sky-400/80 transition-all"
+                        style={{ width: `${sharePct}%` }}
+                      />
+                    </div>
                   </div>
                 );
               })}
             </div>
           </div>
+
+          {/* Tópicos / Assuntos (7 cols) + Pontos Fracos Salvos (5 cols) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-2 border-t border-white/[0.06]">
+            {/* Tópicos / Assuntos */}
+            <div className="lg:col-span-7 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <Tag size={13} className="text-sky-400" />
+                  Tópicos e Assuntos ({selectedDisciplineInsight.topicRows.length})
+                </h3>
+                <span className="text-[11px] text-slate-500">
+                  Clique em um tópico para abrir suas atividades
+                </span>
+              </div>
+
+              <form onSubmit={(e) => void handleAddSubject(e)} className="flex gap-2">
+                <input
+                  type="text"
+                  value={newSubjectInput}
+                  onChange={(e) => setNewSubjectInput(e.target.value)}
+                  placeholder="Adicionar tópico (ex: Juros Compostos, Crase, SFN)..."
+                  className="flex-1 min-w-0 rounded-lg bg-[#0a101d] border border-white/[0.09] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+                <button
+                  type="submit"
+                  disabled={subjectBusy || !newSubjectInput.trim()}
+                  className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Plus size={13} />
+                  Incluir
+                </button>
+              </form>
+
+              {selectedDisciplineInsight.topicRows.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/[0.09] p-6 text-center text-xs text-slate-500">
+                  Nenhum tópico cadastrado ou estudado ainda nesta disciplina.
+                </div>
+              ) : (
+                <div className="divide-y divide-white/[0.05] rounded-xl bg-[#0a101d] border border-white/[0.06] max-h-72 overflow-y-auto">
+                  {selectedDisciplineInsight.topicRows.map((topic) => (
+                    <div
+                      key={topic.name}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-white/[0.025] transition-colors text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenDisciplineActivities({
+                            disciplineId: selectedDiscipline.id,
+                            subjectHint: topic.name,
+                          })
+                        }
+                        className="min-w-0 flex-1 text-left flex items-center gap-2 group"
+                        title="Abrir atividades deste tópico"
+                      >
+                        <span className="truncate text-slate-200 group-hover:text-sky-300 transition-colors">
+                          {topic.name}
+                        </span>
+                        {topic.lastDate && (
+                          <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                            {formatDateBrShort(topic.lastDate).slice(0, 5)}
+                          </span>
+                        )}
+                      </button>
+
+                      <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
+                        <span className="text-[11px] text-slate-400">
+                          {topic.sessions}x
+                          {topic.revisions > 0 ? ` · ${topic.revisions} rev` : ''}
+                          {topic.plannedCount > 0 ? ` · ${topic.plannedCount} prog` : ''}
+                        </span>
+                        <span className="text-xs text-white min-w-[52px] text-right">
+                          {topic.seconds > 0 ? formatDurationSeconds(topic.seconds) : '—'}
+                        </span>
+                        {topic.saved ? (
+                          <button
+                            type="button"
+                            disabled={subjectBusy}
+                            onClick={() => void handleRemoveSubject(topic.name)}
+                            className="p-0.5 text-slate-500 hover:text-rose-400 transition-colors"
+                            title="Remover tópico salvo"
+                          >
+                            <X size={13} />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={subjectBusy}
+                            onClick={() => void handleAddSubject(undefined, topic.name)}
+                            className="text-[10.5px] font-sans text-sky-400 hover:text-sky-300 transition-colors"
+                            title="Salvar como tópico fixo da matéria"
+                          >
+                            + Salvar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Pontos Fracos Salvos */}
+            <div className="lg:col-span-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <AlertTriangle size={13} className="text-amber-400" />
+                  Pontos Fracos ({(selectedDiscipline.weakPoints ?? []).length})
+                </h3>
+                <span className="text-[11px] text-slate-500">Contagem nas atividades</span>
+              </div>
+
+              <form onSubmit={(e) => void handleAddWeakPoint(e)} className="flex gap-2">
+                <input
+                  type="text"
+                  value={newWeakPointInput}
+                  onChange={(e) => setNewWeakPointInput(e.target.value)}
+                  placeholder="Ex: Regra de sinais, Crase facultativa..."
+                  className="flex-1 min-w-0 rounded-lg bg-[#0a101d] border border-white/[0.09] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-500"
+                />
+                <button
+                  type="submit"
+                  disabled={weakPointBusy || !newWeakPointInput.trim()}
+                  className="px-3.5 py-2 rounded-lg bg-amber-600/80 hover:bg-amber-500 disabled:opacity-40 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <Plus size={13} />
+                  Incluir
+                </button>
+              </form>
+
+              {(selectedDiscipline.weakPoints ?? []).length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/[0.09] p-6 text-center text-xs text-slate-500">
+                  Nenhum ponto fraco salvo ainda para esta disciplina.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {(selectedDiscipline.weakPoints ?? []).map((wp) => {
+                    const count =
+                      selectedDisciplineInsight.weakPointCounts.get(wp.trim().toLowerCase()) ?? 0;
+                    return (
+                      <div
+                        key={wp}
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#161411] border border-amber-500/25 text-xs text-amber-100"
+                      >
+                        <span>{wp}</span>
+                        <span className="text-[10.5px] font-mono tabular-nums text-amber-300/90">
+                          {count}x
+                        </span>
+                        <button
+                          type="button"
+                          disabled={weakPointBusy}
+                          onClick={() => void handleRemoveWeakPoint(wp)}
+                          className="text-slate-500 hover:text-rose-400"
+                          title="Remover ponto fraco"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </section>
-      </div>
+      )}
 
       <StudyActivityFormModal
         open={activityModalOpen}
@@ -1590,11 +1635,8 @@ export default function StudyBenchWorkspace({
         activities={activities}
         initialDisciplineId={selectedDiscipline?.id}
         initialMode={activityModalMode}
-        editingActivity={editingActivity}
-        onClose={() => {
-          setActivityModalOpen(false);
-          setEditingActivity(null);
-        }}
+        editingActivity={null}
+        onClose={() => setActivityModalOpen(false)}
         onSaveActivity={onSaveActivity}
         onUpdateActivity={onUpdateActivity}
         onUpdateDiscipline={onUpdateDiscipline}

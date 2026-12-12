@@ -263,6 +263,12 @@ export default function StudyExecutionAndHistoryView({
 
   useEffect(() => {
     if (!preselectedExecution) return;
+    if (preselectedExecution.disciplineId) {
+      setHistoryDiscFilter(preselectedExecution.disciplineId);
+    }
+    if (preselectedExecution.subjectHint !== undefined) {
+      setHistorySearch(preselectedExecution.subjectHint);
+    }
     onClearPreselection();
   }, [preselectedExecution, onClearPreselection]);
 
@@ -628,7 +634,7 @@ export default function StudyExecutionAndHistoryView({
             onClick={onGoToPlans}
             className="px-4 py-2 rounded-lg bg-[#272a33] hover:bg-[#313540] border border-[#3a3f4d] text-xs font-normal text-[#e6e8ec] transition-colors"
           >
-            Cadastrar Disciplinas
+            Ir para Bancada
           </button>
         </section>
       ) : (

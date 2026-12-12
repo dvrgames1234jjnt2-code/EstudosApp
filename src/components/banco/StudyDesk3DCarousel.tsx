@@ -32,12 +32,12 @@ function createWoodTexture(): THREE.CanvasTexture {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#5c3c28';
+    ctx.fillStyle = '#432a1b';
     ctx.fillRect(0, 0, 512, 512);
     for (let i = 0; i < 180; i++) {
       const y = (i / 180) * 512;
       const alpha = 0.04 + (i % 5) * 0.014;
-      ctx.strokeStyle = i % 2 === 0 ? `rgba(28, 16, 8, ${alpha})` : `rgba(130, 88, 58, ${alpha})`;
+      ctx.strokeStyle = i % 2 === 0 ? `rgba(18, 10, 5, ${alpha})` : `rgba(98, 64, 40, ${alpha})`;
       ctx.lineWidth = 1 + (i % 3);
       ctx.beginPath();
       ctx.moveTo(0, y);
@@ -346,12 +346,14 @@ export default function StudyDesk3DCarousel({
     const height = container.clientHeight || 420;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0c1322');
-    scene.fog = new THREE.FogExp2('#0c1322', 0.04);
+    scene.background = new THREE.Color('#090e18');
+    scene.fog = new THREE.FogExp2('#090e18', 0.14);
 
-    const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 50);
-    camera.position.set(0, 1.52, 4.15);
-    camera.lookAt(0, 0.7, -0.75);
+    const initialAspect = width / height;
+    const baseFov = initialAspect < 1.05 ? Math.min(46, 34 / Math.max(0.74, initialAspect)) : 34;
+    const camera = new THREE.PerspectiveCamera(baseFov, initialAspect, 0.1, 40);
+    camera.position.set(0, 1.38, 4.35);
+    camera.lookAt(0, 0.66, 0.2);
 
     // Probe de software WebGL para evitar travamento em dispositivos sem GPU
     let isSoftwareGl = false;
@@ -375,9 +377,9 @@ export default function StudyDesk3DCarousel({
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.24;
+    renderer.toneMappingExposure = 0.94;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -385,239 +387,73 @@ export default function StudyDesk3DCarousel({
     const roomEnv = new RoomEnvironment();
     const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.35;
+    scene.environmentIntensity = 0.24;
     pmremGenerator.dispose();
     roomEnv.dispose();
 
     const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
-    // Iluminação quente de mesa de estudos com contraste elegante
-    const ambient = new THREE.AmbientLight('#dbeafe', 0.36);
-    scene.add(ambient);
-
-    const hemi = new THREE.HemisphereLight('#f8fafc', '#3b2416', 1.1);
+    // Iluminação equilibrada sem estouro de brilho nas capas ou na madeira
+    const hemi = new THREE.HemisphereLight('#cbd5e1', '#1e130b', 0.52);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#fff2dc', 2.3);
-    keyLight.position.set(2.2, 4.6, 4.8);
+    const keyLight = new THREE.DirectionalLight('#fff1d6', 1.18);
+    keyLight.position.set(1.8, 3.8, 3.8);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 18;
-    keyLight.shadow.camera.left = -5.5;
-    keyLight.shadow.camera.right = 5.5;
-    keyLight.shadow.camera.top = 4.5;
-    keyLight.shadow.camera.bottom = -4.5;
-    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.camera.near = 0.8;
+    keyLight.shadow.camera.far = 14;
+    keyLight.shadow.camera.left = -2.8;
+    keyLight.shadow.camera.right = 2.8;
+    keyLight.shadow.camera.top = 2.8;
+    keyLight.shadow.camera.bottom = -2.8;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight('#bae6fd', 1.0);
-    fillLight.position.set(-3.2, 2.6, 4.0);
+    const fillLight = new THREE.DirectionalLight('#93c5fd', 0.42);
+    fillLight.position.set(-2.8, 2.0, 3.0);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight('#fde68a', 0.72);
-    rimLight.position.set(0.5, 3.2, -3.8);
+    const rimLight = new THREE.DirectionalLight('#fcd34d', 0.34);
+    rimLight.position.set(0.4, 2.6, -3.2);
     scene.add(rimLight);
 
-    // Mesa de madeira ampla sem vãos laterais nem no fundo
+    // Base discreta de madeira sob o prato giratório (sem áreas vazias laterais nem objetos dispersos)
     const woodTex = createWoodTexture();
     woodTex.anisotropy = maxAniso;
-    const deskGeo = new THREE.BoxGeometry(24, 0.24, 13);
+    const deskGeo = new THREE.BoxGeometry(10, 0.24, 8);
     const deskMat = new THREE.MeshStandardMaterial({
       map: woodTex,
-      roughness: 0.4,
-      metalness: 0.06,
+      roughness: 0.72,
+      metalness: 0.02,
     });
     const desk = new THREE.Mesh(deskGeo, deskMat);
-    desk.position.set(0, -0.12, -1.8);
+    desk.position.set(0, -0.12, 0);
     desk.receiveShadow = true;
     scene.add(desk);
 
-    // Parede atrás, recuada para nunca atravessar o prato giratório
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: '#0e172a',
-      roughness: 0.92,
-      metalness: 0.02,
-    });
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(24, 8, 0.2), wallMat);
-    backWall.position.set(0, 3.2, -5.4);
-    backWall.receiveShadow = true;
-    scene.add(backWall);
-
-    // ── LUMINÁRIA ARTICULADA DE MESA (ESQUERDA, FORA DO PRATO) ──
-    const lampGroup = new THREE.Group();
-    lampGroup.position.set(-3.22, 0, -0.35);
-    scene.add(lampGroup);
-
-    const lampDarkMetal = new THREE.MeshStandardMaterial({
-      color: '#1e2430',
-      roughness: 0.35,
-      metalness: 0.75,
-    });
-    const lampBrassMat = new THREE.MeshStandardMaterial({
-      color: '#d4b46a',
-      roughness: 0.28,
-      metalness: 0.8,
-    });
-    const lampBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.26, 0.05, 32),
-      lampDarkMetal
-    );
-    lampBase.position.y = 0.025;
-    lampBase.castShadow = true;
-    lampGroup.add(lampBase);
-
-    const lowerArm = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.024, 0.028, 0.68, 16),
-      lampDarkMetal
-    );
-    lowerArm.position.set(-0.06, 0.37, 0);
-    lowerArm.rotation.z = 0.18;
-    lowerArm.castShadow = true;
-    lampGroup.add(lowerArm);
-
-    const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.036, 16, 16), lampBrassMat);
-    elbowJoint.position.set(-0.12, 0.7, 0);
-    lampGroup.add(elbowJoint);
-
-    const upperArm = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022, 0.024, 0.56, 16),
-      lampBrassMat
-    );
-    upperArm.position.set(0.05, 0.91, 0);
-    upperArm.rotation.z = -0.68;
-    upperArm.castShadow = true;
-    lampGroup.add(upperArm);
-
-    const shadeGroup = new THREE.Group();
-    shadeGroup.position.set(0.24, 1.1, 0);
-    shadeGroup.rotation.z = -0.65;
-    lampGroup.add(shadeGroup);
-
-    const lampShadeMat = new THREE.MeshStandardMaterial({
-      color: '#1e2430',
-      roughness: 0.4,
-      metalness: 0.7,
-      side: THREE.DoubleSide,
-    });
-    const lampShade = new THREE.Mesh(
-      new THREE.ConeGeometry(0.28, 0.32, 32, 1, true),
-      lampShadeMat
-    );
-    lampShade.castShadow = true;
-    shadeGroup.add(lampShade);
-
-    const bulbMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.075, 16, 16),
-      new THREE.MeshBasicMaterial({ color: '#fef08a' })
-    );
-    bulbMesh.position.y = -0.06;
-    shadeGroup.add(bulbMesh);
-
-    const lampWarmLight = new THREE.PointLight('#ffcf87', 9.0, 7.5, 1.3);
-    lampWarmLight.position.set(0.35, 0.92, 0.16);
-    lampGroup.add(lampWarmLight);
-
-    // ── CANECA DE CAFÉ DISCRETA À DIREITA (FORA DO PRATO) ──
-    const mugGroup = new THREE.Group();
-    mugGroup.position.set(2.98, 0, 0.28);
-    scene.add(mugGroup);
-
-    const coasterMat = new THREE.MeshStandardMaterial({ color: '#2e1d12', roughness: 0.8 });
-    const coaster = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.19, 0.018, 28), coasterMat);
-    coaster.position.y = 0.009;
-    coaster.receiveShadow = true;
-    mugGroup.add(coaster);
-
-    const ceramicMat = new THREE.MeshStandardMaterial({
-      color: '#e2e8f0',
-      roughness: 0.25,
-      metalness: 0.05,
-    });
-    const mugBody = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.115, 0.25, 32), ceramicMat);
-    mugBody.position.y = 0.14;
-    mugBody.castShadow = true;
-    mugBody.receiveShadow = true;
-    mugGroup.add(mugBody);
-
-    const mugHandle = new THREE.Mesh(
-      new THREE.TorusGeometry(0.07, 0.018, 12, 24, Math.PI),
-      ceramicMat
-    );
-    mugHandle.rotation.z = -Math.PI / 2;
-    mugHandle.position.set(0.12, 0.14, 0);
-    mugHandle.castShadow = true;
-    mugGroup.add(mugHandle);
-
-    const coffeeSurface = new THREE.Mesh(
-      new THREE.CircleGeometry(0.112, 28),
-      new THREE.MeshStandardMaterial({ color: '#2b160a', roughness: 0.15, metalness: 0.05 })
-    );
-    coffeeSurface.rotation.x = -Math.PI / 2;
-    coffeeSurface.position.y = 0.266;
-    mugGroup.add(coffeeSurface);
-
-    // ── VASOS DE PLANTAS AO FUNDO ──
-    const potMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.55 });
-    const soilMat = new THREE.MeshStandardMaterial({ color: '#2e1d12', roughness: 0.95 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: '#2d6a4f', roughness: 0.55 });
-    const plantConfigs: { pos: [number, number, number]; scale: number }[] = [
-      { pos: [-3.38, 0, -2.35], scale: 0.95 },
-      { pos: [3.38, 0, -2.35], scale: 1.15 },
-    ];
-    for (const cfg of plantConfigs) {
-      const plant = new THREE.Group();
-      plant.position.set(...cfg.pos);
-      plant.scale.setScalar(cfg.scale);
-      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.34, 24), potMat);
-      pot.position.y = 0.17;
-      pot.castShadow = true;
-      pot.receiveShadow = true;
-      plant.add(pot);
-
-      const soil = new THREE.Mesh(new THREE.CircleGeometry(0.2, 20), soilMat);
-      soil.rotation.x = -Math.PI / 2;
-      soil.position.y = 0.341;
-      plant.add(soil);
-
-      const leafOffsets: [number, number, number, number][] = [
-        [0, 0.54, 0, 0.2],
-        [-0.14, 0.48, 0.09, 0.16],
-        [0.15, 0.5, -0.07, 0.17],
-        [0.05, 0.62, 0.12, 0.15],
-        [-0.1, 0.58, -0.11, 0.16],
-      ];
-      for (const [lx, ly, lz, r] of leafOffsets) {
-        const leaf = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), leafMat);
-        leaf.position.set(lx, ly, lz);
-        leaf.scale.set(1.15, 0.72, 1.15);
-        leaf.castShadow = true;
-        plant.add(leaf);
-      }
-      scene.add(plant);
-    }
-
-    // ── PRATO GIRATÓRIO LARGO E BAIXO ──
-    const CAROUSEL_CENTER_Z = -1.85;
-    const CAROUSEL_RADIUS = 1.55;
+    // ── PRATO GIRATÓRIO CENTRALIZADO E COMPACTO PARA OS LIVROS ──
+    const CAROUSEL_CENTER_Z = 0;
+    const CAROUSEL_RADIUS = 1.38;
 
     const turntableBaseGroup = new THREE.Group();
     turntableBaseGroup.position.set(0, 0, CAROUSEL_CENTER_Z);
     scene.add(turntableBaseGroup);
 
     const pedestalMat = new THREE.MeshStandardMaterial({
-      color: '#1e293b',
-      roughness: 0.42,
-      metalness: 0.32,
+      color: '#182233',
+      roughness: 0.55,
+      metalness: 0.25,
     });
     const brassMat = new THREE.MeshStandardMaterial({
-      color: '#d4b46a',
-      roughness: 0.3,
-      metalness: 0.78,
+      color: '#bfa15a',
+      roughness: 0.38,
+      metalness: 0.72,
     });
 
     const fixedBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.6, 1.72, 0.03, 48),
+      new THREE.CylinderGeometry(1.44, 1.54, 0.03, 48),
       pedestalMat
     );
     fixedBase.position.y = 0.015;
@@ -630,12 +466,12 @@ export default function StudyDesk3DCarousel({
 
     const platterMat = new THREE.MeshStandardMaterial({
       map: woodTex,
-      color: '#d9b592',
-      roughness: 0.38,
-      metalness: 0.06,
+      color: '#b8916c',
+      roughness: 0.64,
+      metalness: 0.03,
     });
     const platter = new THREE.Mesh(
-      new THREE.CylinderGeometry(CAROUSEL_RADIUS + 0.25, CAROUSEL_RADIUS + 0.3, 0.06, 64),
+      new THREE.CylinderGeometry(CAROUSEL_RADIUS + 0.16, CAROUSEL_RADIUS + 0.2, 0.06, 64),
       platterMat
     );
     platter.position.y = 0.03;
@@ -644,14 +480,14 @@ export default function StudyDesk3DCarousel({
     rotatingWheel.add(platter);
 
     const brassRim = new THREE.Mesh(
-      new THREE.TorusGeometry(CAROUSEL_RADIUS + 0.26, 0.016, 12, 64),
+      new THREE.TorusGeometry(CAROUSEL_RADIUS + 0.17, 0.014, 12, 64),
       brassMat
     );
     brassRim.rotation.x = Math.PI / 2;
     brassRim.position.y = 0.06;
     rotatingWheel.add(brassRim);
 
-    const spokeGeo = new THREE.BoxGeometry(0.02, 0.01, CAROUSEL_RADIUS * 2 + 0.4);
+    const spokeGeo = new THREE.BoxGeometry(0.018, 0.008, CAROUSEL_RADIUS * 2 + 0.28);
     for (let s = 0; s < 6; s++) {
       const spoke = new THREE.Mesh(spokeGeo, brassMat);
       spoke.position.y = 0.062;
@@ -719,8 +555,8 @@ export default function StudyDesk3DCarousel({
 
           const coverMat = new THREE.MeshStandardMaterial({
             map: texEntry.tex,
-            roughness: disc.coverStyle === 'leather' ? 0.38 : 0.45,
-            metalness: 0.05,
+            roughness: disc.coverStyle === 'leather' ? 0.52 : 0.62,
+            metalness: 0.03,
           });
 
           const coverGeo = new THREE.BoxGeometry(bookWidth, bookHeight, 0.022);
@@ -855,7 +691,9 @@ export default function StudyDesk3DCarousel({
       const w = container.clientWidth;
       const h = container.clientHeight;
       if (!w || !h) return;
-      camera.aspect = w / h;
+      const nextAspect = w / h;
+      camera.fov = nextAspect < 1.05 ? Math.min(46, 34 / Math.max(0.74, nextAspect)) : 34;
+      camera.aspect = nextAspect;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     });
@@ -986,16 +824,16 @@ export default function StudyDesk3DCarousel({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-      {/* ── BANCADA COM CARROSSEL GIRATÓRIO (7 COLUNAS) ── */}
+      {/* ── BANCADA COM CARROSSEL GIRATÓRIO (5 COLUNAS — SOMENTE OS LIVROS) ── */}
       <div
         className={`${
-          rightPanel ? 'lg:col-span-7' : 'lg:col-span-12'
-        } relative rounded-2xl overflow-hidden border border-white/[0.08] border-b-2 shadow-[0_14px_40px_-20px_rgba(0,0,0,0.85)] bg-[#162033]`}
+          rightPanel ? 'lg:col-span-5' : 'lg:col-span-12'
+        } relative rounded-2xl overflow-hidden border border-white/[0.08] border-b-2 shadow-[0_14px_40px_-20px_rgba(0,0,0,0.85)] bg-[#090e18]`}
       >
         <div
           ref={containerRef}
           style={{ touchAction: 'pan-y' }}
-          className="w-full h-[430px] sm:h-[500px] cursor-grab active:cursor-grabbing select-none"
+          className="w-full h-[410px] sm:h-[460px] cursor-grab active:cursor-grabbing select-none"
         />
 
         {/* Filtro de matéria no canto superior esquerdo */}
@@ -1153,7 +991,7 @@ export default function StudyDesk3DCarousel({
       </div>
 
       {/* ── PAINEL À DIREITA (DESEMPENHO COMPARATIVO) ── */}
-      {rightPanel && <div className="lg:col-span-5 flex flex-col">{rightPanel}</div>}
+      {rightPanel && <div className="lg:col-span-7 flex flex-col">{rightPanel}</div>}
     </div>
   );
 }
