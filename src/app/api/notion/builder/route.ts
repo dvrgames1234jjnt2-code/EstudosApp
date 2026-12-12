@@ -66,12 +66,13 @@ export async function POST(request: NextRequest) {
 
   // Ações de persistência no Supabase (não dependem de NOTION_TOKEN)
   if (action === 'update_caderno') {
-    const { id, block_id, nome, materia, descricao } = body as {
+    const { id, block_id, nome, materia, descricao, ordem } = body as {
       id?: string;
       block_id?: string;
       nome?: string;
       materia?: string | null;
       descricao?: string | null;
+      ordem?: number | null;
     };
     const trimmedNome = String(nome ?? '').trim();
     if (!trimmedNome || (!id && !block_id)) {
@@ -93,7 +94,7 @@ export async function POST(request: NextRequest) {
     try {
       const { data: existingRows, error: listErr } = await sb
         .from('notion_blocks')
-        .select('id, block_id');
+        .select('id, block_id, ordem');
 
       if (!listErr && Array.isArray(existingRows)) {
         const matched = existingRows.find(
@@ -102,9 +103,13 @@ export async function POST(request: NextRequest) {
             (cleanTarget && extractCleanId(String(r.block_id || '')) === cleanTarget)
         );
         if (matched) {
+          const updatePayload =
+            matched.ordem == null && typeof ordem === 'number'
+              ? { ...payload, ordem }
+              : payload;
           const { data: updated, error: updErr } = await sb
             .from('notion_blocks')
-            .update(payload)
+            .update(updatePayload)
             .eq('id', matched.id)
             .select()
             .maybeSingle();
@@ -120,6 +125,7 @@ export async function POST(request: NextRequest) {
             .insert({
               block_id: canonicalTarget || block_id || cleanTarget,
               ...payload,
+              ...(typeof ordem === 'number' ? { ordem } : {}),
             })
             .select()
             .maybeSingle();

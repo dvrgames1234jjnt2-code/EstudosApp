@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseServiceClient } from '../../../../lib/supabaseServer';
+import { cleanCadernoId, mergeCadernoSources } from '../../../../lib/notionCadernoCatalog';
 
 interface NotionRichText { plain_text: string }
 interface NotionBlock {
@@ -656,26 +657,46 @@ export async function POST(request: NextRequest) {
   const requestedIds: string[] | undefined = Array.isArray(body.blocoIds) ? body.blocoIds : undefined;
 
   const logs: string[] = [];
-  let { data: allBlocos, error: blocoError } = await supabaseClient
-    .from('notion_blocks')
-    .select('id, block_id, nome');
+  const [{ data: dbBlocos, error: blocoError }, { data: cacheRows }, { data: metaRows }] =
+    await Promise.all([
+      supabaseClient.from('notion_blocks').select('id, block_id, nome, materia, descricao, ordem'),
+      supabaseClient.from('notion_cache_blocos').select('block_id, data_json, updated_at').like('block_id', 'det_%'),
+      supabaseClient.from('notion_cache_blocos').select('block_id, data_json').like('block_id', 'caderno_meta_%'),
+    ]);
 
-  if (blocoError || !allBlocos || allBlocos.length === 0) {
-    const { data: cacheRows } = await supabaseClient
-      .from('notion_cache_blocos')
-      .select('block_id, data_json')
-      .like('block_id', 'det_%');
-    allBlocos = (cacheRows ?? [])
-      .map((row: any) => {
-        const clean = String(row.block_id || '').replace(/^det_/, '').replace(/-/g, '');
-        const itens = Array.isArray(row.data_json?.itens) ? row.data_json.itens : [];
-        const nome = itens[0]?.caseLabel || itens[0]?.topic || `Caderno ${clean.slice(0, 6)}`;
-        return { id: clean, block_id: clean, nome };
-      })
-      .filter((b: any) => Boolean(b.block_id));
+  const remoteMetaMap = new Map<string, { nome?: string; materia?: string | null; descricao?: string | null }>();
+  for (const row of (metaRows ?? []) as Array<{ block_id?: string; data_json?: unknown }>) {
+    const clean = cleanCadernoId(String(row.block_id || '').replace(/^caderno_meta_/, ''));
+    const payload =
+      typeof row.data_json === 'string'
+        ? (() => {
+            try {
+              return JSON.parse(row.data_json);
+            } catch {
+              return null;
+            }
+          })()
+        : row.data_json;
+    if (clean && payload && typeof payload === 'object') {
+      remoteMetaMap.set(clean, payload as { nome?: string; materia?: string | null; descricao?: string | null });
+    }
   }
 
-  if (!allBlocos || allBlocos.length === 0) {
+  const allBlocos = mergeCadernoSources({
+    dbRows: !blocoError && Array.isArray(dbBlocos) ? dbBlocos : [],
+    detCacheEntries: Array.isArray(cacheRows) ? cacheRows : [],
+    remoteMetaMap,
+  }).map((b) => {
+    const clean = cleanCadernoId(b.block_id || b.id);
+    const meta = remoteMetaMap.get(clean);
+    return {
+      id: b.id,
+      block_id: b.block_id,
+      nome: meta?.nome ?? b.nome,
+    };
+  });
+
+  if (allBlocos.length === 0) {
     return NextResponse.json({ error: 'Nenhum caderno encontrado no banco.', detail: blocoError }, { status: 400 });
   }
 

@@ -29,6 +29,12 @@ import {
   type QuestaoInitialEdit,
 } from "./NotionBuilderModals";
 import { deleteCasoOrSubcaso, deleteQuestaoFromCaso, writeSupabaseCacheBlocks, type BuilderCategoryKey } from "../../lib/notionLocalBuilder";
+import {
+  KNOWN_CADERNO_CATALOG,
+  cleanCadernoId,
+  formatCanonicalCadernoUuid,
+  mergeCadernoSources,
+} from "../../lib/notionCadernoCatalog";
 
 const CATEGORIES = [
   { key: "bonus",     label: "Bônus",     emojis: ["🎉","🥳","🎊"],        icon: "🎉",  color: "#d97706", textColor: "#c69238", dot: false },
@@ -143,37 +149,9 @@ function setLocalNotionClassification(userId: string, questaoId: string, classif
   } catch {}
 }
 
-const KNOWN_CADERNO_CATALOG: Record<string, { nome: string; materia: string; ordem: number }> = {
-  "3e8dd6cc1a6680598dc5de1b2cd35d12": { nome: "Sistema Financeiro Nacional (SFN)", materia: "Conhecimentos Bancários", ordem: 1 },
-  "3f2dd6cc1a66809eafdcdb0a041b9558": { nome: "Mercado de Capitais e Fundos", materia: "Conhecimentos Bancários", ordem: 2 },
-  "265dd6cc1a6680ca8400f3cb866f40ba": { nome: "Juros Simples", materia: "Matemática Financeira", ordem: 3 },
-  "26cdd6cc1a66808cb358f0daa7773157": { nome: "Juros Compostos", materia: "Matemática Financeira", ordem: 4 },
-  "23cdd6cc1a6680a6a005dfb3b06026de": { nome: "Taxas Equivalentes e Nominais", materia: "Matemática Financeira", ordem: 5 },
-  "22bdd6cc1a668016a84edb1f3c08b209": { nome: "Descontos", materia: "Matemática Financeira", ordem: 6 },
-  "2fadd6cc1a6680aa9acedd0c91c09a3d": { nome: "Sistemas de Amortização (SAC/Price)", materia: "Matemática Financeira", ordem: 7 },
-  "2eddd6cc1a6680ef9922c85f968ae91e": { nome: "Equivalência de Capitais", materia: "Matemática Financeira", ordem: 8 },
-  "347dd6cc1a6680cda254f73ce5c34969": { nome: "Séries de Pagamentos / Rendas", materia: "Matemática Financeira", ordem: 9 },
-  "2c5dd6cc1a6680f2ac31cf390b983515": { nome: "Taxa Real e Aparente", materia: "Matemática Financeira", ordem: 10 },
-  "3d4dd6cc1a668001a961d26cc70d64e9": { nome: "Matemática Básica e Aritmética", materia: "Matemática", ordem: 11 },
-  "3e5dd6cc1a66806f8e75d686dcbbb9c5": { nome: "Porcentagem", materia: "Matemática", ordem: 12 },
-  "3d8dd6cc1a66808eb1ebccf48162167f": { nome: "Regra de 3 e Razão", materia: "Matemática", ordem: 13 },
-  "3f8dd6cc1a668032898ac0a85c400db7": { nome: "Lógica Proposicional", materia: "Matemática", ordem: 14 },
-  "3f6dd6cc1a6680e7b91ff57c045ea43b": { nome: "Exponencial e Logaritmos", materia: "Matemática", ordem: 15 },
-  "3eedd6cc1a6680eabb10f96626a6892b": { nome: "Funções", materia: "Matemática", ordem: 16 },
-  "3ecdd6cc1a6680b69a32c0554d7e3414": { nome: "Funções e Gráficos", materia: "Matemática", ordem: 17 },
-  "3f8dd6cc1a6680ecba79cff8f6b4a714": { nome: "Análise Combinatória", materia: "Matemática", ordem: 18 },
-  "3f8dd6cc1a66809e955cc7088af0083f": { nome: "Conjuntos", materia: "Matemática", ordem: 19 },
-  "3f8dd6cc1a6680d1bfc4f813404e1826": { nome: "Matrizes e Determinantes", materia: "Matemática", ordem: 20 },
-  "3f8dd6cc1a6680b99566e4a9363680a0": { nome: "Médias e Estatística", materia: "Matemática", ordem: 21 },
-  "3c0dd6cc1a6680ac961fed9fe2fba723": { nome: "Geometria Plana", materia: "Matemática", ordem: 22 },
-  "3ffdd6cc1a6680108ad2ea85089f3200": { nome: "Probabilidade", materia: "Matemática", ordem: 23 },
-  "3e8dd6cc1a668038ba2ad526be7bb780": { nome: "Progressões e Sequências", materia: "Matemática", ordem: 24 },
-  "3ebdd6cc1a668087ae18c8f703ce5919": { nome: "Equações e Sistemas", materia: "Matemática", ordem: 25 },
-  "3e8dd6cc1a6680f39e10c1ed5f6b1dcd": { nome: "Caderno Complementar", materia: "Matemática", ordem: 26 },
-};
-
 const LOCAL_NOTION_BLOCKS_KEY = "notion_blocks_local_fallback_v1";
 const LOCAL_CADERNO_OVERRIDES_KEY = "notion_caderno_overrides_v1";
+const LOCAL_DELETED_CADERNOS_KEY = "notion_cadernos_deleted_v1";
 
 type CadernoOverride = {
   nome: string;
@@ -181,6 +159,41 @@ type CadernoOverride = {
   descricao?: string;
   updatedAt: number;
 };
+
+function readDeletedCadernoIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(LOCAL_DELETED_CADERNOS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.map((id) => cleanCadernoId(String(id))).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+function markCadernoDeleted(rawId: string) {
+  if (typeof window === "undefined") return;
+  const clean = cleanCadernoId(rawId);
+  if (!clean) return;
+  try {
+    const set = readDeletedCadernoIds();
+    set.add(clean);
+    window.localStorage.setItem(LOCAL_DELETED_CADERNOS_KEY, JSON.stringify(Array.from(set)));
+  } catch {}
+}
+
+function unmarkCadernoDeleted(rawId: string) {
+  if (typeof window === "undefined") return;
+  const clean = cleanCadernoId(rawId);
+  if (!clean) return;
+  try {
+    const set = readDeletedCadernoIds();
+    if (set.delete(clean)) {
+      window.localStorage.setItem(LOCAL_DELETED_CADERNOS_KEY, JSON.stringify(Array.from(set)));
+    }
+  } catch {}
+}
 
 function readCadernoOverrides(): Record<string, CadernoOverride> {
   if (typeof window === "undefined") return {};
@@ -253,66 +266,56 @@ function writeLocalBlocksFallback(list: NotionBlockRow[]) {
   } catch {}
 }
 
-async function recoverNotionBlocksFromCache(): Promise<NotionBlockRow[]> {
-  const localSaved = readLocalBlocksFallback();
-  const byClean = new Map<string, NotionBlockRow>();
-
-  for (const row of localSaved) {
-    const clean = String(row.block_id || row.id || "").replace(/-/g, "").toLowerCase();
-    if (clean) byClean.set(clean, row);
+async function fetchRecoveryAuxSources(): Promise<{
+  detCacheEntries: Array<{ block_id?: string; data_json?: unknown; updated_at?: string }>;
+  questionRootIds: string[];
+}> {
+  if (!isSupabaseConfigured) {
+    return { detCacheEntries: [], questionRootIds: [] };
   }
-
-  try {
-    const { data } = await supabase
+  const [detRes, qRes] = await Promise.allSettled([
+    supabase
       .from("notion_cache_blocos")
       .select("block_id, data_json, updated_at")
-      .like("block_id", "det_%");
+      .like("block_id", "det_%"),
+    supabase
+      .from("notion_questoes_banco")
+      .select("bloco_raiz_id")
+      .limit(2000),
+  ]);
 
-    let fallbackOrder = 100;
-    for (const entry of data ?? []) {
-      const rawId = String((entry as any).block_id || "");
-      const clean = rawId.replace(/^det_/, "").replace(/-/g, "").toLowerCase();
-      if (!clean || byClean.has(clean)) continue;
-      const meta = KNOWN_CADERNO_CATALOG[clean];
-      const itens = Array.isArray((entry as any).data_json?.itens) ? (entry as any).data_json.itens : [];
-      const firstCase = typeof itens[0]?.caseLabel === "string" ? itens[0].caseLabel.trim() : "";
-      const firstTopic = typeof itens[0]?.topic === "string" ? itens[0].topic.trim() : "";
-      const inferredName = meta?.nome || firstCase || firstTopic || `Caderno ${clean.slice(0, 6)}`;
-      const uuidFormatted =
-        clean.length === 32
-          ? `${clean.slice(0, 8)}-${clean.slice(8, 12)}-${clean.slice(12, 16)}-${clean.slice(16, 20)}-${clean.slice(20)}`
-          : clean;
-      byClean.set(clean, {
-        id: clean,
-        block_id: uuidFormatted,
-        nome: inferredName,
-        materia: meta?.materia || "Matemática",
-        descricao: itens.length > 0 ? `${itens.length} questões sincronizadas` : undefined,
-        ordem: meta?.ordem ?? fallbackOrder++,
-        created_at: (entry as any).updated_at || new Date().toISOString(),
-      });
-    }
-  } catch {
-    // Fallback direto ao catálogo conhecido se cache remoto falhar
-  }
+  const detCacheEntries =
+    detRes.status === "fulfilled" && !detRes.value.error && Array.isArray(detRes.value.data)
+      ? detRes.value.data
+      : [];
 
-  if (byClean.size === 0) {
-    for (const [clean, meta] of Object.entries(KNOWN_CADERNO_CATALOG)) {
-      const uuidFormatted = `${clean.slice(0, 8)}-${clean.slice(8, 12)}-${clean.slice(12, 16)}-${clean.slice(16, 20)}-${clean.slice(20)}`;
-      byClean.set(clean, {
-        id: clean,
-        block_id: uuidFormatted,
-        nome: meta.nome,
-        materia: meta.materia,
-        ordem: meta.ordem,
-        created_at: new Date().toISOString(),
-      });
+  const rootSet = new Set<string>();
+  if (qRes.status === "fulfilled" && !qRes.value.error && Array.isArray(qRes.value.data)) {
+    for (const r of qRes.value.data as Array<{ bloco_raiz_id?: string | null }>) {
+      if (r.bloco_raiz_id) rootSet.add(String(r.bloco_raiz_id));
     }
   }
 
-  return Array.from(byClean.values()).sort(
-    (a, b) => (a.ordem ?? Number.MAX_SAFE_INTEGER) - (b.ordem ?? Number.MAX_SAFE_INTEGER)
-  );
+  return {
+    detCacheEntries,
+    questionRootIds: Array.from(rootSet),
+  };
+}
+
+async function recoverNotionBlocksFromCache(): Promise<NotionBlockRow[]> {
+  const localSaved = readLocalBlocksFallback();
+  const deletedCleanIds = readDeletedCadernoIds();
+  const { detCacheEntries, questionRootIds } = await fetchRecoveryAuxSources().catch(() => ({
+    detCacheEntries: [],
+    questionRootIds: [],
+  }));
+
+  return mergeCadernoSources({
+    localFallbackRows: localSaved,
+    detCacheEntries,
+    questionRootIds,
+    deletedCleanIds,
+  });
 }
 
 function ClassificationValidationDropdown({
@@ -6709,48 +6712,56 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
     setLoadingBlocks(true);
     try {
       const remoteMetaMap = new Map<string, { nome?: string; materia?: string | null; descricao?: string | null }>();
+      const localSaved = readLocalBlocksFallback();
+      const deletedCleanIds = readDeletedCadernoIds();
+
+      let metaRows: any[] = [];
       if (isSupabaseConfigured) {
         try {
-          const { data: metaRows } = await supabase
+          const { data } = await supabase
             .from("notion_cache_blocos")
             .select("block_id, data_json")
             .like("block_id", "caderno_meta_%");
-          for (const row of metaRows ?? []) {
-            const clean = String((row as any).block_id || "").replace(/^caderno_meta_/, "").replace(/-/g, "").toLowerCase();
-            const payload = typeof (row as any).data_json === "string"
-              ? JSON.parse((row as any).data_json)
-              : (row as any).data_json;
-            if (clean && payload && typeof payload === "object") {
-              remoteMetaMap.set(clean, payload);
-            }
-          }
+          metaRows = data ?? [];
         } catch {}
       }
-
-      const { data, error } = await supabase
-        .from("notion_blocks")
-        .select("*")
-        .order("ordem", { ascending: true, nullsFirst: false })
-        .order("created_at", { ascending: false });
-
-      if (error) {
-        if (isMissingSupabaseTableError(error)) {
-          const recovered = applyCadernoOverrides(await recoverNotionBlocksFromCache(), remoteMetaMap);
-          writeLocalBlocksFallback(recovered);
-          setBlocks(recovered);
-          return;
+      for (const row of metaRows) {
+        const clean = String((row as any).block_id || "").replace(/^caderno_meta_/, "").replace(/-/g, "").toLowerCase();
+        const payload = typeof (row as any).data_json === "string"
+          ? JSON.parse((row as any).data_json)
+          : (row as any).data_json;
+        if (clean && payload && typeof payload === "object") {
+          remoteMetaMap.set(clean, payload);
         }
+      }
+
+      const [blocksResult, auxSources] = await Promise.all([
+        supabase
+          .from("notion_blocks")
+          .select("*")
+          .order("ordem", { ascending: true, nullsFirst: false })
+          .order("created_at", { ascending: false }),
+        fetchRecoveryAuxSources().catch(() => ({ detCacheEntries: [], questionRootIds: [] })),
+      ]);
+
+      const { data, error } = blocksResult;
+
+      if (error && !isMissingSupabaseTableError(error)) {
         throw error;
       }
 
-      if (data && data.length > 0) {
-        const merged = applyCadernoOverrides(data, remoteMetaMap);
-        writeLocalBlocksFallback(merged);
-        setBlocks(merged);
-      } else {
-        const recovered = applyCadernoOverrides(await recoverNotionBlocksFromCache(), remoteMetaMap);
-        setBlocks(recovered.length > 0 ? recovered : []);
-      }
+      const mergedBase = mergeCadernoSources({
+        dbRows: !error && Array.isArray(data) ? data : [],
+        localFallbackRows: localSaved,
+        detCacheEntries: auxSources.detCacheEntries,
+        remoteMetaMap,
+        questionRootIds: auxSources.questionRootIds,
+        deletedCleanIds,
+      });
+
+      const merged = applyCadernoOverrides(mergedBase, remoteMetaMap);
+      writeLocalBlocksFallback(merged);
+      setBlocks(merged);
     } catch (e: any) {
       const recovered = applyCadernoOverrides(await recoverNotionBlocksFromCache().catch(() => []));
       if (recovered.length > 0) {
@@ -6767,7 +6778,9 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
     const updatedBlocks = newBlocks.map((b, index) => ({ ...b, ordem: index + 1 }));
     const reorderedIds = new Set(updatedBlocks.map(block => block.id));
     setBlocks(prev => {
-      const merged = [...prev.filter(block => !reorderedIds.has(block.id)), ...updatedBlocks];
+      const merged = [...prev.filter(block => !reorderedIds.has(block.id)), ...updatedBlocks].sort(
+        (a, b) => (a.ordem ?? Number.MAX_SAFE_INTEGER) - (b.ordem ?? Number.MAX_SAFE_INTEGER)
+      );
       writeLocalBlocksFallback(merged);
       return merged;
     });
@@ -6801,45 +6814,43 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
   }, [fetchBlocks]);
 
   const handleMoveBlock = useCallback((blockId: string, direction: "up" | "down") => {
-    setBlocks(prev => {
-      const target = prev.find(b => b.id === blockId);
-      if (!target) return prev;
-      const subject = target.materia?.trim() || "Sem Matéria";
-      const newBlocks = prev.filter(b => (b.materia?.trim() || "Sem Matéria") === subject)
-        .sort((a, b) => (a.ordem ?? Number.MAX_SAFE_INTEGER) - (b.ordem ?? Number.MAX_SAFE_INTEGER));
-      const index = newBlocks.findIndex(b => b.id === blockId);
-      if (index === -1) return prev;
-      const newIndex = direction === "up" ? index - 1 : index + 1;
-      if (newIndex < 0 || newIndex >= newBlocks.length) return prev;
-      
-      const [moved] = newBlocks.splice(index, 1);
-      newBlocks.splice(newIndex, 0, moved);
-      
-      handleReorder(newBlocks);
-      return newBlocks;
-    });
-  }, [handleReorder]);
+    const target = blocks.find(b => b.id === blockId);
+    if (!target) return;
+    const subject = target.materia?.trim() || "Sem Matéria";
+    const subjectBlocks = blocks
+      .filter(b => (b.materia?.trim() || "Sem Matéria") === subject)
+      .sort((a, b) => (a.ordem ?? Number.MAX_SAFE_INTEGER) - (b.ordem ?? Number.MAX_SAFE_INTEGER));
+    const index = subjectBlocks.findIndex(b => b.id === blockId);
+    if (index === -1) return;
+    const newIndex = direction === "up" ? index - 1 : index + 1;
+    if (newIndex < 0 || newIndex >= subjectBlocks.length) return;
+
+    const reordered = [...subjectBlocks];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(newIndex, 0, moved);
+    void handleReorder(reordered);
+  }, [blocks, handleReorder]);
 
   const handleDropBlock = useCallback((draggedId: string, targetId: string) => {
     if (draggedId === targetId) return;
-    setBlocks(prev => {
-      const dragged = prev.find(b => b.id === draggedId);
-      const target = prev.find(b => b.id === targetId);
-      if (!dragged || !target || (dragged.materia?.trim() || "Sem Matéria") !== (target.materia?.trim() || "Sem Matéria")) return prev;
-      const subject = target.materia?.trim() || "Sem Matéria";
-      const newBlocks = prev.filter(b => (b.materia?.trim() || "Sem Matéria") === subject)
-        .sort((a, b) => (a.ordem ?? Number.MAX_SAFE_INTEGER) - (b.ordem ?? Number.MAX_SAFE_INTEGER));
-      const dragIndex = newBlocks.findIndex(b => b.id === draggedId);
-      const targetIndex = newBlocks.findIndex(b => b.id === targetId);
-      if (dragIndex === -1 || targetIndex === -1) return prev;
+    const dragged = blocks.find(b => b.id === draggedId);
+    const target = blocks.find(b => b.id === targetId);
+    if (!dragged || !target || (dragged.materia?.trim() || "Sem Matéria") !== (target.materia?.trim() || "Sem Matéria")) {
+      return;
+    }
+    const subject = target.materia?.trim() || "Sem Matéria";
+    const subjectBlocks = blocks
+      .filter(b => (b.materia?.trim() || "Sem Matéria") === subject)
+      .sort((a, b) => (a.ordem ?? Number.MAX_SAFE_INTEGER) - (b.ordem ?? Number.MAX_SAFE_INTEGER));
+    const dragIndex = subjectBlocks.findIndex(b => b.id === draggedId);
+    const targetIndex = subjectBlocks.findIndex(b => b.id === targetId);
+    if (dragIndex === -1 || targetIndex === -1) return;
 
-      const [moved] = newBlocks.splice(dragIndex, 1);
-      newBlocks.splice(targetIndex, 0, moved);
-
-      handleReorder(newBlocks);
-      return newBlocks;
-    });
-  }, [handleReorder]);
+    const reordered = [...subjectBlocks];
+    const [moved] = reordered.splice(dragIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+    void handleReorder(reordered);
+  }, [blocks, handleReorder]);
 
   const fetchDuvidas = useCallback(async () => {
     if (!effectiveUserId) return;
@@ -7230,6 +7241,7 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
     try {
       const notionId = extractNotionBlockId(formId);
       const cleanNew = notionId.replace(/-/g, "").toLowerCase();
+      unmarkCadernoDeleted(cleanNew);
       const newRow: NotionBlockRow = {
         id: cleanNew || `local_${Date.now()}`,
         block_id: notionId,
@@ -7244,6 +7256,7 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
         nome: formNome.trim(),
         descricao: formDesc.trim() || null,
         materia: formMateria.trim() || null,
+        ordem: newRow.ordem,
       });
       if (error) {
         if (isMissingSupabaseTableError(error)) {
@@ -7288,7 +7301,15 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
     const trimmedNome = data.nome.trim();
     const trimmedMateria = data.materia?.trim() || undefined;
     const trimmedDescricao = data.descricao?.trim() || undefined;
+    const existingBlock = blocks.find(
+      b =>
+        b.id === data.id ||
+        extractNotionBlockId(b.block_id || b.id).replace(/-/g, "").toLowerCase() === cleanTarget
+    );
+    const preservedOrdem =
+      existingBlock?.ordem ?? KNOWN_CADERNO_CATALOG[cleanTarget]?.ordem;
 
+    unmarkCadernoDeleted(cleanTarget);
     writeCadernoOverride(cleanTarget, {
       nome: trimmedNome,
       materia: trimmedMateria,
@@ -7328,7 +7349,7 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
     try {
       const { data: allRows, error: listErr } = await supabase
         .from("notion_blocks")
-        .select("id, block_id");
+        .select("id, block_id, ordem");
 
       if (!listErr && Array.isArray(allRows)) {
         const matched = allRows.find(
@@ -7338,9 +7359,13 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
         );
 
         if (matched) {
+          const updatePayload =
+            matched.ordem == null && typeof preservedOrdem === "number"
+              ? { ...dbPayload, ordem: preservedOrdem }
+              : dbPayload;
           const { data: updatedRows, error: updErr } = await supabase
             .from("notion_blocks")
-            .update(dbPayload)
+            .update(updatePayload)
             .eq("id", matched.id)
             .select("id");
           if (!updErr && Array.isArray(updatedRows) && updatedRows.length > 0) {
@@ -7350,8 +7375,9 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
           const { data: insertedRows, error: insErr } = await supabase
             .from("notion_blocks")
             .insert({
-              block_id: canonicalTarget || data.block_id,
+              block_id: canonicalTarget || formatCanonicalCadernoUuid(cleanTarget) || data.block_id,
               ...dbPayload,
+              ...(typeof preservedOrdem === "number" ? { ordem: preservedOrdem } : {}),
             })
             .select("id");
           if (!insErr && Array.isArray(insertedRows) && insertedRows.length > 0) {
@@ -7371,6 +7397,7 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
             id: data.id,
             block_id: data.block_id,
             ...dbPayload,
+            ...(typeof preservedOrdem === "number" ? { ordem: preservedOrdem } : {}),
           }),
         });
         const apiRes = await res.json().catch(() => ({}));
@@ -7406,7 +7433,7 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
     if (savedInNotionBlocks || savedInMetaCache) {
       await fetchBlocks();
     }
-  }, [isAdmin, fetchBlocks]);
+  }, [isAdmin, blocks, fetchBlocks]);
 
   const builderContextValue = useMemo<BuilderActionsContextValue>(() => ({
     builderRefreshSeq,
@@ -7531,12 +7558,25 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
   const handleDelete = async (id: string) => {
     if (!isAdmin) return;
     if (!confirm("Remover?")) return;
+    const targetBlock = blocks.find(b => b.id === id);
+    const cleanTarget = cleanCadernoId(targetBlock?.block_id || id);
+    if (cleanTarget) {
+      markCadernoDeleted(cleanTarget);
+      clearCadernoOverride(cleanTarget);
+    }
     setBlocks(prev => {
       const next = prev.filter(b => b.id !== id);
       writeLocalBlocksFallback(next);
       return next;
     });
     const { error } = await supabase.from("notion_blocks").delete().eq("id", id);
+    if (cleanTarget && isSupabaseConfigured) {
+      await supabase
+        .from("notion_cache_blocos")
+        .delete()
+        .eq("block_id", `caderno_meta_${cleanTarget}`)
+        .then(() => {}, () => {});
+    }
     if (!error) await fetchBlocks();
   };
 

@@ -19,6 +19,7 @@ import {
   StudyCornerQuestion,
   UserAnswerStat,
 } from "./study-corner/types";
+import { cleanCadernoId, mergeCadernoSources } from "../../lib/notionCadernoCatalog";
 
 interface StudyCorner3DTabProps {
   user: { id: string; email?: string | null } | null;
@@ -153,9 +154,65 @@ export default function StudyCorner3DTab({ user, onRequireAuth }: StudyCorner3DT
           return allRows;
         })();
 
-        const [blocksRes, allQuestions] = await Promise.all([blocksPromise, questionsPromise]);
+        const detPromise = supabase
+          .from("notion_cache_blocos")
+          .select("block_id, data_json, updated_at")
+          .like("block_id", "det_%");
+
+        const metaPromise = supabase
+          .from("notion_cache_blocos")
+          .select("block_id, data_json")
+          .like("block_id", "caderno_meta_%");
+
+        const [blocksRes, detRes, metaRes, allQuestions] = await Promise.all([
+          blocksPromise,
+          detPromise,
+          metaPromise,
+          questionsPromise,
+        ]);
         if (cancelled) return;
-        setBlocks((blocksRes.data as StudyCornerBlock[]) ?? []);
+
+        const remoteMetaMap = new Map<string, { nome?: string; materia?: string | null; descricao?: string | null }>();
+        for (const row of (metaRes.data ?? []) as Array<{ block_id?: string; data_json?: unknown }>) {
+          const clean = cleanCadernoId(String(row.block_id || "").replace(/^caderno_meta_/, ""));
+          const payload =
+            typeof row.data_json === "string"
+              ? (() => {
+                  try {
+                    return JSON.parse(row.data_json);
+                  } catch {
+                    return null;
+                  }
+                })()
+              : row.data_json;
+          if (clean && payload && typeof payload === "object") {
+            remoteMetaMap.set(clean, payload as { nome?: string; materia?: string | null; descricao?: string | null });
+          }
+        }
+
+        const questionRootIds = Array.from(
+          new Set(allQuestions.map((q) => q.bloco_raiz_id).filter(Boolean))
+        );
+
+        const mergedCadernos = mergeCadernoSources({
+          dbRows: (blocksRes.data as StudyCornerBlock[]) ?? [],
+          detCacheEntries: (detRes.data ?? []) as Array<{ block_id?: string; data_json?: unknown; updated_at?: string }>,
+          remoteMetaMap,
+          questionRootIds,
+        }).map((b) => {
+          const clean = cleanCadernoId(b.block_id || b.id);
+          const meta = remoteMetaMap.get(clean);
+          return {
+            id: b.id,
+            block_id: b.block_id,
+            nome: meta?.nome ?? b.nome,
+            descricao: meta ? meta.descricao : (b.descricao ?? null),
+            materia: meta ? meta.materia : (b.materia ?? null),
+            ordem: b.ordem ?? null,
+          } satisfies StudyCornerBlock;
+        });
+
+        setBlocks(mergedCadernos);
         setQuestions(allQuestions);
       } catch (err) {
         console.error("Erro ao carregar dados do Cantinho 3D:", err);
