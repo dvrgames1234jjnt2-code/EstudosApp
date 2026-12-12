@@ -1354,16 +1354,8 @@ export default function StudyBenchWorkspace({
                   const hasDuration = durationSec > 0;
                   const mins = Math.round(durationSec / 60);
                   const isPlannedOnly = !act.actualDate;
-                  const moodEmoji =
-                    act.mood === 'feliz' || act.mood === 'motivado'
-                      ? '😄'
-                      : act.mood === 'disciplinado' || act.mood === 'focado'
-                      ? '🙂'
-                      : act.mood === 'cansado'
-                      ? '😴'
-                      : act.mood === 'ansioso' || act.mood === 'desanimado' || act.mood === 'triste'
-                      ? '😟'
-                      : '😐';
+                  const moodMeta = getMoodMeta(act.mood);
+                  const moodEmoji = moodMeta.emoji;
                   return (
                     <tr key={act.id} className="group hover:bg-white/[0.02] transition-colors">
                       <td className="py-2.5 pr-3 tabular-nums">

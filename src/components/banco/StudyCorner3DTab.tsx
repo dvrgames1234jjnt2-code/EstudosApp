@@ -686,6 +686,18 @@ export default function StudyCorner3DTab({ user, onRequireAuth }: StudyCorner3DT
         return;
       }
 
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("notion-question-answered", {
+            detail: {
+              questaoId,
+              outcome,
+              isCorrect: outcome === "acerto",
+            },
+          })
+        );
+      }
+
       setProgressState((prev) => {
         const baseMap = prev.ownerId === userId ? prev.resultadosMap : EMPTY_RESULTS_MAP;
         const baseDuv = prev.ownerId === userId ? prev.duvidasIds : EMPTY_DUVIDAS_SET;

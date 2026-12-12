@@ -4,15 +4,16 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BookmarkPlus,
+  Calendar,
   CalendarClock,
   Check,
+  ChevronDown,
   Clock,
   HelpCircle,
   Layers,
   Play,
   Plus,
   Save,
-  Sparkles,
   Target,
   X,
 } from 'lucide-react';
@@ -38,7 +39,6 @@ import {
   type StudyMoodType,
   type StudyPlan,
 } from '@/types/studyPlanner';
-import { MOOD_GAME_META } from './studyPlannerGameUi';
 
 export interface StudyActivityFormModalProps {
   open: boolean;
@@ -61,7 +61,9 @@ export interface StudyActivityFormModalProps {
     disciplineId: string,
     patch: Partial<StudyDiscipline>
   ) => Promise<void>;
-  onStartTimerAfterSave?: (activity: StudyActivityRecord | Omit<StudyActivityRecord, 'id' | 'createdAt'>) => void;
+  onStartTimerAfterSave?: (
+    activity: StudyActivityRecord | Omit<StudyActivityRecord, 'id' | 'createdAt'>
+  ) => void;
 }
 
 const DURATION_PRESETS = [15, 25, 30, 45, 60, 90, 120];
@@ -74,6 +76,30 @@ export default function StudyActivityFormModal(
     ? `edit_${props.editingActivity.id}`
     : `new_${props.initialMode ?? 'completed'}_${props.initialDisciplineId ?? ''}_${props.activePlanId ?? ''}`;
   return <StudyActivityFormContent key={formKey} {...props} />;
+}
+
+function SectionHeading({
+  step,
+  title,
+  hint,
+}: {
+  step: string;
+  title: string;
+  hint?: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="flex items-center gap-2.5">
+        <span className="text-[11px] font-mono font-semibold text-slate-400 tabular-nums tracking-wider">
+          {step}
+        </span>
+        <h4 className="text-[13.5px] font-semibold text-[#eef0f4] tracking-[-0.01em]">
+          {title}
+        </h4>
+      </div>
+      {hint && <span className="text-[11px] text-slate-400">{hint}</span>}
+    </div>
+  );
 }
 
 function StudyActivityFormContent({
@@ -109,6 +135,7 @@ function StudyActivityFormContent({
       ? initialDisciplineId
       : activeDisciplines[0]?.id ?? '';
   });
+
   const [mode, setMode] = useState<'completed' | 'planned'>(() =>
     editingActivity
       ? editingActivity.actualDate
@@ -116,12 +143,14 @@ function StudyActivityFormContent({
         : 'planned'
       : initialMode
   );
+
   const initialTopics = useMemo<StudyActivityTopicAllocation[]>(() => {
     if (!editingActivity) return [];
     const extracted = getActivityTopics(editingActivity);
     if (
       extracted.length === 1 &&
-      (extracted[0].name === 'Estudo geral' || extracted[0].name === 'Estudo livre')
+      (extracted[0].name === 'Estudo geral' ||
+        extracted[0].name === 'Estudo livre')
     ) {
       return [];
     }
@@ -135,16 +164,22 @@ function StudyActivityFormContent({
   const [topicSplitMode, setTopicSplitMode] = useState<'equal' | 'custom'>(() => {
     if (initialTopics.length >= 2) {
       const first = initialTopics[0]?.durationSeconds ?? 0;
-      const differs = initialTopics.some((t) => Math.abs((t.durationSeconds || 0) - first) > 60);
+      const differs = initialTopics.some(
+        (t) => Math.abs((t.durationSeconds || 0) - first) > 60
+      );
       return differs ? 'custom' : 'equal';
     }
     return 'equal';
   });
-  const [customTopicMinutes, setCustomTopicMinutes] = useState<Record<string, string>>(() => {
+  const [customTopicMinutes, setCustomTopicMinutes] = useState<
+    Record<string, string>
+  >(() => {
     const map: Record<string, string> = {};
     for (const t of initialTopics) {
       map[t.name] =
-        t.durationSeconds > 0 ? String(Math.max(0, Math.round(t.durationSeconds / 60))) : '';
+        t.durationSeconds > 0
+          ? String(Math.max(0, Math.round(t.durationSeconds / 60)))
+          : '';
     }
     return map;
   });
@@ -176,7 +211,9 @@ function StudyActivityFormContent({
   const [focus, setFocus] = useState<StudyFocusLevel>(
     () => editingActivity?.focus ?? 4
   );
-  const [objective, setObjective] = useState(() => editingActivity?.objective || '');
+  const [objective, setObjective] = useState(
+    () => editingActivity?.objective || ''
+  );
   const [plannedDate, setPlannedDate] = useState(() =>
     editingActivity
       ? editingActivity.plannedDate || ''
@@ -190,6 +227,16 @@ function StudyActivityFormContent({
       : initialMode === 'completed'
       ? todayKey
       : ''
+  );
+  const [showPlannedOriginInCompleted, setShowPlannedOriginInCompleted] =
+    useState(() => Boolean(editingActivity?.plannedDate));
+  const [showPlannedOptionalReview, setShowPlannedOptionalReview] = useState(
+    () =>
+      Boolean(
+        editingActivity &&
+          (editingActivity.questionsDone !== undefined ||
+            (editingActivity.weakPoints && editingActivity.weakPoints.length > 0))
+      )
   );
   const [notes, setNotes] = useState(() => editingActivity?.notes || '');
   const [selectedWeakPoints, setSelectedWeakPoints] = useState<string[]>(() =>
@@ -207,7 +254,6 @@ function StudyActivityFormContent({
     [disciplines, activeDisciplines, disciplineId]
   );
 
-  // Assuntos sugeridos: da própria disciplina + assuntos recentes usados no histórico dessa disciplina
   const subjectSuggestions = useMemo(() => {
     const seen = new Set<string>();
     const out: string[] = [];
@@ -223,11 +269,13 @@ function StudyActivityFormContent({
     }
 
     for (const act of activities) {
-      if (selectedDiscipline && act.disciplineId !== selectedDiscipline.id) continue;
+      if (selectedDiscipline && act.disciplineId !== selectedDiscipline.id)
+        continue;
       const items = getActivityTopics(act);
       for (const item of items) {
         const clean = item.name.trim();
-        if (!clean || clean === 'Estudo geral' || clean === 'Estudo livre') continue;
+        if (!clean || clean === 'Estudo geral' || clean === 'Estudo livre')
+          continue;
         const key = clean.toLowerCase();
         if (!seen.has(key)) {
           seen.add(key);
@@ -243,7 +291,9 @@ function StudyActivityFormContent({
 
   const effectiveTopicList = useMemo(() => {
     const pending = topicInput.trim();
-    return pending ? normalizeTopicNames([...selectedTopics, pending]) : selectedTopics;
+    return pending
+      ? normalizeTopicNames([...selectedTopics, pending])
+      : selectedTopics;
   }, [selectedTopics, topicInput]);
 
   const unsavedTopicsInDisc = useMemo(() => {
@@ -251,7 +301,9 @@ function StudyActivityFormContent({
     const existingSet = new Set(
       (selectedDiscipline.subjects ?? []).map((s) => s.trim().toLowerCase())
     );
-    return effectiveTopicList.filter((t) => !existingSet.has(t.trim().toLowerCase()));
+    return effectiveTopicList.filter(
+      (t) => !existingSet.has(t.trim().toLowerCase())
+    );
   }, [effectiveTopicList, selectedDiscipline]);
 
   const addTopicToPackage = (rawName: string) => {
@@ -274,7 +326,9 @@ function StudyActivityFormContent({
 
   const removeTopicFromPackage = (topicName: string) => {
     const key = topicName.trim().toLowerCase();
-    setSelectedTopics((prev) => prev.filter((t) => t.trim().toLowerCase() !== key));
+    setSelectedTopics((prev) =>
+      prev.filter((t) => t.trim().toLowerCase() !== key)
+    );
   };
 
   const weakPointSuggestions = useMemo(() => {
@@ -290,7 +344,8 @@ function StudyActivityFormContent({
     }
 
     for (const act of activities) {
-      if (selectedDiscipline && act.disciplineId !== selectedDiscipline.id) continue;
+      if (selectedDiscipline && act.disciplineId !== selectedDiscipline.id)
+        continue;
       for (const wp of getActivityWeakPoints(act)) {
         const clean = wp.trim();
         if (!clean) continue;
@@ -339,7 +394,9 @@ function StudyActivityFormContent({
 
   const removeWeakPoint = (wpName: string) => {
     const key = wpName.trim().toLowerCase();
-    setSelectedWeakPoints((prev) => prev.filter((w) => w.trim().toLowerCase() !== key));
+    setSelectedWeakPoints((prev) =>
+      prev.filter((w) => w.trim().toLowerCase() !== key)
+    );
   };
 
   const switchToCustomTopicSplit = (topicNames: string[]) => {
@@ -348,7 +405,9 @@ function StudyActivityFormContent({
     const nextMap: Record<string, string> = {};
     for (const item of equalAlloc) {
       nextMap[item.name] =
-        item.durationSeconds > 0 ? String(Math.round(item.durationSeconds / 60)) : '';
+        item.durationSeconds > 0
+          ? String(Math.round(item.durationSeconds / 60))
+          : '';
     }
     setCustomTopicMinutes(nextMap);
     setTopicSplitMode('custom');
@@ -368,7 +427,9 @@ function StudyActivityFormContent({
   const customSplitTotalMinutes = useMemo(() => {
     if (topicSplitMode !== 'custom' || effectiveTopicList.length < 2) return null;
     return effectiveTopicList.reduce(
-      (acc, name) => acc + Math.max(0, Math.round(Number(customTopicMinutes[name] || 0) || 0)),
+      (acc, name) =>
+        acc +
+        Math.max(0, Math.round(Number(customTopicMinutes[name] || 0) || 0)),
       0
     );
   }, [topicSplitMode, effectiveTopicList, customTopicMinutes]);
@@ -397,7 +458,11 @@ function StudyActivityFormContent({
     const mins = isCustomMultiSplit
       ? finalTopicNames.reduce(
           (acc, name) =>
-            acc + Math.max(0, Math.round(Number(customTopicMinutes[name] || 0) || 0)),
+            acc +
+            Math.max(
+              0,
+              Math.round(Number(customTopicMinutes[name] || 0) || 0)
+            ),
           0
         )
       : trimmedMinutes
@@ -411,14 +476,22 @@ function StudyActivityFormContent({
           ? finalTopicNames.map((name) => ({
               name,
               durationSeconds:
-                Math.max(0, Math.round(Number(customTopicMinutes[name] || 0) || 0)) * 60,
+                Math.max(
+                  0,
+                  Math.round(Number(customTopicMinutes[name] || 0) || 0)
+                ) * 60,
             }))
           : distributeSecondsAcrossTopics(finalTopicNames, durationSeconds)
         : undefined;
 
-    const cleanSubject = formatTopicsPackageTitle(finalTopicNames, 'Estudo geral');
+    const cleanSubject = formatTopicsPackageTitle(
+      finalTopicNames,
+      'Estudo geral'
+    );
     const nowIso = new Date().toISOString();
-    const startIso = new Date(Date.now() - durationSeconds * 1000).toISOString();
+    const startIso = new Date(
+      Date.now() - durationSeconds * 1000
+    ).toISOString();
     const cleanPlannedDate = plannedDate.trim() || null;
     const cleanActualDate =
       mode === 'planned'
@@ -429,7 +502,6 @@ function StudyActivityFormContent({
     setSaving(true);
 
     try {
-      // Opcionalmente salva os novos assuntos na lista da disciplina
       if (
         saveSubjectToDisc &&
         onUpdateDiscipline &&
@@ -483,7 +555,9 @@ function StudyActivityFormContent({
           startedAt: startIso,
           endedAt: nowIso,
           notes: notes.trim() || undefined,
-          ...(effectiveWeakPoints.length > 0 ? { weakPoints: effectiveWeakPoints } : {}),
+          ...(effectiveWeakPoints.length > 0
+            ? { weakPoints: effectiveWeakPoints }
+            : {}),
           cycleRound: null,
           questionsDone: parsedQDone,
           questionsCorrect: parsedQCorrect,
@@ -509,62 +583,59 @@ function StudyActivityFormContent({
     void submitForm(false);
   };
 
+  const selectedDurationDisplay =
+    customSplitTotalMinutes !== null
+      ? customSplitTotalMinutes > 0
+        ? formatDurationSeconds(customSplitTotalMinutes * 60)
+        : 'Sem tempo'
+      : minutes.trim() && Number(minutes) > 0
+      ? formatDurationSeconds(Math.round(Number(minutes)) * 60)
+      : 'Sem tempo';
+
+  const isCompletedMode = mode === 'completed';
+
   return (
     <div
-      className="fixed inset-0 z-[95] flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-xs"
+      className="fixed inset-0 z-[95] flex items-center justify-center p-2.5 sm:p-5 bg-black/80 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
-      <div className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl bg-[#111726] border border-white/[0.12] shadow-2xl">
-        {/* Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 py-4 bg-[#111726]/95 border-b border-white/[0.08]">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl border border-sky-500/35 bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
-              <Sparkles size={17} />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-semibold text-white truncate">
-                {editingActivity
-                  ? 'Editar Atividade'
-                  : mode === 'planned'
-                  ? 'Programar Atividade de Estudo'
-                  : 'Registrar Atividade Realizada'}
-              </h3>
-              <p className="text-[11px] text-slate-400 truncate">
-                Preencha com atalhos rápidos de assunto, bloco, tempo, foco e objetivo.
-              </p>
-            </div>
+      <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-[#18191e] border border-white/[0.1] shadow-2xl overflow-hidden">
+        {/* Cabeçalho fixo */}
+        <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 sm:px-6 py-4 bg-[#18191e] border-b border-white/[0.08]">
+          <div className="min-w-0">
+            <h3 className="text-base sm:text-lg font-semibold text-[#eef0f4] tracking-[-0.01em] truncate">
+              {editingActivity
+                ? 'Editar Atividade'
+                : isCompletedMode
+                ? 'Registrar Atividade Realizada'
+                : 'Programar Atividade de Estudo'}
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5 truncate">
+              {isCompletedMode
+                ? 'Preencha em etapas: conteúdo, tempo realizado, desempenho e observações.'
+                : 'Defina matéria, assuntos, data desejada e tempo previsto para o plano.'}
+            </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar"
-            className="w-8 h-8 rounded-lg border border-white/[0.08] text-slate-400 hover:text-white hover:bg-white/[0.06] flex items-center justify-center shrink-0"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-5 space-y-5">
-          {/* Barra superior: Modo (Realizada vs Programada) */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-xl bg-[#090f1d] border border-white/[0.1] p-1 text-xs">
+          <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+            {/* Seletor de tipo de registro */}
+            <div className="inline-flex rounded-xl bg-[#111216] border border-white/[0.08] p-1 text-xs">
               <button
                 type="button"
                 onClick={() => {
                   setMode('completed');
                   if (!actualDate) setActualDate(todayKey);
                 }}
-                className={`px-3.5 py-1.5 rounded-lg font-medium inline-flex items-center gap-1.5 transition-colors ${
-                  mode === 'completed'
-                    ? 'bg-emerald-600 text-white shadow'
-                    : 'text-slate-400 hover:text-white'
+                className={`px-3 py-1.5 rounded-lg font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  isCompletedMode
+                    ? 'bg-emerald-600/90 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <Check size={13} />
-                Já realizada
+                <span>Já realizada</span>
               </button>
               <button
                 type="button"
@@ -574,322 +645,294 @@ function StudyActivityFormContent({
                   if (!plannedDate) setPlannedDate(todayKey);
                   if (!editingActivity && minutes === '45') setMinutes('');
                 }}
-                className={`px-3.5 py-1.5 rounded-lg font-medium inline-flex items-center gap-1.5 transition-colors ${
-                  mode === 'planned'
-                    ? 'bg-amber-600 text-white shadow'
-                    : 'text-slate-400 hover:text-white'
+                className={`px-3 py-1.5 rounded-lg font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  !isCompletedMode
+                    ? 'bg-amber-600/90 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <CalendarClock size={13} />
-                Programar
+                <span>Programar</span>
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar"
+              className="w-9 h-9 rounded-lg border border-white/[0.08] bg-[#131418] text-slate-400 hover:text-white hover:bg-white/[0.06] flex items-center justify-center shrink-0 transition-colors"
+            >
+              <X size={16} />
+            </button>
           </div>
+        </div>
 
-          {/* 1. Humor & Foco (vem antes de todos os campos no registro) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 rounded-xl bg-[#090f1d] border border-white/[0.08] p-4">
-            <div className="lg:col-span-7 space-y-2">
-              <label className="block text-xs font-medium text-slate-200">
-                1. Humor / Estado Mental *
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {STUDY_MOOD_OPTIONS.map((m) => {
-                  const active = mood === m.id;
-                  const MIcon = MOOD_GAME_META[m.id].Icon;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setMood(m.id)}
-                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
-                        active
-                          ? 'border-blue-500 bg-blue-500/20 text-white'
-                          : 'border-white/[0.08] bg-[#111726] text-slate-300 hover:border-white/[0.18]'
-                      }`}
-                    >
-                      <MIcon
-                        size={12}
-                        className={active ? 'text-white' : m.textCls}
-                      />
-                      <span>{m.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+        {/* Corpo rolável */}
+        <form
+          id="study-activity-form"
+          onSubmit={handleSubmit}
+          className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-6"
+        >
+          {/* ── 01. CONTEÚDO E FORMATO ── */}
+          <section className="space-y-4">
+            <SectionHeading
+              step="01"
+              title="Conteúdo e Formato"
+              hint={
+                selectedDiscipline
+                  ? `Disciplina: ${selectedDiscipline.name}`
+                  : 'Escolha a disciplina e os tópicos'
+              }
+            />
 
-            <div className="lg:col-span-5 space-y-2">
-              <label className="block text-xs font-medium text-slate-200">
-                Nível de Foco
+            {/* Disciplina */}
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-slate-300">
+                Disciplina *
               </label>
-              <div className="grid grid-cols-5 gap-1.5">
-                {STUDY_FOCUS_OPTIONS.map((f) => {
-                  const active = focus === f.level;
-                  return (
-                    <button
-                      key={f.level}
-                      type="button"
-                      onClick={() => setFocus(f.level)}
-                      title={f.label}
-                      className={`py-1.5 px-1 rounded-lg border text-center transition-all ${
-                        active
-                          ? `${f.badgeCls} ring-1 ring-white/30 font-semibold`
-                          : 'border-white/[0.08] bg-[#111726] text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      <span className="block text-xs font-mono">
-                        {f.shortLabel}
-                      </span>
-                      <span className="block text-[9px] truncate">
-                        {f.label.split(' ')[0]}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
 
-          {/* 2. Disciplina (Pills clicáveis) */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-medium text-slate-200">
-                2. Disciplina *
-              </label>
-              {selectedDiscipline && (
-                <span className="text-[11px] text-slate-400">
-                  Selecionada:{' '}
-                  <strong className="text-white">{selectedDiscipline.name}</strong>
-                </span>
+              {activeDisciplines.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/[0.12] bg-[#131418] p-3.5 text-xs text-amber-300">
+                  Nenhuma disciplina ativa cadastrada. Cadastre uma disciplina primeiro.
+                </div>
+              ) : activeDisciplines.length <= 12 ? (
+                <div className="flex flex-wrap gap-2">
+                  {activeDisciplines.map((d) => {
+                    const active = d.id === selectedDiscipline?.id;
+                    const colorMeta = getDisciplineColorMeta(d.color);
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => setDisciplineId(d.id)}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+                          active
+                            ? 'border-sky-500/75 bg-sky-500/15 text-white'
+                            : 'border-white/[0.08] bg-[#131418] text-slate-300 hover:border-white/[0.2] hover:text-white'
+                        }`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`}
+                        />
+                        <span>{d.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <select
+                  value={disciplineId}
+                  onChange={(e) => setDisciplineId(e.target.value)}
+                  className="w-full h-10 rounded-lg bg-[#131418] border border-white/[0.1] px-3 text-xs text-white focus:outline-none focus:border-sky-500"
+                >
+                  {activeDisciplines.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
               )}
             </div>
 
-            {activeDisciplines.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/[0.12] p-3 text-xs text-amber-300">
-                Nenhuma disciplina ativa cadastrada. Cadastre uma disciplina primeiro.
-              </div>
-            ) : activeDisciplines.length <= 12 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {activeDisciplines.map((d) => {
-                  const active = d.id === selectedDiscipline?.id;
-                  const colorMeta = getDisciplineColorMeta(d.color);
-                  return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => setDisciplineId(d.id)}
-                      className={`px-3 py-1.5 rounded-xl border text-xs font-medium inline-flex items-center gap-2 transition-all ${
-                        active
-                          ? 'border-sky-500 bg-sky-500/20 text-white ring-1 ring-sky-500/40'
-                          : 'border-white/[0.08] bg-[#090f1d] text-slate-300 hover:border-white/[0.2] hover:text-white'
-                      }`}
-                    >
-                      <span
-                        className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`}
+            {/* Assuntos / Tópicos */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-medium text-slate-300 inline-flex items-center gap-1.5">
+                  <Layers size={13} className="text-sky-400" />
+                  <span>Assuntos / Tópicos *</span>
+                  {effectiveTopicList.length > 1 && (
+                    <span className="text-[11px] font-normal text-sky-300 tabular-nums">
+                      ({effectiveTopicList.length} no pacote)
+                    </span>
+                  )}
+                </label>
+
+                {unsavedTopicsInDisc.length > 0 &&
+                  onUpdateDiscipline &&
+                  selectedDiscipline && (
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-sky-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={saveSubjectToDisc}
+                        onChange={(e) => setSaveSubjectToDisc(e.target.checked)}
+                        className="rounded border-white/20 bg-[#131418] text-sky-500 focus:ring-0"
                       />
-                      <span>{d.name}</span>
-                    </button>
-                  );
-                })}
+                      <BookmarkPlus size={12} />
+                      <span>
+                        Salvar{' '}
+                        {unsavedTopicsInDisc.length === 1
+                          ? 'novo assunto'
+                          : `${unsavedTopicsInDisc.length} novos assuntos`}{' '}
+                        em &ldquo;{selectedDiscipline.name}&rdquo;
+                      </span>
+                    </label>
+                  )}
               </div>
-            ) : (
-              <select
-                value={disciplineId}
-                onChange={(e) => setDisciplineId(e.target.value)}
-                className="w-full rounded-xl bg-[#090f1d] border border-white/[0.1] px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
-              >
-                {activeDisciplines.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
 
-          {/* 3. Assuntos / Tópicos (1 ou vários por atividade) */}
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-medium text-slate-200 inline-flex items-center gap-1.5">
-                <Layers size={13} className="text-sky-400" />
-                <span>3. Assuntos / Tópicos *</span>
-                {effectiveTopicList.length > 1 && (
-                  <span className="text-[11px] font-normal text-sky-300 tabular-nums">
-                    ({effectiveTopicList.length} no pacote)
-                  </span>
-                )}
-              </label>
-              {unsavedTopicsInDisc.length > 0 &&
-                onUpdateDiscipline &&
-                selectedDiscipline && (
-                  <label className="inline-flex items-center gap-1.5 text-[11px] text-sky-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={saveSubjectToDisc}
-                      onChange={(e) => setSaveSubjectToDisc(e.target.checked)}
-                      className="rounded border-white/20 bg-[#090f1d] text-sky-500 focus:ring-0"
-                    />
-                    <BookmarkPlus size={12} />
-                    <span>
-                      Salvar {unsavedTopicsInDisc.length === 1 ? 'novo assunto' : `${unsavedTopicsInDisc.length} novos assuntos`} em &ldquo;{selectedDiscipline.name}&rdquo;
-                    </span>
-                  </label>
-                )}
-            </div>
-
-            {selectedTopics.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-[#090f1d] border border-sky-500/25">
-                {selectedTopics.map((topicName, idx) => (
-                  <span
-                    key={topicName}
-                    className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg border border-sky-500/40 bg-sky-500/15 text-xs text-sky-100"
-                  >
-                    <span className="text-[10px] font-mono text-sky-300/80 tabular-nums">
-                      {idx + 1}.
-                    </span>
-                    <span>{topicName}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeTopicFromPackage(topicName)}
-                      aria-label={`Remover ${topicName}`}
-                      className="p-0.5 rounded text-sky-300/70 hover:text-white hover:bg-white/[0.08]"
+              {selectedTopics.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 py-2 px-2.5 rounded-lg bg-[#131418] border border-sky-500/25">
+                  {selectedTopics.map((topicName, idx) => (
+                    <span
+                      key={topicName}
+                      className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-md border border-sky-500/35 bg-sky-500/12 text-xs text-sky-100"
                     >
-                      <X size={11} />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
+                      <span className="text-[10px] font-mono text-sky-300/80 tabular-nums">
+                        {idx + 1}.
+                      </span>
+                      <span>{topicName}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeTopicFromPackage(topicName)}
+                        aria-label={`Remover ${topicName}`}
+                        className="p-0.5 rounded text-sky-300/70 hover:text-white hover:bg-white/[0.08]"
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
 
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={topicInput}
-                onChange={(e) => setTopicInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && topicInput.trim()) {
-                    e.preventDefault();
-                    addTopicToPackage(topicInput);
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={topicInput}
+                  onChange={(e) => setTopicInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && topicInput.trim()) {
+                      e.preventDefault();
+                      addTopicToPackage(topicInput);
+                    }
+                  }}
+                  placeholder={
+                    selectedTopics.length > 0
+                      ? 'Adicionar outro assunto e apertar Enter...'
+                      : 'Ex: Crase (aperte Enter para adicionar um ou vários assuntos)...'
                   }
-                }}
-                placeholder={
-                  selectedTopics.length > 0
-                    ? 'Adicionar mais um assunto ao pacote e apertar Enter...'
-                    : 'Ex: Crase (aperte Enter para incluir vários assuntos)...'
-                }
-                className="flex-1 min-w-0 rounded-xl bg-[#090f1d] border border-white/[0.12] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-              <button
-                type="button"
-                disabled={!topicInput.trim()}
-                onClick={() => addTopicToPackage(topicInput)}
-                className="px-3.5 py-2 rounded-xl border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-35 text-xs font-medium text-sky-200 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
-              >
-                <Plus size={13} />
-                <span>Incluir</span>
-              </button>
+                  className="flex-1 min-w-0 h-10 rounded-lg bg-[#131418] border border-white/[0.1] px-3.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+                <button
+                  type="button"
+                  disabled={!topicInput.trim()}
+                  onClick={() => addTopicToPackage(topicInput)}
+                  className="h-10 px-4 rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-35 text-xs font-medium text-sky-200 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors"
+                >
+                  <Plus size={14} />
+                  <span>Incluir</span>
+                </button>
+              </div>
+
+              {subjectSuggestions.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[11px] text-slate-500 mr-1">
+                    Sugestões rápidas:
+                  </span>
+                  {subjectSuggestions.map((sug) => {
+                    const selected = selectedTopics.some(
+                      (t) => t.trim().toLowerCase() === sug.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={sug}
+                        type="button"
+                        onClick={() => toggleTopicInPackage(sug)}
+                        className={`px-2.5 py-1 rounded-md border text-[11.5px] inline-flex items-center gap-1 transition-colors ${
+                          selected
+                            ? 'border-sky-500/60 bg-sky-500/18 text-sky-200'
+                            : 'border-white/[0.07] bg-[#131418] text-slate-300 hover:border-white/[0.18] hover:text-white'
+                        }`}
+                      >
+                        {selected && (
+                          <Check size={11} className="text-sky-300" />
+                        )}
+                        <span>{sug}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            {subjectSuggestions.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] uppercase tracking-wider text-slate-500 mr-1">
-                  Clique para incluir/remover:
-                </span>
-                {subjectSuggestions.map((sug) => {
-                  const selected = selectedTopics.some(
-                    (t) => t.trim().toLowerCase() === sug.toLowerCase()
-                  );
+            {/* Tipo de Bloco */}
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-slate-300">
+                Tipo de Bloco
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {STUDY_BLOCK_OPTIONS.map((b) => {
+                  const active = blockType === b.id;
                   return (
                     <button
-                      key={sug}
+                      key={b.id}
                       type="button"
-                      onClick={() => toggleTopicInPackage(sug)}
-                      className={`px-2.5 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1 transition-colors ${
-                        selected
-                          ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
-                          : 'border-white/[0.08] bg-[#090f1d] text-slate-300 hover:border-white/[0.2] hover:text-white'
+                      onClick={() => setBlockType(b.id)}
+                      className={`text-left rounded-xl border p-3 transition-colors ${
+                        active
+                          ? 'border-sky-500/75 bg-sky-500/12'
+                          : 'border-white/[0.08] bg-[#131418] hover:border-white/[0.18]'
                       }`}
                     >
-                      {selected && <Check size={10} className="text-sky-300" />}
-                      <span>{sug}</span>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-semibold text-[#eef0f4]">
+                          {b.label}
+                        </span>
+                        <span className="text-[10.5px] font-mono text-slate-400 tabular-nums">
+                          {b.suggestedMinutesHint}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-1 line-clamp-2 leading-snug">
+                        {b.description}
+                      </p>
                     </button>
                   );
                 })}
               </div>
-            )}
-          </div>
-
-          {/* 4. Tipo de Bloco (4 cards visuais) */}
-          <div className="space-y-2">
-            <label className="block text-xs font-medium text-slate-200">
-              4. Tipo de Bloco
-            </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {STUDY_BLOCK_OPTIONS.map((b) => {
-                const active = blockType === b.id;
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setBlockType(b.id)}
-                    className={`text-left rounded-xl border p-2.5 transition-all ${
-                      active
-                        ? 'border-blue-500 bg-blue-500/15 ring-1 ring-blue-500/40'
-                        : 'border-white/[0.08] bg-[#090f1d] hover:border-white/[0.18]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-xs font-semibold text-white">
-                        {b.label}
-                      </span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-300">
-                        {b.suggestedMinutesHint}
-                      </span>
-                    </div>
-                    <p className="text-[10.5px] text-slate-400 mt-1 line-clamp-2 leading-snug">
-                      {b.description}
-                    </p>
-                  </button>
-                );
-              })}
             </div>
-          </div>
+          </section>
 
-          {/* 4. Duração e Datas */}
-          <div className="rounded-xl bg-[#090f1d] border border-white/[0.08] p-4 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+          {/* ── 02. TEMPO E DATA ── */}
+          <section className="pt-5 border-t border-white/[0.07] space-y-4">
+            <SectionHeading
+              step="02"
+              title="Tempo e Data"
+              hint={
+                isCompletedMode
+                  ? 'Informe quanto tempo durou e quando foi feita'
+                  : 'Defina para quando quer agendar e a duração prevista'
+              }
+            />
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* Duração */}
-              <div className="md:col-span-6 space-y-2">
+              <div className="lg:col-span-7 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-medium text-slate-200 inline-flex items-center gap-1.5">
+                  <label className="text-xs font-medium text-slate-300 inline-flex items-center gap-1.5">
                     <Clock size={13} className="text-sky-400" />
-                    {mode === 'planned'
-                      ? 'Duração estimada (opcional)'
-                      : 'Tempo estudado (opcional)'}
+                    <span>
+                      {isCompletedMode
+                        ? 'Tempo estudado (opcional)'
+                        : 'Duração estimada (opcional)'}
+                    </span>
                   </label>
-                  <span className="text-[11px] font-mono text-sky-300 tabular-nums">
-                    {customSplitTotalMinutes !== null
-                      ? customSplitTotalMinutes > 0
-                        ? formatDurationSeconds(customSplitTotalMinutes * 60)
-                        : 'Não iniciado'
-                      : minutes.trim() && Number(minutes) > 0
-                      ? formatDurationSeconds(Math.round(Number(minutes)) * 60)
-                      : 'Não iniciado'}
+                  <span className="text-xs font-mono text-sky-300 tabular-nums">
+                    {selectedDurationDisplay}
                   </span>
                 </div>
-                {topicSplitMode === 'custom' && effectiveTopicList.length >= 2 ? (
-                  <p className="text-[11px] text-slate-400">
-                    Tempo somado automaticamente pela distribuição abaixo.
+
+                {topicSplitMode === 'custom' &&
+                effectiveTopicList.length >= 2 ? (
+                  <p className="text-xs text-slate-400">
+                    Tempo calculado pela soma personalizada dos assuntos abaixo.
                   </p>
                 ) : (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => setMinutes('')}
-                      className={`px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${
+                      className={`h-9 px-3 rounded-lg border text-xs transition-colors whitespace-nowrap ${
                         !minutes.trim() || Number(minutes) <= 0
-                          ? 'border-sky-500 bg-sky-500/20 text-white'
-                          : 'border-white/[0.08] bg-[#111726] text-slate-300 hover:border-white/[0.2]'
+                          ? 'border-sky-500/75 bg-sky-500/18 text-white'
+                          : 'border-white/[0.08] bg-[#131418] text-slate-300 hover:border-white/[0.18]'
                       }`}
                     >
                       Sem tempo
@@ -901,10 +944,10 @@ function StudyActivityFormContent({
                           key={preset}
                           type="button"
                           onClick={() => setMinutes(String(preset))}
-                          className={`px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-colors ${
+                          className={`h-9 px-2.5 rounded-lg border text-xs font-mono tabular-nums transition-colors ${
                             active
-                              ? 'border-sky-500 bg-sky-500/20 text-white'
-                              : 'border-white/[0.08] bg-[#111726] text-slate-300 hover:border-white/[0.2]'
+                              ? 'border-sky-500/75 bg-sky-500/18 text-white'
+                              : 'border-white/[0.08] bg-[#131418] text-slate-300 hover:border-white/[0.18]'
                           }`}
                         >
                           {preset}m
@@ -917,31 +960,35 @@ function StudyActivityFormContent({
                       max={600}
                       value={minutes}
                       onChange={(e) => setMinutes(e.target.value)}
-                      placeholder="Opcional"
+                      placeholder="min"
                       aria-label="Minutos customizados"
-                      className="w-20 h-8 px-2.5 rounded-lg bg-[#111726] border border-white/[0.12] text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                      className="w-20 h-9 px-2.5 rounded-lg bg-[#131418] border border-white/[0.1] text-xs font-mono text-white tabular-nums placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
                     />
                   </div>
                 )}
 
                 {effectiveTopicList.length >= 2 && (
-                  <div className="pt-2.5 border-t border-white/[0.06] space-y-2">
+                  <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-300">
+                      <span className="text-[11.5px] text-slate-300 tabular-nums">
                         Distribuição entre {effectiveTopicList.length} assuntos:
                       </span>
-                      <div className="inline-flex rounded-lg bg-[#111726] border border-white/[0.08] p-0.5 text-[10.5px]">
+                      <div className="inline-flex rounded-lg bg-[#131418] border border-white/[0.08] p-0.5 text-[11px]">
                         <button
                           type="button"
                           onClick={() => {
                             if (customSplitTotalMinutes !== null) {
-                              setMinutes(customSplitTotalMinutes > 0 ? String(customSplitTotalMinutes) : '');
+                              setMinutes(
+                                customSplitTotalMinutes > 0
+                                  ? String(customSplitTotalMinutes)
+                                  : ''
+                              );
                             }
                             setTopicSplitMode('equal');
                           }}
-                          className={`px-2 py-0.5 rounded-md transition-colors ${
+                          className={`px-2.5 py-1 rounded-md transition-colors ${
                             topicSplitMode === 'equal'
-                              ? 'bg-sky-600 text-white'
+                              ? 'bg-sky-600/85 text-white'
                               : 'text-slate-400 hover:text-white'
                           }`}
                         >
@@ -949,26 +996,30 @@ function StudyActivityFormContent({
                         </button>
                         <button
                           type="button"
-                          onClick={() => switchToCustomTopicSplit(effectiveTopicList)}
-                          className={`px-2 py-0.5 rounded-md transition-colors ${
+                          onClick={() =>
+                            switchToCustomTopicSplit(effectiveTopicList)
+                          }
+                          className={`px-2.5 py-1 rounded-md transition-colors ${
                             topicSplitMode === 'custom'
-                              ? 'bg-sky-600 text-white'
+                              ? 'bg-sky-600/85 text-white'
                               : 'text-slate-400 hover:text-white'
                           }`}
                         >
-                          Personalizada (min)
+                          Personalizada
                         </button>
                       </div>
                     </div>
 
                     {topicSplitMode === 'custom' && (
-                      <div className="space-y-1.5">
+                      <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.07] bg-[#131418]">
                         {effectiveTopicList.map((topicName) => (
                           <div
                             key={topicName}
-                            className="flex items-center justify-between gap-2 text-xs bg-[#111726] border border-white/[0.07] rounded-lg px-2.5 py-1.5"
+                            className="flex items-center justify-between gap-3 text-xs px-3 py-2"
                           >
-                            <span className="text-slate-200 truncate">{topicName}</span>
+                            <span className="text-slate-200 truncate">
+                              {topicName}
+                            </span>
                             <div className="flex items-center gap-1.5 shrink-0">
                               <input
                                 type="number"
@@ -982,9 +1033,11 @@ function StudyActivityFormContent({
                                   }))
                                 }
                                 placeholder="0"
-                                className="w-16 h-7 px-2 rounded bg-[#090f1d] border border-white/[0.1] text-xs font-mono text-white text-right tabular-nums"
+                                className="w-16 h-8 px-2 rounded bg-[#18191e] border border-white/[0.1] text-xs font-mono text-white text-right tabular-nums"
                               />
-                              <span className="text-[11px] text-slate-500">min</span>
+                              <span className="text-[11px] text-slate-500">
+                                min
+                              </span>
                             </div>
                           </div>
                         ))}
@@ -994,137 +1047,204 @@ function StudyActivityFormContent({
                 )}
               </div>
 
-              {/* Datas */}
-              <div className="md:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] text-amber-300/90 font-medium">
-                    Data desejada
-                  </label>
-                  <input
-                    type="date"
-                    value={plannedDate}
-                    onChange={(e) => setPlannedDate(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded-lg bg-[#111726] border border-amber-500/25 text-xs font-mono text-white focus:outline-none focus:border-amber-400"
-                  />
-                  <div className="flex flex-wrap gap-1">
-                    {[
-                      { label: 'Hoje', val: todayKey },
-                      { label: 'Amanhã', val: addDaysToDateKey(todayKey, 1) },
-                      { label: '+3d', val: addDaysToDateKey(todayKey, 3) },
-                      { label: '+7d', val: addDaysToDateKey(todayKey, 7) },
-                    ].map((chip) => (
-                      <button
-                        key={chip.label}
-                        type="button"
-                        onClick={() => setPlannedDate(chip.val)}
-                        className="px-1.5 py-0.5 rounded bg-[#111726] border border-white/[0.08] hover:border-amber-400/40 text-[10px] text-slate-300"
-                      >
-                        {chip.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] text-emerald-300/90 font-medium">
-                    Data realizada
-                  </label>
-                  <input
-                    type="date"
-                    value={actualDate}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setActualDate(val);
-                      setMode(val ? 'completed' : 'planned');
-                    }}
-                    className="w-full h-9 px-2.5 rounded-lg bg-[#111726] border border-emerald-500/25 text-xs font-mono text-white focus:outline-none focus:border-emerald-400"
-                  />
-                  <div className="flex flex-wrap gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActualDate(todayKey);
-                        setMode('completed');
-                      }}
-                      className="px-1.5 py-0.5 rounded bg-[#111726] border border-white/[0.08] hover:border-emerald-400/40 text-[10px] text-slate-300"
-                    >
-                      Hoje
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActualDate(addDaysToDateKey(todayKey, -1));
-                        setMode('completed');
-                      }}
-                      className="px-1.5 py-0.5 rounded bg-[#111726] border border-white/[0.08] hover:border-emerald-400/40 text-[10px] text-slate-300"
-                    >
-                      Ontem
-                    </button>
-                    {actualDate && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActualDate('');
-                          setMode('planned');
+              {/* Data principal conforme o modo */}
+              <div className="lg:col-span-5 space-y-3 lg:pl-6 lg:border-l lg:border-white/[0.07]">
+                {isCompletedMode ? (
+                  <>
+                    <div className="space-y-2">
+                      <label className="text-xs font-medium text-emerald-300 inline-flex items-center gap-1.5">
+                        <Calendar size={13} />
+                        <span>Data realizada</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={actualDate}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setActualDate(val);
+                          if (!val) setMode('planned');
                         }}
-                        className="px-1.5 py-0.5 rounded bg-[#111726] border border-white/[0.08] hover:border-amber-400/40 text-[10px] text-slate-400"
+                        className="w-full h-10 px-3 rounded-lg bg-[#131418] border border-emerald-500/30 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setActualDate(todayKey)}
+                          className={`px-2.5 py-1 rounded-md border text-[11px] transition-colors ${
+                            actualDate === todayKey
+                              ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+                              : 'bg-[#131418] border-white/[0.08] text-slate-300 hover:border-emerald-400/40'
+                          }`}
+                        >
+                          Hoje
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActualDate(addDaysToDateKey(todayKey, -1))
+                          }
+                          className={`px-2.5 py-1 rounded-md border text-[11px] transition-colors ${
+                            actualDate === addDaysToDateKey(todayKey, -1)
+                              ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+                              : 'bg-[#131418] border-white/[0.08] text-slate-300 hover:border-emerald-400/40'
+                          }`}
+                        >
+                          Ontem
+                        </button>
+                      </div>
+                    </div>
+
+                    {showPlannedOriginInCompleted || plannedDate ? (
+                      <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[11px] text-amber-300/90 font-medium">
+                            Data prevista original (opcional)
+                          </label>
+                          {plannedDate && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPlannedDate('');
+                                setShowPlannedOriginInCompleted(false);
+                              }}
+                              className="text-[10.5px] text-slate-400 hover:text-slate-200"
+                            >
+                              Limpar
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="date"
+                          value={plannedDate}
+                          onChange={(e) => setPlannedDate(e.target.value)}
+                          className="w-full h-9 px-2.5 rounded-lg bg-[#131418] border border-amber-500/25 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-amber-400"
+                        />
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setShowPlannedOriginInCompleted(true)}
+                        className="text-[11px] text-slate-400 hover:text-slate-200 inline-flex items-center gap-1 transition-colors"
                       >
-                        Limpar
+                        <Plus size={11} />
+                        <span>Vincular data prevista original</span>
                       </button>
                     )}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Questões & Acertos (com destaque e cálculo de % de acerto) */}
-            <div
-              className={`pt-3 border-t border-white/[0.06] rounded-lg ${
-                blockType === 'questoes' ? 'bg-indigo-500/[0.05] p-3 border border-indigo-500/25' : ''
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <span className="text-xs font-medium text-slate-200 inline-flex items-center gap-1.5">
-                  <HelpCircle size={13} className="text-indigo-400" />
-                  Desempenho em Questões (opcional)
-                </span>
-                {accuracyPct !== null && (
-                  <span
-                    className={`text-[11px] font-mono px-2 py-0.5 rounded-full border ${
-                      accuracyPct >= 75
-                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                        : accuracyPct >= 50
-                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                        : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-                    }`}
-                  >
-                    {accuracyPct}% de acerto
-                  </span>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex items-center gap-2">
-                  <div className="flex-1">
-                    <label className="block text-[10px] text-slate-400 mb-1">
-                      Questões feitas
+                  </>
+                ) : (
+                  <div className="space-y-2">
+                    <label className="text-xs font-medium text-amber-300 inline-flex items-center gap-1.5">
+                      <CalendarClock size={13} />
+                      <span>Data desejada</span>
                     </label>
                     <input
-                      type="number"
-                      min={0}
-                      value={questionsDone}
-                      onChange={(e) => setQuestionsDone(e.target.value)}
-                      placeholder="Ex: 20"
-                      className="w-full h-8 px-2.5 rounded-lg bg-[#111726] border border-white/[0.1] text-xs font-mono text-white focus:outline-none focus:border-indigo-500"
+                      type="date"
+                      value={plannedDate}
+                      onChange={(e) => setPlannedDate(e.target.value)}
+                      className="w-full h-10 px-3 rounded-lg bg-[#131418] border border-amber-500/30 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-amber-400"
                     />
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: 'Hoje', val: todayKey },
+                        { label: 'Amanhã', val: addDaysToDateKey(todayKey, 1) },
+                        { label: '+3 dias', val: addDaysToDateKey(todayKey, 3) },
+                        { label: '+7 dias', val: addDaysToDateKey(todayKey, 7) },
+                      ].map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          onClick={() => setPlannedDate(chip.val)}
+                          className={`px-2.5 py-1 rounded-md border text-[11px] transition-colors ${
+                            plannedDate === chip.val
+                              ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
+                              : 'bg-[#131418] border-white/[0.08] text-slate-300 hover:border-amber-400/40'
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1 pt-4">
-                    {[10, 20, 30].map((qPreset) => (
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* ── 03. DESEMPENHO E PONTOS FRACOS ── */}
+          {isCompletedMode ? (
+            <section className="pt-5 border-t border-white/[0.07] space-y-4">
+              <SectionHeading
+                step="03"
+                title="Desempenho e Pontos Fracos"
+                hint="Opcional — acompanhe acertos e dificuldades recorrentes"
+              />
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* Questões */}
+                <div className="lg:col-span-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-300 inline-flex items-center gap-1.5">
+                      <HelpCircle size={13} className="text-indigo-400" />
+                      <span>Questões feitas e acertos</span>
+                    </span>
+                    {accuracyPct !== null && (
+                      <span
+                        className={`text-xs font-mono font-semibold tabular-nums ${
+                          accuracyPct >= 75
+                            ? 'text-emerald-300'
+                            : accuracyPct >= 50
+                            ? 'text-amber-300'
+                            : 'text-rose-300'
+                        }`}
+                      >
+                        {accuracyPct}% acerto
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">
+                        Total feitas
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={questionsDone}
+                        onChange={(e) => setQuestionsDone(e.target.value)}
+                        placeholder="Ex: 20"
+                        className="w-full h-9 px-3 rounded-lg bg-[#131418] border border-white/[0.1] text-xs font-mono text-white tabular-nums focus:outline-none focus:border-indigo-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">
+                        Acertos
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={questionsCorrect}
+                        onChange={(e) => setQuestionsCorrect(e.target.value)}
+                        placeholder="Ex: 16"
+                        className="w-full h-9 px-3 rounded-lg bg-[#131418] border border-white/[0.1] text-xs font-mono text-white tabular-nums focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-slate-500 mr-1">
+                      Atalhos:
+                    </span>
+                    {[10, 20, 30, 50].map((qPreset) => (
                       <button
                         key={qPreset}
                         type="button"
                         onClick={() => setQuestionsDone(String(qPreset))}
-                        className="px-2 py-1 rounded bg-[#111726] border border-white/[0.08] hover:border-indigo-400/40 text-[10px] font-mono text-slate-300"
+                        className={`px-2.5 py-1 rounded-md border text-[11px] font-mono tabular-nums transition-colors ${
+                          Number(questionsDone) === qPreset
+                            ? 'border-indigo-500/60 bg-indigo-500/18 text-indigo-200'
+                            : 'bg-[#131418] border-white/[0.08] text-slate-300 hover:border-indigo-400/40'
+                        }`}
                       >
                         {qPreset}q
                       </button>
@@ -1132,219 +1252,356 @@ function StudyActivityFormContent({
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">
-                    Acertos
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={questionsCorrect}
-                    onChange={(e) => setQuestionsCorrect(e.target.value)}
-                    placeholder="Ex: 16"
-                    className="w-full h-8 px-2.5 rounded-lg bg-[#111726] border border-white/[0.1] text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
-                  />
+                {/* Pontos Fracos */}
+                <div className="lg:col-span-7 space-y-2.5 lg:pl-6 lg:border-l lg:border-white/[0.07]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-amber-200 inline-flex items-center gap-1.5">
+                      <AlertTriangle size={13} className="text-amber-400" />
+                      <span>Pontos Fracos / O que esqueceu</span>
+                    </label>
+                    {effectiveWeakPoints.length > 0 && (
+                      <span className="text-[11px] font-mono text-amber-300/90 tabular-nums">
+                        {effectiveWeakPoints.length} marcado(s)
+                      </span>
+                    )}
+                  </div>
+
+                  {selectedWeakPoints.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedWeakPoints.map((wp) => (
+                        <span
+                          key={wp}
+                          className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-md border border-amber-500/40 bg-amber-500/12 text-xs text-amber-100"
+                        >
+                          <span>{wp}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeWeakPoint(wp)}
+                            aria-label={`Remover ponto fraco ${wp}`}
+                            className="p-0.5 rounded text-amber-300/75 hover:text-white hover:bg-white/[0.08]"
+                          >
+                            <X size={11} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={weakPointInput}
+                      onChange={(e) => setWeakPointInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && weakPointInput.trim()) {
+                          e.preventDefault();
+                          addWeakPoint(weakPointInput);
+                        }
+                      }}
+                      placeholder={
+                        selectedWeakPoints.length > 0
+                          ? 'Adicionar outro ponto fraco e apertar Enter...'
+                          : 'Ex: Fórmula fatorada (fica salvo para contar recorrência)...'
+                      }
+                      className="flex-1 min-w-0 h-9 rounded-lg bg-[#131418] border border-white/[0.1] px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={!weakPointInput.trim()}
+                      onClick={() => addWeakPoint(weakPointInput)}
+                      className="h-9 px-3 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-35 text-xs font-medium text-amber-200 inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                    >
+                      <Plus size={12} />
+                      <span>Incluir</span>
+                    </button>
+                  </div>
+
+                  {weakPointSuggestions.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="text-[11px] text-slate-500 mr-0.5">
+                        Já salvos:
+                      </span>
+                      {weakPointSuggestions.map((item) => {
+                        const selected = selectedWeakPoints.some(
+                          (w) =>
+                            w.trim().toLowerCase() === item.name.toLowerCase()
+                        );
+                        return (
+                          <button
+                            key={item.name}
+                            type="button"
+                            onClick={() => toggleWeakPoint(item.name)}
+                            className={`px-2 py-0.5 rounded-md border text-[11px] inline-flex items-center gap-1.5 transition-colors ${
+                              selected
+                                ? 'border-amber-500/60 bg-amber-500/18 text-amber-100'
+                                : 'border-white/[0.07] bg-[#131418] text-slate-300 hover:border-amber-500/35 hover:text-white'
+                            }`}
+                          >
+                            {selected && (
+                              <Check size={10} className="text-amber-300" />
+                            )}
+                            <span>{item.name}</span>
+                            {item.count > 0 && (
+                              <span className="text-[10px] font-mono text-amber-300/80 tabular-nums">
+                                {item.count}x
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
-          </div>
+            </section>
+          ) : (
+            <section className="pt-4 border-t border-white/[0.07]">
+              <button
+                type="button"
+                onClick={() => setShowPlannedOptionalReview((v) => !v)}
+                className="text-xs text-slate-400 hover:text-slate-200 inline-flex items-center gap-1.5 transition-colors"
+              >
+                <ChevronDown
+                  size={14}
+                  className={`transition-transform ${
+                    showPlannedOptionalReview ? 'rotate-180' : ''
+                  }`}
+                />
+                <span>
+                  {showPlannedOptionalReview
+                    ? 'Ocultar meta de questões e pontos de atenção'
+                    : 'Definir meta de questões ou pontos fracos para revisar (opcional)'}
+                </span>
+              </button>
 
-          {/* 5. Pontos Fracos (em tópicos), Objetivo & Observações */}
-          <div className="space-y-4">
-            <div className="rounded-xl bg-[#090f1d] border border-amber-500/20 p-4 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-medium text-amber-200 inline-flex items-center gap-1.5">
-                  <AlertTriangle size={13} className="text-amber-400" />
-                  <span>5. Pontos Fracos / O que esqueceu (em tópicos)</span>
-                </label>
-                {effectiveWeakPoints.length > 0 && (
-                  <span className="text-[11px] font-mono text-amber-300/90 tabular-nums">
-                    {effectiveWeakPoints.length} marcado(s)
-                  </span>
-                )}
-              </div>
-
-              {selectedWeakPoints.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {selectedWeakPoints.map((wp) => (
-                    <span
-                      key={wp}
-                      className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/12 text-xs text-amber-100"
-                    >
-                      <span>{wp}</span>
+              {showPlannedOptionalReview && (
+                <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                  <div className="lg:col-span-5 space-y-2">
+                    <label className="block text-xs font-medium text-slate-300">
+                      Meta de questões (opcional)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={questionsDone}
+                      onChange={(e) => setQuestionsDone(e.target.value)}
+                      placeholder="Ex: 20"
+                      className="w-full h-9 px-3 rounded-lg bg-[#131418] border border-white/[0.1] text-xs font-mono text-white tabular-nums focus:outline-none focus:border-indigo-400"
+                    />
+                  </div>
+                  <div className="lg:col-span-7 space-y-2 lg:pl-6 lg:border-l lg:border-white/[0.07]">
+                    <label className="block text-xs font-medium text-amber-200">
+                      Pontos fracos para revisar (opcional)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={weakPointInput}
+                        onChange={(e) => setWeakPointInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && weakPointInput.trim()) {
+                            e.preventDefault();
+                            addWeakPoint(weakPointInput);
+                          }
+                        }}
+                        placeholder="Ex: Fórmula fatorada..."
+                        className="flex-1 min-w-0 h-9 rounded-lg bg-[#131418] border border-white/[0.1] px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                      />
                       <button
                         type="button"
-                        onClick={() => removeWeakPoint(wp)}
-                        aria-label={`Remover ponto fraco ${wp}`}
-                        className="p-0.5 rounded text-amber-300/75 hover:text-white hover:bg-white/[0.08]"
+                        disabled={!weakPointInput.trim()}
+                        onClick={() => addWeakPoint(weakPointInput)}
+                        className="h-9 px-3 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-35 text-xs font-medium text-amber-200 inline-flex items-center gap-1 shrink-0"
                       >
-                        <X size={11} />
+                        <Plus size={12} />
+                        <span>Incluir</span>
                       </button>
-                    </span>
-                  ))}
+                    </div>
+                  </div>
                 </div>
               )}
+            </section>
+          )}
 
-              <div className="flex gap-2">
+          {/* ── 04. ESTADO MENTAL, OBJETIVO E OBSERVAÇÕES ── */}
+          <section className="pt-5 border-t border-white/[0.07] space-y-4">
+            <SectionHeading
+              step={isCompletedMode ? '04' : '03'}
+              title={
+                isCompletedMode
+                  ? 'Estado Mental e Anotações'
+                  : 'Objetivo e Observações'
+              }
+              hint={
+                isCompletedMode
+                  ? 'Como você se sentiu e o que vale registrar'
+                  : 'Opcional — defina um foco claro para quando for estudar'
+              }
+            />
+
+            {isCompletedMode && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-7 space-y-2">
+                  <label className="block text-xs font-medium text-slate-300">
+                    Humor / Estado Mental *
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {STUDY_MOOD_OPTIONS.map((m) => {
+                      const active = mood === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setMood(m.id)}
+                          className={`h-9 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                            active
+                              ? 'border-sky-500/75 bg-sky-500/18 text-white'
+                              : 'border-white/[0.08] bg-[#131418] text-slate-300 hover:border-white/[0.18]'
+                          }`}
+                        >
+                          <span className="text-sm leading-none" aria-hidden="true">
+                            {m.emoji}
+                          </span>
+                          <span>{m.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 space-y-2 lg:pl-6 lg:border-l lg:border-white/[0.07]">
+                  <label className="block text-xs font-medium text-slate-300">
+                    Nível de Foco (1–5)
+                  </label>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {STUDY_FOCUS_OPTIONS.map((f) => {
+                      const active = focus === f.level;
+                      return (
+                        <button
+                          key={f.level}
+                          type="button"
+                          onClick={() => setFocus(f.level)}
+                          title={f.label}
+                          className={`py-1.5 px-1 rounded-lg border text-center transition-colors ${
+                            active
+                              ? `${f.badgeCls} ring-1 ring-white/25 font-semibold`
+                              : 'border-white/[0.08] bg-[#131418] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <span className="block text-xs font-mono tabular-nums">
+                            {f.shortLabel}
+                          </span>
+                          <span className="block text-[9.5px] truncate">
+                            {f.label.split(' ')[0]}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+              <div className="space-y-2">
+                <label className="text-xs font-medium text-slate-300 inline-flex items-center gap-1.5">
+                  <Target size={13} className="text-emerald-400" />
+                  <span>Objetivo da Sessão (opcional)</span>
+                </label>
                 <input
                   type="text"
-                  value={weakPointInput}
-                  onChange={(e) => setWeakPointInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && weakPointInput.trim()) {
-                      e.preventDefault();
-                      addWeakPoint(weakPointInput);
-                    }
-                  }}
-                  placeholder={
-                    selectedWeakPoints.length > 0
-                      ? 'Adicionar outro ponto fraco e apertar Enter...'
-                      : 'Ex: Fórmula fatorada (salva automaticamente para contar recorrência)...'
-                  }
-                  className="flex-1 min-w-0 rounded-xl bg-[#111726] border border-white/[0.1] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                  value={objective}
+                  onChange={(e) => setObjective(e.target.value)}
+                  placeholder="Ex: Dominar os artigos principais e fazer 20 questões..."
+                  className="w-full h-10 rounded-lg bg-[#131418] border border-white/[0.1] px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
                 />
-                <button
-                  type="button"
-                  disabled={!weakPointInput.trim()}
-                  onClick={() => addWeakPoint(weakPointInput)}
-                  className="px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-35 text-xs font-medium text-amber-200 inline-flex items-center gap-1.5 shrink-0"
-                >
-                  <Plus size={12} />
-                  <span>Incluir</span>
-                </button>
-              </div>
-
-              {weakPointSuggestions.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <span className="text-[10px] uppercase tracking-wider text-slate-500 mr-1">
-                    Já salvos (clique p/ marcar):
-                  </span>
-                  {weakPointSuggestions.map((item) => {
-                    const selected = selectedWeakPoints.some(
-                      (w) => w.trim().toLowerCase() === item.name.toLowerCase()
-                    );
-                    return (
-                      <button
-                        key={item.name}
-                        type="button"
-                        onClick={() => toggleWeakPoint(item.name)}
-                        className={`px-2 py-0.5 rounded-lg border text-[11px] inline-flex items-center gap-1.5 transition-colors ${
-                          selected
-                            ? 'border-amber-500/60 bg-amber-500/20 text-amber-100'
-                            : 'border-white/[0.08] bg-[#111726] text-slate-300 hover:border-amber-500/35 hover:text-white'
-                        }`}
-                      >
-                        {selected && <Check size={10} className="text-amber-300" />}
-                        <span>{item.name}</span>
-                        {item.count > 0 && (
-                          <span className="text-[10px] font-mono text-amber-300/80 tabular-nums">
-                            {item.count}x
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                <div className="flex flex-wrap gap-1.5">
+                  {OBJECTIVE_SUGGESTIONS.map((sug) => (
+                    <button
+                      key={sug}
+                      type="button"
+                      onClick={() => setObjective(sug)}
+                      className={`px-2 py-1 rounded-md border text-[11px] transition-colors ${
+                        objective === sug
+                          ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+                          : 'border-white/[0.07] bg-[#131418] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {sug}
+                    </button>
+                  ))}
                 </div>
-              )}
-            </div>
+              </div>
 
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-slate-200 inline-flex items-center gap-1.5">
-                <Target size={13} className="text-emerald-400" />
-                6. Objetivo da Sessão (opcional)
-              </label>
-              <input
-                type="text"
-                value={objective}
-                onChange={(e) => setObjective(e.target.value)}
-                placeholder="Ex: Dominar os artigos principais e fazer 20 questões..."
-                className="w-full rounded-xl bg-[#090f1d] border border-white/[0.1] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-              <div className="flex flex-wrap gap-1.5">
-                {OBJECTIVE_SUGGESTIONS.map((sug) => (
-                  <button
-                    key={sug}
-                    type="button"
-                    onClick={() => setObjective(sug)}
-                    className={`px-2 py-1 rounded-lg border text-[11px] transition-colors ${
-                      objective === sug
-                        ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
-                        : 'border-white/[0.07] bg-[#090f1d] text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {sug}
-                  </button>
-                ))}
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-slate-300">
+                  Observações (opcional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Pontos de atenção, páginas lidas, dúvidas para revisar..."
+                  className="w-full rounded-lg bg-[#131418] border border-white/[0.1] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
               </div>
             </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-200 mb-1">
-                Observações (opcional)
-              </label>
-              <textarea
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Pontos de atenção, páginas lidas, dúvidas para revisar..."
-                className="w-full rounded-xl bg-[#090f1d] border border-white/[0.1] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </div>
-          </div>
+          </section>
 
           {error && (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
               {error}
             </div>
           )}
-
-          {/* Footer */}
-          <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={saving}
-              className="px-4 py-2 rounded-xl border border-white/[0.1] text-xs text-slate-300 hover:text-white hover:bg-white/[0.04]"
-            >
-              Cancelar
-            </button>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {onStartTimerAfterSave && !editingActivity && (
-                <button
-                  type="button"
-                  disabled={saving || activeDisciplines.length === 0}
-                  onClick={() => void submitForm(true)}
-                  className="px-4 py-2 rounded-xl border border-sky-500/45 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 text-xs font-medium text-sky-200 inline-flex items-center gap-1.5"
-                >
-                  <Play size={13} />
-                  <span>Salvar e Iniciar Cronômetro</span>
-                </button>
-              )}
-
-              <button
-                type="submit"
-                disabled={saving || activeDisciplines.length === 0}
-                className={`px-5 py-2 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-40 ${
-                  mode === 'planned' && !actualDate
-                    ? 'bg-amber-600 hover:bg-amber-500'
-                    : 'bg-emerald-600 hover:bg-emerald-500'
-                }`}
-              >
-                <Save size={14} />
-                <span>
-                  {saving
-                    ? 'Salvando...'
-                    : editingActivity
-                    ? 'Salvar Alterações'
-                    : mode === 'planned' && !actualDate
-                    ? 'Programar Atividade'
-                    : 'Registrar Atividade'}
-                </span>
-              </button>
-            </div>
-          </div>
         </form>
+
+        {/* Rodapé fixo */}
+        <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-[#14151a] border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="h-10 px-4 rounded-lg border border-white/[0.1] bg-[#18191e] text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.04] transition-colors"
+          >
+            Cancelar
+          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {onStartTimerAfterSave && !editingActivity && (
+              <button
+                type="button"
+                disabled={saving || activeDisciplines.length === 0}
+                onClick={() => void submitForm(true)}
+                className="h-10 px-4 rounded-lg border border-sky-500/45 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 text-xs font-medium text-sky-200 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <Play size={13} />
+                <span>Salvar e Iniciar Cronômetro</span>
+              </button>
+            )}
+
+            <button
+              type="submit"
+              form="study-activity-form"
+              disabled={saving || activeDisciplines.length === 0}
+              className={`h-10 px-5 rounded-lg text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap transition-colors ${
+                !isCompletedMode && !actualDate
+                  ? 'bg-amber-600 hover:bg-amber-500'
+                  : 'bg-emerald-600 hover:bg-emerald-500'
+              }`}
+            >
+              <Save size={14} />
+              <span>
+                {saving
+                  ? 'Salvando...'
+                  : editingActivity
+                  ? 'Salvar Alterações'
+                  : !isCompletedMode && !actualDate
+                  ? 'Programar Atividade'
+                  : 'Registrar Atividade'}
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

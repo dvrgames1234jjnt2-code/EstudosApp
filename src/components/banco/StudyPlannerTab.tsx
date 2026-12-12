@@ -93,6 +93,7 @@ interface StudyPlannerTabProps {
     plans: StudyPlan[];
     activePlanId: string | null;
     activities: StudyActivityRecord[];
+    questionLogs?: StudyQuestionLogItem[];
   };
   onSharedBundleChange?: (bundle: {
     disciplines?: StudyDiscipline[];
@@ -279,6 +280,20 @@ export default function StudyPlannerTab({
 
   const todayKey = useMemo(() => formatLocalDateKey(new Date(nowMs)), [nowMs]);
 
+  const activeSessionQuestionStats = useMemo(() => {
+    const logs = sharedBundle?.questionLogs;
+    if (!activeTimer || !logs) {
+      return { total: 0, correct: 0 };
+    }
+    const matching = logs.filter(
+      (q) => q.timerSessionId === activeTimer.sessionId
+    );
+    return {
+      total: matching.length,
+      correct: matching.filter((q) => q.isCorrect).length,
+    };
+  }, [activeTimer, sharedBundle]);
+
   const handleSaveActivityAndReturn = async (
     activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>
   ) => {
@@ -456,6 +471,8 @@ export default function StudyPlannerTab({
               activities={activities}
               activeTimer={activeTimer}
               pendingCompletion={pendingCompletion}
+              sessionQuestionsDone={activeSessionQuestionStats.total}
+              sessionQuestionsCorrect={activeSessionQuestionStats.correct}
               onStartTimer={onStartIntelligentTimer}
               onLinkActiveTimer={onLinkActiveTimer}
               onSwitchTimerTopic={onSwitchTimerTopic}

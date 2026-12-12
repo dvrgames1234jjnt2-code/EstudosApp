@@ -2061,6 +2061,17 @@ function NotionAttemptRecorder({
         type: res.savedTo === "supabase" ? "success" : "warning",
         text: res.message || "Salvo!",
       });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("notion-question-answered", {
+            detail: {
+              questaoId: canonId,
+              outcome: selectedOutcome,
+              isCorrect: selectedOutcome === "acerto",
+            },
+          })
+        );
+      }
       setSelectedOutcome(null);
       onSaved?.();
       setTimeout(() => {

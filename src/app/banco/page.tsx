@@ -80,6 +80,7 @@ import {
   apiLogStudySession,
   apiSaveQuestionSession,
   apiSaveStudyCycleConfig,
+  apiUpdateActivityRecord,
   apiUpdateStudyEntry,
   fetchStudyPlannerBundle,
   readActivePlanIdCache,
@@ -92,6 +93,7 @@ import {
   readQuestionSessionsCache,
   readStudyCycleCache,
   readStudyPlannerCache,
+  saveActivitiesCache,
   saveActiveTimerState,
   savePendingCompletedSession,
   saveQuestionLogsCache,
@@ -338,6 +340,21 @@ export default function BancoPage() {
   const [activeTimer, setActiveTimer] = useState<ActiveTimerState | null>(null);
   const [pendingCompletion, setPendingCompletion] = useState<CompletedPendingSession | null>(null);
   const countdownChimePlayedRef = useRef<string | null>(null);
+  const plannerActivitiesRef = useRef<StudyActivityRecord[]>(plannerActivities);
+  const questionLogsRef = useRef<StudyQuestionLogItem[]>(questionLogs);
+  const activeTimerRef = useRef<ActiveTimerState | null>(activeTimer);
+  const recordLiveTimerQuestionAnswerRef = useRef<
+    ((input: { isCorrect: boolean; disciplineHint?: string; topicHint?: string }) => Promise<void>) | null
+  >(null);
+  useEffect(() => {
+    plannerActivitiesRef.current = plannerActivities;
+  }, [plannerActivities]);
+  useEffect(() => {
+    questionLogsRef.current = questionLogs;
+  }, [questionLogs]);
+  useEffect(() => {
+    activeTimerRef.current = activeTimer;
+  }, [activeTimer]);
   const [simuladosConfig, setSimuladosConfig] = useState<SimuladosConfig>(DEFAULT_SIMULADOS_CONFIG);
   const [answerNotice, setAnswerNotice] = useState<{ text: string; tone: "success" | "warning" | "error" } | null>(null);
   const answerNoticeTimerRef = useRef<number | null>(null);
@@ -664,6 +681,56 @@ export default function BancoPage() {
       topicItems?: string[];
       actionType?: ActiveTimerState["actionType"];
     }) => {
+      const currentTimer = activeTimerRef.current;
+      if (link.activityId && currentTimer) {
+        const unsyncedLogs = questionLogsRef.current.filter(
+          (q) => q.timerSessionId === currentTimer.sessionId && !q.activityId
+        );
+        if (unsyncedLogs.length > 0) {
+          const unsyncedIds = new Set(unsyncedLogs.map((q) => q.id));
+          const unsyncedCorrect = unsyncedLogs.filter((q) => q.isCorrect).length;
+          const nextLogs = questionLogsRef.current.map((q) =>
+            unsyncedIds.has(q.id) ? { ...q, activityId: link.activityId } : q
+          );
+          questionLogsRef.current = nextLogs;
+          setQuestionLogs(nextLogs);
+          saveQuestionLogsCache(plannerUserKey, nextLogs);
+
+          const targetAct = plannerActivitiesRef.current.find(
+            (a) => a.id === link.activityId
+          );
+          if (targetAct) {
+            const nextDone = Math.max(
+              0,
+              (targetAct.questionsDone ?? 0) + unsyncedLogs.length
+            );
+            const nextCorrect = Math.min(
+              nextDone,
+              Math.max(0, (targetAct.questionsCorrect ?? 0) + unsyncedCorrect)
+            );
+            const nextActivities = plannerActivitiesRef.current.map((a) =>
+              a.id === link.activityId
+                ? { ...a, questionsDone: nextDone, questionsCorrect: nextCorrect }
+                : a
+            );
+            plannerActivitiesRef.current = nextActivities;
+            setPlannerActivities(nextActivities);
+            saveActivitiesCache(plannerUserKey, nextActivities);
+            void apiUpdateActivityRecord(plannerUserKey, link.activityId, {
+              questionsDone: nextDone,
+              questionsCorrect: nextCorrect,
+            })
+              .then((bundle) => {
+                if (Array.isArray(bundle.activities)) {
+                  plannerActivitiesRef.current = bundle.activities;
+                  setPlannerActivities(bundle.activities);
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      }
+
       setActiveTimer((prev) => {
         if (!prev) return prev;
         const nowMs = Date.now();
@@ -1046,6 +1113,11 @@ export default function BancoPage() {
     );
     const loggedDone = sessionQuestionLogs.length;
     const loggedCorrect = sessionQuestionLogs.filter((q) => q.isCorrect).length;
+    const alreadySyncedLogs = activeTimer.activityId
+      ? sessionQuestionLogs.filter((q) => q.activityId === activeTimer.activityId)
+      : [];
+    const alreadySyncedDone = alreadySyncedLogs.length;
+    const alreadySyncedCorrect = alreadySyncedLogs.filter((q) => q.isCorrect).length;
 
     const completedSession: StudyTimeSession = {
       id: activeTimer.sessionId,
@@ -1091,6 +1163,8 @@ export default function BancoPage() {
       hasLiveTopicTracking,
       loggedQuestionsDone: loggedDone > 0 ? loggedDone : undefined,
       loggedQuestionsCorrect: loggedDone > 0 ? loggedCorrect : undefined,
+      alreadySyncedQuestionsDone: alreadySyncedDone > 0 ? alreadySyncedDone : undefined,
+      alreadySyncedQuestionsCorrect: alreadySyncedDone > 0 ? alreadySyncedCorrect : undefined,
     };
 
     setActiveTimer(null);
@@ -1178,6 +1252,45 @@ export default function BancoPage() {
 
   const todayDateKey = useMemo(() => formatLocalDateKey(new Date()), []);
 
+  const adjustActivityQuestionCounts = useCallback(
+    (activityId: string, deltaDone: number, deltaCorrect: number) => {
+      if (!activityId || (deltaDone === 0 && deltaCorrect === 0)) return;
+      const targetAct = plannerActivitiesRef.current.find((a) => a.id === activityId);
+      if (!targetAct) return;
+      const nextDone = Math.max(0, (targetAct.questionsDone ?? 0) + deltaDone);
+      const nextCorrect = Math.min(
+        nextDone,
+        Math.max(0, (targetAct.questionsCorrect ?? 0) + deltaCorrect)
+      );
+      const nextActivities = plannerActivitiesRef.current.map((a) =>
+        a.id === activityId
+          ? {
+              ...a,
+              questionsDone: nextDone,
+              questionsCorrect: nextCorrect,
+            }
+          : a
+      );
+      plannerActivitiesRef.current = nextActivities;
+      setPlannerActivities(nextActivities);
+      saveActivitiesCache(plannerUserKey, nextActivities);
+      void apiUpdateActivityRecord(plannerUserKey, activityId, {
+        questionsDone: nextDone,
+        questionsCorrect: nextCorrect,
+      })
+        .then((bundle) => {
+          if (Array.isArray(bundle.activities)) {
+            plannerActivitiesRef.current = bundle.activities;
+            setPlannerActivities(bundle.activities);
+          }
+        })
+        .catch(() => {
+          // mantém atualização local caso offline
+        });
+    },
+    [plannerUserKey]
+  );
+
   const handleLogCounterQuestion = useCallback(
     async (input: {
       disciplineId: string;
@@ -1204,38 +1317,123 @@ export default function BancoPage() {
       };
       setQuestionLogs((prev) => {
         const next = [optimistic, ...prev];
+        questionLogsRef.current = next;
         saveQuestionLogsCache(plannerUserKey, next);
         return next;
       });
+      if (input.activityId) {
+        adjustActivityQuestionCounts(input.activityId, 1, input.isCorrect ? 1 : 0);
+      }
       try {
         const bundle = await apiLogQuestionAttempt(plannerUserKey, optimistic);
         if (Array.isArray(bundle.questionLogs)) {
+          questionLogsRef.current = bundle.questionLogs;
           setQuestionLogs(bundle.questionLogs);
         }
       } catch {
         // mantém cache local caso offline
       }
     },
-    [plannerUserKey]
+    [plannerUserKey, adjustActivityQuestionCounts]
   );
+
+  const recordLiveTimerQuestionAnswer = useCallback(
+    async (input: {
+      isCorrect: boolean;
+      disciplineHint?: string;
+      topicHint?: string;
+    }) => {
+      const timer = activeTimerRef.current;
+      if (!timer) return;
+
+      const activeDiscs = plannerDisciplines.filter((d) => !d.archived);
+      const matchedByTimerId = timer.disciplineId
+        ? activeDiscs.find((d) => d.id === timer.disciplineId)
+        : undefined;
+      const matchedByTimerName =
+        !matchedByTimerId && timer.discipline
+          ? activeDiscs.find(
+              (d) =>
+                d.name.trim().toLowerCase() ===
+                timer.discipline!.trim().toLowerCase()
+            )
+          : undefined;
+      const matchedByHint =
+        !matchedByTimerId && !matchedByTimerName && input.disciplineHint
+          ? activeDiscs.find(
+              (d) =>
+                d.name.trim().toLowerCase() ===
+                input.disciplineHint!.trim().toLowerCase()
+            )
+          : undefined;
+      const resolvedDisc = matchedByTimerId ?? matchedByTimerName ?? matchedByHint ?? null;
+      const disciplineId = resolvedDisc?.id ?? timer.disciplineId ?? "__general__";
+      const disciplineName =
+        resolvedDisc?.name ??
+        timer.discipline?.trim() ??
+        input.disciplineHint?.trim() ??
+        "Geral";
+      const topic =
+        timer.activeTopic?.trim() ||
+        timer.subjectTitle?.trim() ||
+        input.topicHint?.trim() ||
+        undefined;
+
+      await handleLogCounterQuestion({
+        disciplineId,
+        disciplineName,
+        topic,
+        isCorrect: input.isCorrect,
+        timerSessionId: timer.sessionId,
+        activityId: timer.activityId ?? null,
+      });
+    },
+    [plannerDisciplines, handleLogCounterQuestion]
+  );
+
+  useEffect(() => {
+    recordLiveTimerQuestionAnswerRef.current = recordLiveTimerQuestionAnswer;
+  }, [recordLiveTimerQuestionAnswer]);
+
+  useEffect(() => {
+    const onNotionAnswered = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ isCorrect?: boolean }>).detail;
+      if (!activeTimerRef.current) return;
+      void recordLiveTimerQuestionAnswerRef.current?.({
+        isCorrect: Boolean(detail?.isCorrect),
+      });
+    };
+    window.addEventListener("notion-question-answered", onNotionAnswered);
+    return () => window.removeEventListener("notion-question-answered", onNotionAnswered);
+  }, []);
 
   const handleDeleteCounterLog = useCallback(
     async (logId: string) => {
+      const removed = questionLogsRef.current.find((q) => q.id === logId);
       setQuestionLogs((prev) => {
         const next = prev.filter((q) => q.id !== logId);
+        questionLogsRef.current = next;
         saveQuestionLogsCache(plannerUserKey, next);
         return next;
       });
+      if (removed?.activityId) {
+        adjustActivityQuestionCounts(
+          removed.activityId,
+          -1,
+          removed.isCorrect ? -1 : 0
+        );
+      }
       try {
         const bundle = await apiDeleteQuestionLogAttempt(plannerUserKey, logId);
         if (Array.isArray(bundle.questionLogs)) {
+          questionLogsRef.current = bundle.questionLogs;
           setQuestionLogs(bundle.questionLogs);
         }
       } catch {
         // mantém remoção local
       }
     },
-    [plannerUserKey]
+    [plannerUserKey, adjustActivityQuestionCounts]
   );
 
   const handleClearCounterLogs = useCallback(
@@ -1982,6 +2180,14 @@ export default function BancoPage() {
         setUserAnswers(buildStatsMap(next));
         return next;
       });
+
+      if (activeTimerRef.current) {
+        void recordLiveTimerQuestionAnswerRef.current?.({
+          isCorrect: outcome === "acerto",
+          disciplineHint: targetQ?.disciplina || targetQ?.materia,
+          topicHint: targetQ?.tema,
+        });
+      }
     };
 
     const syncPersonalClass = async (cls: string | null) => {
@@ -2985,6 +3191,7 @@ export default function BancoPage() {
                 plans: plannerPlans,
                 activePlanId: plannerActivePlanId,
                 activities: plannerActivities,
+                questionLogs,
               }}
               onSharedBundleChange={handleSharedPlannerBundleChange}
             />

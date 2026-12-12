@@ -38,7 +38,7 @@ import StudyTimerVisualStage, {
   type TimerAccentTheme,
   type TimerVisualStyle,
 } from './StudyTimerVisualStage';
-import { ACTION_GAME_META, MOOD_GAME_META } from './studyPlannerGameUi';
+import { ACTION_GAME_META } from './studyPlannerGameUi';
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
   actionTypeToBlockType,
@@ -145,6 +145,8 @@ interface StudyIntelligentTimerProps {
   activities?: StudyActivityRecord[];
   activeTimer: ActiveTimerState | null;
   pendingCompletion: CompletedPendingSession | null;
+  sessionQuestionsDone?: number;
+  sessionQuestionsCorrect?: number;
   onStartTimer: (opts: StartIntelligentTimerOptions) => void;
   onLinkActiveTimer?: (link: ActiveTimerLinkUpdate) => void;
   onSwitchTimerTopic?: (topicName: string) => void;
@@ -628,16 +630,32 @@ export function PendingCompletionDialog({
         activityTimeStrategy === 'add'
           ? (chosenActivity.pausedSeconds || 0) + pendingCompletion.session.pausedSeconds
           : pendingCompletion.session.pausedSeconds;
+      const alreadySyncedDone =
+        chosenActivity.id === pendingCompletion.activityId
+          ? pendingCompletion.alreadySyncedQuestionsDone ?? 0
+          : 0;
+      const alreadySyncedCorrect =
+        chosenActivity.id === pendingCompletion.activityId
+          ? pendingCompletion.alreadySyncedQuestionsCorrect ?? 0
+          : 0;
+      const baseQDone =
+        chosenActivity.questionsDone !== undefined
+          ? Math.max(0, chosenActivity.questionsDone - alreadySyncedDone)
+          : 0;
+      const baseQCorrect =
+        chosenActivity.questionsCorrect !== undefined
+          ? Math.max(0, chosenActivity.questionsCorrect - alreadySyncedCorrect)
+          : 0;
       const nextQDone =
         q.qDone !== undefined
           ? activityTimeStrategy === 'add' && chosenActivity.questionsDone !== undefined
-            ? chosenActivity.questionsDone + q.qDone
+            ? baseQDone + q.qDone
             : q.qDone
           : chosenActivity.questionsDone;
       const nextQCorrect =
         q.qRight !== undefined
           ? activityTimeStrategy === 'add' && chosenActivity.questionsCorrect !== undefined
-            ? chosenActivity.questionsCorrect + q.qRight
+            ? baseQCorrect + q.qRight
             : q.qRight
           : chosenActivity.questionsCorrect;
       const combinedNotes = [chosenActivity.notes, sessionNotes.trim()]
@@ -756,7 +774,7 @@ export function PendingCompletionDialog({
 
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs">
-      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-xl bg-[#202020] border border-white/[0.1] p-5 sm:p-6 shadow-2xl space-y-5">
+      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-xl bg-[#18191e] border border-white/[0.09] p-5 sm:p-6 shadow-2xl space-y-5">
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/[0.07]">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs text-emerald-300 font-medium">
@@ -778,28 +796,32 @@ export function PendingCompletionDialog({
         </div>
 
         {/* Resumo automático capturado pelo temporizador */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2">
+        <div
+          className={`grid grid-cols-2 ${
+            pendingCompletion.loggedQuestionsDone ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
+          } rounded-xl border border-white/[0.07] bg-[#131418] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.07]`}
+        >
+          <div className="px-3 py-2.5">
             <div className="text-[10.5px] text-slate-400">Tempo Líquido</div>
-            <div className="text-sm font-semibold text-emerald-300 font-mono tabular-nums">
+            <div className="text-sm font-semibold text-emerald-300 font-mono tabular-nums mt-0.5">
               {formatDurationSeconds(pendingCompletion.session.activeSeconds)}
             </div>
           </div>
-          <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2">
+          <div className="px-3 py-2.5">
             <div className="text-[10.5px] text-slate-400">Pausas</div>
-            <div className="text-sm font-semibold text-amber-300 font-mono tabular-nums">
+            <div className="text-sm font-semibold text-amber-300 font-mono tabular-nums mt-0.5">
               {pendingCompletion.session.pauseCount} (
               {formatDurationSeconds(pendingCompletion.session.pausedSeconds)})
             </div>
           </div>
-          <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2">
+          <div className="px-3 py-2.5">
             <div className="text-[10.5px] text-slate-400">Horário</div>
             <div className="text-[11px] font-mono text-slate-200 tabular-nums mt-0.5">
               {formatIsoClock(pendingCompletion.session.startedAt).slice(0, 5)} →{' '}
               {formatIsoClock(pendingCompletion.session.endedAt).slice(0, 5)}
             </div>
           </div>
-          <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2">
+          <div className="px-3 py-2.5">
             <div className="text-[10.5px] text-slate-400">Modo</div>
             <div className="text-xs font-mono text-slate-200 mt-0.5">
               {pendingCompletion.session.timerMode === 'pomodoro'
@@ -809,6 +831,15 @@ export function PendingCompletionDialog({
                 : 'Livre'}
             </div>
           </div>
+          {Boolean(pendingCompletion.loggedQuestionsDone) && (
+            <div className="px-3 py-2.5">
+              <div className="text-[10.5px] text-slate-400">Questões</div>
+              <div className="text-sm font-semibold text-sky-300 font-mono tabular-nums mt-0.5">
+                {pendingCompletion.loggedQuestionsDone} (
+                {pendingCompletion.loggedQuestionsCorrect ?? 0}✓)
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 1. Humor ao concluir (vem antes de todos os campos no registro) */}
@@ -819,7 +850,6 @@ export function PendingCompletionDialog({
           <div className="flex flex-wrap gap-1.5">
             {STUDY_MOOD_OPTIONS.map((m) => {
               const active = moodAfter === m.id;
-              const MIcon = MOOD_GAME_META[m.id].Icon;
               return (
                 <button
                   key={m.id}
@@ -831,10 +861,9 @@ export function PendingCompletionDialog({
                       : 'border-white/[0.08] bg-[#12151c] text-slate-300 hover:border-white/[0.18]'
                   }`}
                 >
-                  <MIcon
-                    size={12}
-                    className={active ? 'text-white' : m.textCls}
-                  />
+                  <span className="text-sm leading-none" aria-hidden="true">
+                    {m.emoji}
+                  </span>
                   <span>{m.label}</span>
                 </button>
               );
@@ -1624,6 +1653,8 @@ export default function StudyIntelligentTimer({
   activities = [],
   activeTimer,
   pendingCompletion,
+  sessionQuestionsDone = 0,
+  sessionQuestionsCorrect = 0,
   onStartTimer,
   onLinkActiveTimer,
   onSwitchTimerTopic,
@@ -1887,11 +1918,11 @@ export default function StudyIntelligentTimer({
   return (
     <div className="space-y-5">
       {activeTimer && live ? (
-        <section className="rounded-xl bg-[#202020] border border-white/[0.08] p-4 sm:p-6 space-y-5">
+        <section className="rounded-xl bg-[#18191e] border border-white/[0.07] p-4 sm:p-6 space-y-5">
           {/* Cabeçalho limpo do Cronômetro Ativo */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl border border-blue-500/40 bg-blue-500/15 text-blue-300 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl border border-sky-500/35 bg-[#131418] text-sky-300 flex items-center justify-center shrink-0">
                 <Clock size={19} />
               </div>
               <div className="min-w-0">
@@ -1903,8 +1934,10 @@ export default function StudyIntelligentTimer({
                       activeTimer.discipline ||
                       'Cronômetro'}
                 </h3>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-400 font-mono tabular-nums">
-                  <span className="text-blue-300">{ACTION_LABELS[activeTimer.actionType]}</span>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400 font-mono tabular-nums">
+                  <span className="text-sky-300 font-sans font-medium">
+                    {ACTION_LABELS[activeTimer.actionType]}
+                  </span>
                   {(activeLinkedActivity?.disciplineName || activeTimer.discipline) && (
                     <>
                       <span className="text-slate-600">·</span>
@@ -1915,15 +1948,22 @@ export default function StudyIntelligentTimer({
                   )}
                   <span className="text-slate-600">·</span>
                   <span>Início {formatIsoClock(activeTimer.startedAt).slice(0, 5)}</span>
+                  <span className="text-slate-600">·</span>
                   {activeLinkedActivity ? (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-sky-200 font-sans">
+                    <span className="text-sky-300/90 font-sans inline-flex items-center gap-1">
                       <Link2 size={10} />
                       Atividade vinculada
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.08] text-slate-400 font-sans">
-                      Sem vínculo de atividade
-                    </span>
+                    <span className="text-slate-500 font-sans">Sem vínculo</span>
+                  )}
+                  {sessionQuestionsDone > 0 && (
+                    <>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-emerald-300">
+                        {sessionQuestionsDone} quest. ({sessionQuestionsCorrect} acertos)
+                      </span>
+                    </>
                   )}
                 </div>
               </div>
@@ -2219,6 +2259,8 @@ export default function StudyIntelligentTimer({
               pauseCount={live.pauseCount}
               pauses={activeTimer.pauses}
               progressRatio={activeProgress3D}
+              sessionQuestionsDone={sessionQuestionsDone}
+              sessionQuestionsCorrect={sessionQuestionsCorrect}
               title={
                 activeTimer.activeTopic && activeTimerTopics.length >= 2
                   ? activeTimer.activeTopic
@@ -2305,28 +2347,39 @@ export default function StudyIntelligentTimer({
 
           <div className="space-y-4">
             {!view3D && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-5 rounded-xl border border-white/[0.07] bg-[#131418] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.07]">
+                <div className="px-3.5 py-2.5">
                   <div className="text-[10.5px] text-slate-400">Líquido</div>
                   <div className="text-base font-semibold text-white font-mono tabular-nums mt-0.5">
                     {formatClockHms(live.activeSeconds)}
                   </div>
                 </div>
-                <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2.5">
+                <div className="px-3.5 py-2.5">
                   <div className="text-[10.5px] text-slate-400">Pausado</div>
                   <div className="text-base font-semibold text-amber-300 font-mono tabular-nums mt-0.5">
                     {formatClockHms(live.pausedSeconds)}
                   </div>
                 </div>
-                <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2.5">
+                <div className="px-3.5 py-2.5">
                   <div className="text-[10.5px] text-slate-400">Pausas</div>
                   <div className="text-base font-semibold text-white font-mono tabular-nums mt-0.5">
                     {live.pauseCount}
                   </div>
                 </div>
-                <div className="rounded-lg border border-white/[0.07] bg-[#181a1f] px-3 py-2.5">
-                  <div className="text-[10.5px] text-slate-400">Pomodoros</div>
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10.5px] text-slate-400">Questões</div>
                   <div className="text-base font-semibold text-emerald-300 font-mono tabular-nums mt-0.5">
+                    {sessionQuestionsDone}
+                    {sessionQuestionsDone > 0 && (
+                      <span className="text-xs text-slate-400 font-normal ml-1">
+                        ({sessionQuestionsCorrect})
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="px-3.5 py-2.5">
+                  <div className="text-[10.5px] text-slate-400">Pomodoros</div>
+                  <div className="text-base font-semibold text-sky-300 font-mono tabular-nums mt-0.5">
                     {activeTimer.pomodoroCyclesCompleted}
                   </div>
                 </div>
@@ -2335,7 +2388,7 @@ export default function StudyIntelligentTimer({
 
             <div className="space-y-3">
               {/* Barra principal completa de controle do cronômetro */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl border border-white/[0.08] bg-[#16181d]">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl border border-white/[0.07] bg-[#131418]">
                 <div className="flex flex-wrap items-center gap-2">
                   {activeTimer.isPaused ? (
                     <button
@@ -2502,8 +2555,8 @@ export default function StudyIntelligentTimer({
                                   isCurrent
                                     ? activeTimer.isPaused
                                       ? 'bg-amber-400'
-                                      : 'bg-emerald-400 animate-pulse'
-                                    : 'bg-slate-500'
+                                      : 'bg-emerald-400'
+                                    : 'bg-slate-600'
                                 }`}
                               />
                               <span className="font-medium truncate max-w-[180px]">
@@ -2712,11 +2765,11 @@ export default function StudyIntelligentTimer({
           </div>
         </section>
       ) : (
-        <section className="rounded-xl bg-[#202020] border border-white/[0.07] p-5 sm:p-6 space-y-5">
+        <section className="rounded-xl bg-[#18191e] border border-white/[0.07] p-5 sm:p-6 space-y-5">
           {/* Topo único do Card do Cronômetro */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl border border-sky-500/35 bg-sky-500/12 text-sky-300 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl border border-sky-500/35 bg-[#131418] text-sky-300 flex items-center justify-center shrink-0">
                 <Clock size={20} />
               </div>
               <div className="min-w-0">
@@ -2977,12 +3030,12 @@ export default function StudyIntelligentTimer({
           )}
 
           {/* Barra de início imediato logo abaixo do visor */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl border border-blue-500/25 bg-[#151a24]">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl border border-white/[0.08] bg-[#131418]">
             <button
               type="button"
               onClick={handleStartConfigured}
               disabled={sourceKind === 'activity' && !selectedActivity}
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors shadow-lg shadow-blue-600/20"
+              className="px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors"
             >
               <Play size={14} />
               <span>
@@ -3424,37 +3477,25 @@ export default function StudyIntelligentTimer({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(['estudo', 'revisao', 'pratica', 'retomada'] as const).map((act) => {
-                    const ActIcon = ACTION_GAME_META[act].Icon;
-                    return (
-                      <button
-                        key={act}
-                        type="button"
-                        onClick={() => setActionType(act)}
-                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 ${
-                          actionType === act
-                            ? 'border-blue-500/50 bg-blue-600/20 text-blue-200'
-                            : 'border-white/[0.08] bg-[#181a1f] text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        <ActIcon size={12} className={ACTION_GAME_META[act].colorCls} />
-                        <span>{ACTION_LABELS[act]}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleStartConfigured}
-                  disabled={sourceKind === 'activity' && !selectedActivity}
-                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-                >
-                  <Play size={14} />
-                  <span>Iniciar Sessão</span>
-                </button>
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                {(['estudo', 'revisao', 'pratica', 'retomada'] as const).map((act) => {
+                  const ActIcon = ACTION_GAME_META[act].Icon;
+                  return (
+                    <button
+                      key={act}
+                      type="button"
+                      onClick={() => setActionType(act)}
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 ${
+                        actionType === act
+                          ? 'border-blue-500/50 bg-blue-600/20 text-blue-200'
+                          : 'border-white/[0.08] bg-[#131418] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <ActIcon size={12} className={ACTION_GAME_META[act].colorCls} />
+                      <span>{ACTION_LABELS[act]}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>

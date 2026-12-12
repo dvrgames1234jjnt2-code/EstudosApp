@@ -124,6 +124,8 @@ export interface CompletedPendingSession {
   hasLiveTopicTracking?: boolean;
   loggedQuestionsDone?: number;
   loggedQuestionsCorrect?: number;
+  alreadySyncedQuestionsDone?: number;
+  alreadySyncedQuestionsCorrect?: number;
 }
 
 export interface StudyCycleItem {
@@ -264,19 +266,20 @@ export const STUDY_DIFFICULTY_OPTIONS: DifficultyOptionMeta[] = [
 export interface MoodOptionMeta {
   id: StudyMoodType;
   label: string;
+  emoji: string;
   textCls: string;
 }
 
 export const STUDY_MOOD_OPTIONS: MoodOptionMeta[] = [
-  { id: 'disciplinado', label: 'Disciplinado', textCls: 'text-blue-300' },
-  { id: 'motivado', label: 'Motivado', textCls: 'text-amber-300' },
-  { id: 'focado', label: 'Focado', textCls: 'text-cyan-300' },
-  { id: 'feliz', label: 'Feliz', textCls: 'text-emerald-300' },
-  { id: 'normal', label: 'Normal', textCls: 'text-slate-300' },
-  { id: 'cansado', label: 'Cansado', textCls: 'text-orange-300' },
-  { id: 'ansioso', label: 'Ansioso', textCls: 'text-purple-300' },
-  { id: 'triste', label: 'Triste', textCls: 'text-rose-300' },
-  { id: 'desanimado', label: 'Desanimado', textCls: 'text-slate-400' },
+  { id: 'disciplinado', label: 'Disciplinado', emoji: '💪', textCls: 'text-blue-300' },
+  { id: 'motivado', label: 'Motivado', emoji: '🔥', textCls: 'text-amber-300' },
+  { id: 'focado', label: 'Focado', emoji: '🎯', textCls: 'text-cyan-300' },
+  { id: 'feliz', label: 'Feliz', emoji: '😄', textCls: 'text-emerald-300' },
+  { id: 'normal', label: 'Normal', emoji: '😐', textCls: 'text-slate-300' },
+  { id: 'cansado', label: 'Cansado', emoji: '😴', textCls: 'text-orange-300' },
+  { id: 'ansioso', label: 'Ansioso', emoji: '😰', textCls: 'text-purple-300' },
+  { id: 'triste', label: 'Triste', emoji: '😢', textCls: 'text-rose-300' },
+  { id: 'desanimado', label: 'Desanimado', emoji: '😔', textCls: 'text-slate-400' },
 ];
 
 export const WEEKDAY_SCHEDULE_OPTIONS: { id: WeekdayId; short: string; full: string }[] = [
