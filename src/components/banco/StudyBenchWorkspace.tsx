@@ -1347,8 +1347,21 @@ export default function StudyBenchWorkspace({
               <tbody className="divide-y divide-white/[0.04]">
                 {displayedBenchActivities.slice(0, benchListFilter === 'all' ? 6 : 12).map((act) => {
                   const disc = disciplines.find((d) => d.id === act.disciplineId);
-                  const blockMeta = getStudyBlockMeta(act.blockType);
                   const actTopics = getActivityTopics(act);
+                  const distinctTopicBlocks = Array.from(
+                    new Set(
+                      actTopics.length > 0
+                        ? actTopics.map((t) => t.blockType ?? act.blockType)
+                        : [act.blockType]
+                    )
+                  );
+                  const isMixedBlock = distinctTopicBlocks.length > 1;
+                  const hasPerTopicBlocks =
+                    isMixedBlock ||
+                    actTopics.some((t) => Boolean(t.blockType && t.blockType !== act.blockType));
+                  const blockLabel = isMixedBlock
+                    ? 'Misto'
+                    : getStudyBlockMeta(distinctTopicBlocks[0] ?? act.blockType).label;
                   const actWeakPoints = getActivityWeakPoints(act);
                   const durationSec = act.durationSeconds || 0;
                   const hasDuration = durationSec > 0;
@@ -1395,24 +1408,36 @@ export default function StudyBenchWorkspace({
                         <span className="block truncate" title={act.subject}>
                           {act.subject}
                         </span>
-                        {actTopics.length >= 2 && (
+                        {(actTopics.length >= 2 || hasPerTopicBlocks) && (
                           <span
                             className="block text-[10px] text-slate-500 font-mono tabular-nums truncate"
                             title={actTopics
-                              .map((t) =>
-                                t.durationSeconds > 0
+                              .map((t) => {
+                                const tBlock = getStudyBlockMeta(t.blockType ?? act.blockType).label;
+                                if (hasPerTopicBlocks) {
+                                  return t.durationSeconds > 0
+                                    ? `${t.name} (${tBlock} · ${formatDurationSeconds(t.durationSeconds)})`
+                                    : `${t.name} (${tBlock})`;
+                                }
+                                return t.durationSeconds > 0
                                   ? `${t.name}: ${formatDurationSeconds(t.durationSeconds)}`
-                                  : t.name
-                              )
+                                  : t.name;
+                              })
                               .join(' · ')}
                           >
-                            {actTopics.some((t) => t.durationSeconds > 0)
+                            {hasPerTopicBlocks || actTopics.some((t) => t.durationSeconds > 0)
                               ? actTopics
-                                  .map((t) =>
-                                    t.durationSeconds > 0
+                                  .map((t) => {
+                                    const tBlock = getStudyBlockMeta(t.blockType ?? act.blockType).label;
+                                    if (hasPerTopicBlocks) {
+                                      return t.durationSeconds > 0
+                                        ? `${t.name} (${tBlock} · ${formatDurationSeconds(t.durationSeconds)})`
+                                        : `${t.name} (${tBlock})`;
+                                    }
+                                    return t.durationSeconds > 0
                                       ? `${t.name} (${formatDurationSeconds(t.durationSeconds)})`
-                                      : t.name
-                                  )
+                                      : t.name;
+                                  })
                                   .join(' · ')
                               : `${actTopics.length} assuntos`}
                           </span>
@@ -1426,7 +1451,7 @@ export default function StudyBenchWorkspace({
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 pr-3 font-light text-slate-300">{blockMeta.label}</td>
+                      <td className="py-2.5 pr-3 font-light text-slate-300">{blockLabel}</td>
                       <td className="py-2.5 pr-3 font-light tabular-nums">
                         {hasDuration ? (
                           <span className="text-slate-300">
@@ -1573,6 +1598,7 @@ export default function StudyBenchWorkspace({
         onSaveActivity={onSaveActivity}
         onUpdateActivity={onUpdateActivity}
         onUpdateDiscipline={onUpdateDiscipline}
+        onCreateDiscipline={onCreateDiscipline}
         onStartTimerAfterSave={
           onStartTimerForActivity
             ? (saved) => {

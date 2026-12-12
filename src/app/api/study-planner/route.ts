@@ -404,11 +404,17 @@ function sanitizeActivityRecord(raw: Partial<StudyActivityRecord>): StudyActivit
       if (!name) continue;
       const key = name.toLowerCase();
       const dur = Math.max(0, Math.round(Number(item?.durationSeconds) || 0));
+      const topicBlock = item?.blockType ? sanitizeBlockType(item.blockType) : undefined;
       const existing = seen.get(key);
       if (existing) {
         existing.durationSeconds += dur;
+        if (!existing.blockType && topicBlock) existing.blockType = topicBlock;
       } else {
-        seen.set(key, { name, durationSeconds: dur });
+        seen.set(key, {
+          name,
+          durationSeconds: dur,
+          ...(topicBlock ? { blockType: topicBlock } : {}),
+        });
       }
     }
     const cleanTopics = Array.from(seen.values());

@@ -454,6 +454,11 @@ export default function StudyPlannerTab({
               onUpdateDiscipline={async (id, patch) => {
                 applyBundle(await apiUpdateDiscipline(userId, id, patch));
               }}
+              onCreateDiscipline={async (input) => {
+                const bundle = await apiCreateDiscipline(userId, input);
+                applyBundle(bundle);
+                return bundle.discipline;
+              }}
               activeTimerActivityId={activeTimer?.activityId ?? null}
               onStartTimerForActivity={handleStartTimerForActivity}
               onGoToPlans={() => setSubTab('disciplines')}

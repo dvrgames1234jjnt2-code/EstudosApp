@@ -55,6 +55,26 @@ function shiftLocalDateKey(baseDateKey: string, deltaDays: number): string {
   return formatLocalDateKey(d);
 }
 
+function getActivityBlockSummary(act: StudyActivityRecord): {
+  isMixed: boolean;
+  label: string;
+} {
+  const topics = getActivityTopics(act);
+  const blocks = new Set<StudyBlockType>(
+    topics.length > 0 ? topics.map((t) => t.blockType ?? act.blockType) : [act.blockType]
+  );
+  if (blocks.size > 1) {
+    return { isMixed: true, label: 'Misto' };
+  }
+  const sole = Array.from(blocks)[0] ?? act.blockType;
+  return { isMixed: false, label: getStudyBlockMeta(sole).label };
+}
+
+function activityHasBlock(act: StudyActivityRecord, block: StudyBlockType): boolean {
+  if (act.blockType === block) return true;
+  return getActivityTopics(act).some((t) => (t.blockType ?? act.blockType) === block);
+}
+
 const BLOCK_CARD_VISUALS: Record<
   StudyBlockType,
   {
@@ -178,6 +198,11 @@ interface StudyExecutionAndHistoryViewProps {
   onUpdateActivity?: (activityId: string, patch: Partial<StudyActivityRecord>) => Promise<void>;
   onDeleteActivity: (activityId: string) => Promise<void>;
   onUpdateDiscipline?: (id: string, patch: Partial<StudyDiscipline>) => Promise<void>;
+  onCreateDiscipline?: (input: {
+    name: string;
+    color?: string;
+    subjects?: string[];
+  }) => Promise<StudyDiscipline | void>;
   activeTimerActivityId?: string | null;
   onStartTimerForActivity?: (activity: StudyActivityRecord) => void;
   onGoToPlans: () => void;
@@ -192,6 +217,7 @@ export default function StudyExecutionAndHistoryView({
   onUpdateActivity,
   onDeleteActivity,
   onUpdateDiscipline,
+  onCreateDiscipline,
   activeTimerActivityId,
   onStartTimerForActivity,
   onGoToPlans,
@@ -308,7 +334,13 @@ export default function StudyExecutionAndHistoryView({
       if (!matchesQuery) {
         continue;
       }
-      counts[act.blockType] = (counts[act.blockType] || 0) + 1;
+      const actTopics = getActivityTopics(act);
+      const blocksInAct = new Set<StudyBlockType>(
+        actTopics.length > 0 ? actTopics.map((t) => t.blockType ?? act.blockType) : [act.blockType]
+      );
+      for (const b of blocksInAct) {
+        counts[b] = (counts[b] || 0) + 1;
+      }
     }
     return counts;
   }, [activities, historyDiscFilter, historySearch, dateFrom, dateTo]);
@@ -317,7 +349,7 @@ export default function StudyExecutionAndHistoryView({
     const q = historySearch.trim().toLowerCase();
     return activities.filter((act) => {
       if (historyDiscFilter !== 'all' && act.disciplineId !== historyDiscFilter) return false;
-      if (historyBlockFilter !== 'all' && act.blockType !== historyBlockFilter) return false;
+      if (historyBlockFilter !== 'all' && !activityHasBlock(act, historyBlockFilter)) return false;
       const actDateKey = act.actualDate || act.plannedDate || '';
       if (dateFrom && (!actDateKey || actDateKey < dateFrom)) return false;
       if (dateTo && (!actDateKey || actDateKey > dateTo)) return false;
@@ -441,23 +473,28 @@ export default function StudyExecutionAndHistoryView({
       if (historyDiscFilter !== 'all' && act.disciplineId !== historyDiscFilter) continue;
       if (dateFrom && act.actualDate < dateFrom) continue;
       if (dateTo && act.actualDate > dateTo) continue;
-      if (topicRankingOnlyRevisions && act.blockType !== 'revisao') continue;
-      if (!topicRankingOnlyRevisions && historyBlockFilter !== 'all' && act.blockType !== historyBlockFilter) {
-        continue;
-      }
 
       const disc = disciplineById.get(act.disciplineId);
       const discName = disc?.name ?? act.disciplineName ?? 'Disciplina';
       const topics = getActivityTopics(act);
 
       for (const topic of topics) {
+        const topicBlock = topic.blockType ?? act.blockType;
+        if (topicRankingOnlyRevisions && topicBlock !== 'revisao') continue;
+        if (
+          !topicRankingOnlyRevisions &&
+          historyBlockFilter !== 'all' &&
+          topicBlock !== historyBlockFilter
+        ) {
+          continue;
+        }
         const cleanName = topic.name.trim();
         const lowerName = cleanName.toLowerCase();
         if (!cleanName || genericNames.has(lowerName)) continue;
 
         const key = `${act.disciplineId}::${lowerName}`;
         const existing = statsMap.get(key);
-        const isRev = act.blockType === 'revisao';
+        const isRev = topicBlock === 'revisao';
         const sec = Math.max(0, topic.durationSeconds || 0);
 
         if (existing) {
@@ -529,7 +566,7 @@ export default function StudyExecutionAndHistoryView({
 
     for (const act of activities) {
       if (historyDiscFilter !== 'all' && act.disciplineId !== historyDiscFilter) continue;
-      if (historyBlockFilter !== 'all' && act.blockType !== historyBlockFilter) continue;
+      if (historyBlockFilter !== 'all' && !activityHasBlock(act, historyBlockFilter)) continue;
       const actDateKey = act.actualDate || act.plannedDate || '';
       if (dateFrom && (!actDateKey || actDateKey < dateFrom)) continue;
       if (dateTo && (!actDateKey || actDateKey > dateTo)) continue;
@@ -1533,9 +1570,14 @@ export default function StudyExecutionAndHistoryView({
                                       const blockVisual = BLOCK_CARD_VISUALS[act.blockType];
                                       const actTopics = getActivityTopics(act);
                                       const actWeakPoints = getActivityWeakPoints(act);
+                                      const blockSummary = getActivityBlockSummary(act);
+                                      const hasPerTopicBlocks =
+                                        blockSummary.isMixed ||
+                                        actTopics.some((t) => Boolean(t.blockType && t.blockType !== act.blockType));
                                       const hasTopicBreakdown =
-                                        actTopics.length >= 2 &&
-                                        actTopics.some((t) => t.durationSeconds > 0);
+                                        hasPerTopicBlocks ||
+                                        (actTopics.length >= 2 &&
+                                          actTopics.some((t) => t.durationSeconds > 0));
                                       return (
                                         <div
                                           key={act.id}
@@ -1554,7 +1596,7 @@ export default function StudyExecutionAndHistoryView({
                                                   {act.subject}
                                                 </span>
                                                 <span className="text-[10.5px] font-normal text-slate-500 whitespace-nowrap tabular-nums">
-                                                  · {blockMeta.label}
+                                                  · {blockSummary.label}
                                                   {actTopics.length >= 2 &&
                                                     ` · ${actTopics.length} assuntos`}
                                                   {sec.kind === 'planned'
@@ -1569,11 +1611,17 @@ export default function StudyExecutionAndHistoryView({
                                               {hasTopicBreakdown && (
                                                 <div className="text-[10.5px] font-mono text-slate-500 truncate tabular-nums">
                                                   {actTopics
-                                                    .map((t) =>
-                                                      t.durationSeconds > 0
+                                                    .map((t) => {
+                                                      const tBlock = getStudyBlockMeta(t.blockType ?? act.blockType).label;
+                                                      if (hasPerTopicBlocks) {
+                                                        return t.durationSeconds > 0
+                                                          ? `${t.name} (${tBlock} · ${formatDurationSeconds(t.durationSeconds)})`
+                                                          : `${t.name} (${tBlock})`;
+                                                      }
+                                                      return t.durationSeconds > 0
                                                         ? `${t.name} ${formatDurationSeconds(t.durationSeconds)}`
-                                                        : t.name
-                                                    )
+                                                        : t.name;
+                                                    })
                                                     .join(' · ')}
                                                 </div>
                                               )}
@@ -1685,9 +1733,12 @@ export default function StudyExecutionAndHistoryView({
                     {plannedActivities.map((act) => {
                       const disc = disciplineById.get(act.disciplineId);
                       const colorMeta = getDisciplineColorMeta(disc?.color);
-                      const blockMeta = getStudyBlockMeta(act.blockType);
                       const actTopics = getActivityTopics(act);
                       const actWeakPoints = getActivityWeakPoints(act);
+                      const blockSummary = getActivityBlockSummary(act);
+                      const hasPerTopicBlocks =
+                        blockSummary.isMixed ||
+                        actTopics.some((t) => Boolean(t.blockType && t.blockType !== act.blockType));
                       return (
                         <div
                           key={act.id}
@@ -1708,10 +1759,20 @@ export default function StudyExecutionAndHistoryView({
                                 </span>
                               )}
                               <span className="text-[11px] font-normal text-[#7c8391] tabular-nums">
-                                · {blockMeta.label}
+                                · {blockSummary.label}
                                 {act.plannedDate ? ` · ${formatDateBrShort(act.plannedDate)}` : ''}
                               </span>
                             </div>
+                            {hasPerTopicBlocks && (
+                              <div className="pl-4 text-[10.5px] font-mono text-[#7c8494] truncate tabular-nums">
+                                {actTopics
+                                  .map(
+                                    (t) =>
+                                      `${t.name} (${getStudyBlockMeta(t.blockType ?? act.blockType).label})`
+                                  )
+                                  .join(' · ')}
+                              </div>
+                            )}
                             {actWeakPoints.length > 0 && (
                               <div className="pl-4 text-[10.5px] text-[#c89d66] flex items-center gap-1 truncate">
                                 <AlertTriangle size={10} className="shrink-0" />
@@ -1811,11 +1872,15 @@ export default function StudyExecutionAndHistoryView({
                         {completedActivities.map((act) => {
                           const disc = disciplineById.get(act.disciplineId);
                           const colorMeta = getDisciplineColorMeta(disc?.color);
-                          const blockMeta = getStudyBlockMeta(act.blockType);
                           const actTopics = getActivityTopics(act);
                           const actWeakPoints = getActivityWeakPoints(act);
+                          const blockSummary = getActivityBlockSummary(act);
+                          const hasPerTopicBlocks =
+                            blockSummary.isMixed ||
+                            actTopics.some((t) => Boolean(t.blockType && t.blockType !== act.blockType));
                           const hasTopicBreakdown =
-                            actTopics.length >= 2 && actTopics.some((t) => t.durationSeconds > 0);
+                            hasPerTopicBlocks ||
+                            (actTopics.length >= 2 && actTopics.some((t) => t.durationSeconds > 0));
                           return (
                             <tr key={act.id} className="hover:bg-white/[0.02] transition-colors">
                               <td className="py-2 pr-3">
@@ -1833,11 +1898,17 @@ export default function StudyExecutionAndHistoryView({
                                 {hasTopicBreakdown && (
                                   <span className="block text-[10.5px] font-mono text-[#7c8494] tabular-nums">
                                     {actTopics
-                                      .map((t) =>
-                                        t.durationSeconds > 0
+                                      .map((t) => {
+                                        const tBlock = getStudyBlockMeta(t.blockType ?? act.blockType).label;
+                                        if (hasPerTopicBlocks) {
+                                          return t.durationSeconds > 0
+                                            ? `${t.name} (${tBlock} · ${formatDurationSeconds(t.durationSeconds)})`
+                                            : `${t.name} (${tBlock})`;
+                                        }
+                                        return t.durationSeconds > 0
                                           ? `${t.name} ${formatDurationSeconds(t.durationSeconds)}`
-                                          : t.name
-                                      )
+                                          : t.name;
+                                      })
                                       .join(' · ')}
                                   </span>
                                 )}
@@ -1847,7 +1918,7 @@ export default function StudyExecutionAndHistoryView({
                                   </span>
                                 )}
                               </td>
-                              <td className="py-2 pr-3 font-normal text-[#9da4b2]">{blockMeta.label}</td>
+                              <td className="py-2 pr-3 font-normal text-[#9da4b2]">{blockSummary.label}</td>
                               <td className="py-2 pr-3 font-mono font-normal text-[#d8dce4] tabular-nums">
                                 {formatDurationSeconds(act.durationSeconds)}
                               </td>
@@ -1904,6 +1975,7 @@ export default function StudyExecutionAndHistoryView({
         onSaveActivity={onSaveActivity}
         onUpdateActivity={onUpdateActivity}
         onUpdateDiscipline={onUpdateDiscipline}
+        onCreateDiscipline={onCreateDiscipline}
         onStartTimerAfterSave={
           onStartTimerForActivity
             ? (saved) => {

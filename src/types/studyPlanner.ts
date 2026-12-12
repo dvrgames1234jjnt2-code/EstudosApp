@@ -71,6 +71,7 @@ export interface StudyTimeSession {
 export interface StudyActivityTopicAllocation {
   name: string;
   durationSeconds: number;
+  blockType?: StudyBlockType;
 }
 
 export interface ActiveTimerState {
@@ -858,6 +859,12 @@ export function getActivityWeakPoints(
 export function getActivityTopics(
   act: Pick<StudyActivityRecord, 'subject' | 'topics' | 'durationSeconds'>
 ): StudyActivityTopicAllocation[] {
+  const validBlocks: ReadonlySet<string> = new Set([
+    'revisao',
+    'estudo',
+    'questoes',
+    'retomada',
+  ]);
   if (Array.isArray(act.topics) && act.topics.length > 0) {
     const seen = new Set<string>();
     const clean: StudyActivityTopicAllocation[] = [];
@@ -866,13 +873,22 @@ export function getActivityTopics(
       if (!name) continue;
       const key = name.toLowerCase();
       const dur = Math.max(0, Math.round(Number(item?.durationSeconds) || 0));
+      const rawBlock = typeof item?.blockType === 'string' ? item.blockType.trim() : '';
+      const parsedBlock = validBlocks.has(rawBlock) ? (rawBlock as StudyBlockType) : undefined;
       if (seen.has(key)) {
         const existing = clean.find((c) => c.name.toLowerCase() === key);
-        if (existing) existing.durationSeconds += dur;
+        if (existing) {
+          existing.durationSeconds += dur;
+          if (!existing.blockType && parsedBlock) existing.blockType = parsedBlock;
+        }
         continue;
       }
       seen.add(key);
-      clean.push({ name, durationSeconds: dur });
+      clean.push({
+        name,
+        durationSeconds: dur,
+        ...(parsedBlock ? { blockType: parsedBlock } : {}),
+      });
     }
     if (clean.length > 0) return clean;
   }
