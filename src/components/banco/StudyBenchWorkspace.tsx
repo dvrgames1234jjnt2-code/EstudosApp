@@ -7,8 +7,10 @@ import {
   ArrowUpRight,
   BookOpen,
   Check,
+  ChevronDown,
   ImagePlus,
   Layers,
+  Palette,
   Plus,
   RotateCcw,
   Save,
@@ -71,6 +73,7 @@ export default function StudyBenchWorkspace({
   const [newDiscCover, setNewDiscCover] = useState<StudyBookCoverStyle>('classic');
   const [newDiscCoverImageUrl, setNewDiscCoverImageUrl] = useState('');
   const [newDiscHideTitle, setNewDiscHideTitle] = useState(false);
+  const [showNewDiscAppearance, setShowNewDiscAppearance] = useState(false);
   const [discBusy, setDiscBusy] = useState(false);
   const [discError, setDiscError] = useState<string | null>(null);
 
@@ -81,6 +84,7 @@ export default function StudyBenchWorkspace({
   const [editColor, setEditColor] = useState('sky');
   const [editCoverImageUrl, setEditCoverImageUrl] = useState('');
   const [editHideCoverTitle, setEditHideCoverTitle] = useState(false);
+  const [showEditAppearance, setShowEditAppearance] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [editSavedNotice, setEditSavedNotice] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -485,109 +489,138 @@ export default function StudyBenchWorkspace({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-medium text-[#8b92a0] mb-1">
-                    Estilo da capa
-                  </label>
-                  <select
-                    value={editCoverStyle}
-                    onChange={(e) => setEditCoverStyle(e.target.value as StudyBookCoverStyle)}
-                    className="w-full rounded-lg bg-[#141414] border border-white/[0.09] px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 transition-colors"
-                  >
-                    {BOOK_COVER_STYLE_OPTIONS.map((c) => (
-                      <option key={c.id} value={c.id} className="bg-[#191919] text-slate-200">
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowEditAppearance((v) => !v)}
+                  className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#141414] hover:bg-[#1a1a1a] border border-white/[0.07] text-[11.5px] text-slate-300 hover:text-white transition-colors"
+                >
+                  <Palette size={12} className="text-slate-400" />
+                  <span>Personalizar capa e cor</span>
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      getDisciplineColorMeta(editColor).dotCls
+                    }`}
+                  />
+                  <span className="text-[11px] text-[#8b92a0]">
+                    {BOOK_COVER_STYLE_OPTIONS.find((b) => b.id === editCoverStyle)?.label ?? 'Clássica'}
+                  </span>
+                  <ChevronDown
+                    size={12}
+                    className={`text-slate-400 transition-transform ${
+                      showEditAppearance ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
 
-                <div>
-                  <label className="block text-[11px] font-medium text-[#8b92a0] mb-1">
-                    Cor exclusiva
-                  </label>
-                  <div className="flex flex-wrap gap-1.5 py-2">
-                    {DISCIPLINE_COLOR_OPTIONS.map((c) => {
-                      const usedBy = hasUnusedColorForEdit
-                        ? findDisciplineUsingColor(
-                            c.id,
-                            activeDisciplines,
-                            selectedDiscipline.id
-                          )
-                        : undefined;
-                      const selected = editColor === c.id;
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          disabled={Boolean(usedBy)}
-                          onClick={() => {
-                            setEditError(null);
-                            setEditColor(c.id);
-                          }}
-                          className={`w-4 h-4 rounded-full ${c.dotCls} transition-transform ${
-                            usedBy
-                              ? 'opacity-20 cursor-not-allowed ring-1 ring-white/20'
-                              : selected
-                              ? 'ring-2 ring-white scale-110'
-                              : 'opacity-70 hover:opacity-100'
-                          }`}
-                          title={usedBy ? `${c.label} (em uso por ${usedBy.name})` : c.label}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
+                {showEditAppearance && (
+                  <div className="mt-2.5 rounded-lg bg-[#161616] border border-white/[0.07] p-3 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-medium text-[#8b92a0] mb-1">
+                          Estilo da capa
+                        </label>
+                        <select
+                          value={editCoverStyle}
+                          onChange={(e) => setEditCoverStyle(e.target.value as StudyBookCoverStyle)}
+                          className="w-full rounded-lg bg-[#141414] border border-white/[0.09] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500 transition-colors"
+                        >
+                          {BOOK_COVER_STYLE_OPTIONS.map((c) => (
+                            <option key={c.id} value={c.id} className="bg-[#191919] text-slate-200">
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
-              <div className="space-y-2 pt-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <label className="px-2.5 py-1.5 rounded-lg border border-white/[0.09] bg-[#141414] hover:bg-[#262626] text-[11px] text-slate-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors">
-                      <ImagePlus size={12} />
-                      <span>Imagem da capa</span>
+                      <div>
+                        <label className="block text-[11px] font-medium text-[#8b92a0] mb-1">
+                          Cor do livro
+                        </label>
+                        <div className="flex flex-wrap gap-1.5 py-1.5">
+                          {DISCIPLINE_COLOR_OPTIONS.map((c) => {
+                            const usedBy = hasUnusedColorForEdit
+                              ? findDisciplineUsingColor(
+                                  c.id,
+                                  activeDisciplines,
+                                  selectedDiscipline.id
+                                )
+                              : undefined;
+                            const selected = editColor === c.id;
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                disabled={Boolean(usedBy)}
+                                onClick={() => {
+                                  setEditError(null);
+                                  setEditColor(c.id);
+                                }}
+                                className={`w-4 h-4 rounded-full ${c.dotCls} transition-transform ${
+                                  usedBy
+                                    ? 'opacity-20 cursor-not-allowed ring-1 ring-white/20'
+                                    : selected
+                                    ? 'ring-2 ring-white scale-110'
+                                    : 'opacity-70 hover:opacity-100'
+                                }`}
+                                title={usedBy ? `${c.label} (em uso por ${usedBy.name})` : c.label}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 pt-1 border-t border-white/[0.06]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <label className="px-2.5 py-1 rounded-lg border border-white/[0.09] bg-[#141414] hover:bg-[#262626] text-[11px] text-slate-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                            <ImagePlus size={12} />
+                            <span>Imagem da capa</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                const dataUrl = await resizeImageFileToDataUrl(file);
+                                setEditCoverImageUrl(dataUrl);
+                              }}
+                            />
+                          </label>
+                          {editCoverImageUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setEditCoverImageUrl('')}
+                              className="text-[11px] text-rose-400 hover:text-rose-300"
+                            >
+                              Remover imagem
+                            </button>
+                          )}
+                        </div>
+
+                        <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={editHideCoverTitle}
+                            onChange={(e) => setEditHideCoverTitle(e.target.checked)}
+                            className="rounded border-white/20 bg-[#141414] text-blue-600 focus:ring-0"
+                          />
+                          <span>Ocultar nome na capa</span>
+                        </label>
+                      </div>
+
                       <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const dataUrl = await resizeImageFileToDataUrl(file);
-                          setEditCoverImageUrl(dataUrl);
-                        }}
+                        type="url"
+                        value={editCoverImageUrl.startsWith('data:') ? '' : editCoverImageUrl}
+                        onChange={(e) => setEditCoverImageUrl(e.target.value)}
+                        placeholder="Ou cole a URL da imagem de capa..."
+                        className="w-full rounded-lg bg-[#141414] border border-white/[0.09] px-3 py-1.5 text-[11.5px] text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
                       />
-                    </label>
-                    {editCoverImageUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setEditCoverImageUrl('')}
-                        className="text-[11px] text-rose-400 hover:text-rose-300"
-                      >
-                        Remover imagem
-                      </button>
-                    )}
+                    </div>
                   </div>
-
-                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={editHideCoverTitle}
-                      onChange={(e) => setEditHideCoverTitle(e.target.checked)}
-                      className="rounded border-white/20 bg-[#141414] text-blue-600 focus:ring-0"
-                    />
-                    <span>Ocultar nome na capa</span>
-                  </label>
-                </div>
-
-                <input
-                  type="url"
-                  value={editCoverImageUrl.startsWith('data:') ? '' : editCoverImageUrl}
-                  onChange={(e) => setEditCoverImageUrl(e.target.value)}
-                  placeholder="Ou cole a URL da imagem de capa..."
-                  className="w-full rounded-lg bg-[#141414] border border-white/[0.09] px-3 py-1.5 text-[11.5px] text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
-                />
+                )}
               </div>
 
               {editError && <p className="text-xs text-rose-400">{editError}</p>}
@@ -757,9 +790,9 @@ export default function StudyBenchWorkspace({
       {showNewDisc && (
         <form
           onSubmit={handleCreateQuickDiscipline}
-          className="rounded-xl bg-[#202020] border border-blue-500/35 p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+          className="rounded-xl bg-[#202020] border border-white/[0.10] p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
         >
-          <div className="sm:col-span-4">
+          <div className="sm:col-span-5">
             <label className="block text-[11px] font-medium text-[#8b92a0] mb-1">
               Nome da disciplina
             </label>
@@ -782,49 +815,27 @@ export default function StudyBenchWorkspace({
               className="w-full rounded-lg bg-[#141414] border border-white/[0.09] px-3 py-1.5 text-xs text-white uppercase focus:outline-none focus:border-blue-500"
             />
           </div>
-          <div className="sm:col-span-2">
-            <label className="block text-[11px] font-medium text-[#8b92a0] mb-1">Capa</label>
-            <select
-              value={newDiscCover}
-              onChange={(e) => setNewDiscCover(e.target.value as StudyBookCoverStyle)}
-              className="w-full rounded-lg bg-[#141414] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+          <div className="sm:col-span-3">
+            <button
+              type="button"
+              onClick={() => setShowNewDiscAppearance((v) => !v)}
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#141414] hover:bg-[#1b1b1b] border border-white/[0.08] text-xs text-slate-300 hover:text-white inline-flex items-center justify-between gap-2 transition-colors"
             >
-              {BOOK_COVER_STYLE_OPTIONS.map((c) => (
-                <option key={c.id} value={c.id} className="bg-[#191919] text-slate-200">
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="sm:col-span-2">
-            <label className="block text-[11px] font-medium text-[#8b92a0] mb-1">Cor única</label>
-            <div className="flex flex-wrap gap-1.5 py-1">
-              {DISCIPLINE_COLOR_OPTIONS.map((c) => {
-                const usedBy = hasUnusedColorForNew
-                  ? findDisciplineUsingColor(c.id, activeDisciplines)
-                  : undefined;
-                const selected = resolvedNewDiscColor === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    disabled={Boolean(usedBy)}
-                    onClick={() => {
-                      setDiscError(null);
-                      setNewDiscColor(c.id);
-                    }}
-                    className={`relative w-4 h-4 rounded-full ${c.dotCls} transition-transform ${
-                      usedBy
-                        ? 'opacity-20 cursor-not-allowed ring-1 ring-white/20'
-                        : selected
-                        ? 'ring-2 ring-white scale-110'
-                        : 'opacity-70 hover:opacity-100'
-                    }`}
-                    title={usedBy ? `${c.label} (em uso por ${usedBy.name})` : c.label}
-                  />
-                );
-              })}
-            </div>
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    getDisciplineColorMeta(resolvedNewDiscColor).dotCls
+                  }`}
+                />
+                <span className="truncate">Capa e cor</span>
+              </span>
+              <ChevronDown
+                size={12}
+                className={`text-slate-400 shrink-0 transition-transform ${
+                  showNewDiscAppearance ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
           </div>
           <div className="sm:col-span-2 flex gap-2">
             <button
@@ -850,38 +861,88 @@ export default function StudyBenchWorkspace({
               {discError}
             </div>
           )}
-          <div className="sm:col-span-12 flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
-            <label className="px-2.5 py-1 rounded-lg border border-white/[0.09] bg-[#141414] hover:bg-[#262626] text-[11px] text-slate-200 inline-flex items-center gap-1.5 cursor-pointer">
-              <ImagePlus size={12} />
-              <span>Enviar imagem da capa</span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  setNewDiscCoverImageUrl(await resizeImageFileToDataUrl(file));
-                }}
-              />
-            </label>
-            <input
-              type="url"
-              value={newDiscCoverImageUrl}
-              onChange={(e) => setNewDiscCoverImageUrl(e.target.value)}
-              placeholder="Ou cole a URL da imagem de capa..."
-              className="flex-1 min-w-[200px] rounded-lg bg-[#141414] border border-white/[0.09] px-2.5 py-1 text-[11px] text-white focus:outline-none focus:border-blue-500"
-            />
-            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={newDiscHideTitle}
-                onChange={(e) => setNewDiscHideTitle(e.target.checked)}
-                className="rounded border-white/20 bg-[#141414] text-blue-600 focus:ring-0"
-              />
-              <span>Ocultar nome na capa</span>
-            </label>
-          </div>
+          {showNewDiscAppearance && (
+            <div className="sm:col-span-12 rounded-lg bg-[#161616] border border-white/[0.07] p-3 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] font-medium text-[#8b92a0] mb-1">Capa</label>
+                <select
+                  value={newDiscCover}
+                  onChange={(e) => setNewDiscCover(e.target.value as StudyBookCoverStyle)}
+                  className="w-full rounded-lg bg-[#141414] border border-white/[0.09] px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
+                >
+                  {BOOK_COVER_STYLE_OPTIONS.map((c) => (
+                    <option key={c.id} value={c.id} className="bg-[#191919] text-slate-200">
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-9">
+                <label className="block text-[11px] font-medium text-[#8b92a0] mb-1">
+                  Cor do livro
+                </label>
+                <div className="flex flex-wrap gap-1.5 py-1">
+                  {DISCIPLINE_COLOR_OPTIONS.map((c) => {
+                    const usedBy = hasUnusedColorForNew
+                      ? findDisciplineUsingColor(c.id, activeDisciplines)
+                      : undefined;
+                    const selected = resolvedNewDiscColor === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        disabled={Boolean(usedBy)}
+                        onClick={() => {
+                          setDiscError(null);
+                          setNewDiscColor(c.id);
+                        }}
+                        className={`relative w-4 h-4 rounded-full ${c.dotCls} transition-transform ${
+                          usedBy
+                            ? 'opacity-20 cursor-not-allowed ring-1 ring-white/20'
+                            : selected
+                            ? 'ring-2 ring-white scale-110'
+                            : 'opacity-70 hover:opacity-100'
+                        }`}
+                        title={usedBy ? `${c.label} (em uso por ${usedBy.name})` : c.label}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="sm:col-span-12 flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
+                <label className="px-2.5 py-1 rounded-lg border border-white/[0.09] bg-[#141414] hover:bg-[#262626] text-[11px] text-slate-200 inline-flex items-center gap-1.5 cursor-pointer">
+                  <ImagePlus size={12} />
+                  <span>Enviar imagem da capa</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setNewDiscCoverImageUrl(await resizeImageFileToDataUrl(file));
+                    }}
+                  />
+                </label>
+                <input
+                  type="url"
+                  value={newDiscCoverImageUrl}
+                  onChange={(e) => setNewDiscCoverImageUrl(e.target.value)}
+                  placeholder="Ou cole a URL da imagem de capa..."
+                  className="flex-1 min-w-[200px] rounded-lg bg-[#141414] border border-white/[0.09] px-2.5 py-1 text-[11px] text-white focus:outline-none focus:border-blue-500"
+                />
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newDiscHideTitle}
+                    onChange={(e) => setNewDiscHideTitle(e.target.checked)}
+                    className="rounded border-white/20 bg-[#141414] text-blue-600 focus:ring-0"
+                  />
+                  <span>Ocultar nome na capa</span>
+                </label>
+              </div>
+            </div>
+          )}
         </form>
       )}
 

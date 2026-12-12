@@ -749,6 +749,13 @@ export interface StudyPlanScheduleItem {
   notes?: string;
 }
 
+/** Estado da trilha de progressão por plano (tópicos/subtópicos concluídos e subtópicos). */
+export interface StudyPlanTrailState {
+  completedKeys: string[];
+  completedDisciplineIds: string[];
+  subtopicsByTopic: Record<string, string[]>;
+}
+
 /** Contêiner principal de organização do planejamento. */
 export interface StudyPlan {
   id: string;
@@ -759,8 +766,21 @@ export interface StudyPlan {
   disciplineIds: string[];
   cycle: StudyPlanCycleState;
   schedule: StudyPlanScheduleItem[];
+  trail?: StudyPlanTrailState;
   createdAt: string;
   updatedAt: string;
+}
+
+export function makeTrailTopicKey(disciplineId: string, topicName: string): string {
+  return `${disciplineId.trim()}::${topicName.trim().toLowerCase()}`;
+}
+
+export function makeTrailSubtopicKey(
+  disciplineId: string,
+  topicName: string,
+  subtopicName: string
+): string {
+  return `${disciplineId.trim()}::${topicName.trim().toLowerCase()}::${subtopicName.trim().toLowerCase()}`;
 }
 
 /** Registro independente da execução real de uma atividade. */

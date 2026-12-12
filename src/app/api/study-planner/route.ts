@@ -35,6 +35,7 @@ import {
   type StudyPlanOrganizationMode,
   type StudyPlanScheduleItem,
   type StudyPlanStatus,
+  type StudyPlanTrailState,
   type StudyQuestionLogItem,
   type StudyQuestionSessionDisciplineSummary,
   type StudyQuestionSessionRecord,
@@ -364,6 +365,48 @@ function sanitizePlanSchedule(raw: unknown): StudyPlanScheduleItem[] {
     .sort((a, b) => a.plannedDate.localeCompare(b.plannedDate));
 }
 
+function sanitizePlanTrail(raw: Partial<StudyPlanTrailState> | undefined): StudyPlanTrailState {
+  const completedKeys = Array.isArray(raw?.completedKeys)
+    ? Array.from(
+        new Set(
+          raw.completedKeys
+            .map((k) => String(k ?? '').trim().slice(0, 320))
+            .filter(Boolean)
+        )
+      ).slice(0, 2000)
+    : [];
+
+  const completedDisciplineIds = Array.isArray(raw?.completedDisciplineIds)
+    ? Array.from(
+        new Set(
+          raw.completedDisciplineIds
+            .map((id) => String(id ?? '').trim().slice(0, 120))
+            .filter(Boolean)
+        )
+      ).slice(0, 200)
+    : [];
+
+  const subtopicsByTopic: Record<string, string[]> = {};
+  if (raw?.subtopicsByTopic && typeof raw.subtopicsByTopic === 'object') {
+    for (const [rawKey, rawList] of Object.entries(raw.subtopicsByTopic)) {
+      const cleanKey = String(rawKey ?? '').trim().slice(0, 220);
+      if (!cleanKey || !Array.isArray(rawList)) continue;
+      const cleanList = normalizeTopicNames(
+        rawList.map((s) => String(s ?? '').slice(0, 140))
+      ).slice(0, 80);
+      if (cleanList.length > 0) {
+        subtopicsByTopic[cleanKey] = cleanList;
+      }
+    }
+  }
+
+  return {
+    completedKeys,
+    completedDisciplineIds,
+    subtopicsByTopic,
+  };
+}
+
 function sanitizeStudyPlan(raw: Partial<StudyPlan>): StudyPlan {
   const nowIso = new Date().toISOString();
   const organizationMode: StudyPlanOrganizationMode =
@@ -385,6 +428,7 @@ function sanitizeStudyPlan(raw: Partial<StudyPlan>): StudyPlan {
     disciplineIds,
     cycle: sanitizePlanCycleState(raw.cycle),
     schedule: sanitizePlanSchedule(raw.schedule),
+    trail: sanitizePlanTrail(raw.trail),
     createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso,
     updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : nowIso,
   };
@@ -1360,7 +1404,12 @@ export async function POST(req: NextRequest) {
       }
 
       if (requestedValidColor) {
-        const colorConflict = findDisciplineUsingColor(requestedValidColor, currentDisciplines);
+        const hasFreeColor = DISCIPLINE_COLOR_OPTIONS.some(
+          (c) => !findDisciplineUsingColor(c.id, currentDisciplines)
+        );
+        const colorConflict = hasFreeColor
+          ? findDisciplineUsingColor(requestedValidColor, currentDisciplines)
+          : undefined;
         if (colorConflict) {
           const colorLabel = getDisciplineColorMeta(requestedValidColor).label;
           return NextResponse.json(
@@ -1429,11 +1478,12 @@ export async function POST(req: NextRequest) {
           if (!DISCIPLINE_COLOR_OPTIONS.some((c) => c.id === patch.color)) {
             return NextResponse.json({ error: 'Cor inválida para a matéria.' }, { status: 400 });
           }
-          const colorConflict = findDisciplineUsingColor(
-            patch.color,
-            currentDisciplines,
-            disciplineId
+          const hasFreeColor = DISCIPLINE_COLOR_OPTIONS.some(
+            (c) => !findDisciplineUsingColor(c.id, currentDisciplines, disciplineId)
           );
+          const colorConflict = hasFreeColor
+            ? findDisciplineUsingColor(patch.color, currentDisciplines, disciplineId)
+            : undefined;
           if (colorConflict) {
             const colorLabel = getDisciplineColorMeta(patch.color).label;
             return NextResponse.json(

@@ -20,10 +20,14 @@ import {
 import {
   apiCreateActivityRecord,
   apiCreateDiscipline,
+  apiCreateStudyPlan,
   apiDeleteActivityRecord,
   apiDeleteDiscipline,
+  apiDeleteStudyPlan,
+  apiSetActiveStudyPlan,
   apiUpdateActivityRecord,
   apiUpdateDiscipline,
+  apiUpdateStudyPlan,
   fetchStudyPlannerBundle,
   readActivePlanIdCache,
   readActivitiesCache,
@@ -41,8 +45,9 @@ import StudyIntelligentTimer, {
 } from './StudyIntelligentTimer';
 import StudyExecutionAndHistoryView from './StudyExecutionAndHistoryView';
 import StudyBenchWorkspace from './StudyBenchWorkspace';
+import StudyPlanTrailView from './StudyPlanTrailView';
 
-export type PlannerSubTab = 'bench' | 'execute' | 'timer';
+export type PlannerSubTab = 'bench' | 'trail' | 'execute' | 'timer';
 
 interface StudyPlannerTabProps {
   userId?: string;
@@ -353,6 +358,38 @@ export default function StudyPlannerTab({
                 setPreselectedExecution(opts);
                 setSubTab('execute');
               }}
+            />
+          )}
+
+          {/* ── SUB-ABA: TRILHA DO PLANO DE ESTUDOS ── */}
+          {subTab === 'trail' && (
+            <StudyPlanTrailView
+              plans={plans}
+              activePlanId={activePlanId}
+              disciplines={disciplines}
+              activities={activities}
+              onSelectPlan={async (planId) => {
+                applyBundle(await apiSetActiveStudyPlan(userId, planId));
+              }}
+              onCreatePlan={async (plan) => {
+                const bundle = await apiCreateStudyPlan(userId, plan);
+                applyBundle(bundle);
+                return bundle.plan;
+              }}
+              onUpdatePlan={async (planId, patch) => {
+                applyBundle(await apiUpdateStudyPlan(userId, planId, patch));
+              }}
+              onDeletePlan={async (planId) => {
+                applyBundle(await apiDeleteStudyPlan(userId, planId));
+              }}
+              onUpdateDiscipline={async (id, patch) => {
+                applyBundle(await apiUpdateDiscipline(userId, id, patch));
+              }}
+              onOpenActivities={(opts) => {
+                setPreselectedExecution(opts);
+                setSubTab('execute');
+              }}
+              onGoToBench={() => setSubTab('bench')}
             />
           )}
 
