@@ -9,6 +9,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Folder,
   FolderOpen,
@@ -418,8 +419,33 @@ export default function StudyExecutionAndHistoryView({
   };
   const collapseAllTree = () => setExpandedNodes({});
 
+  const yesterdayKey = useMemo(() => shiftLocalDateKey(todayKey, -1), [todayKey]);
   const last7FromKey = useMemo(() => shiftLocalDateKey(todayKey, -6), [todayKey]);
   const monthStartKey = useMemo(() => `${todayKey.slice(0, 7)}-01`, [todayKey]);
+
+  const isSingleDay = Boolean(dateFrom && dateTo && dateFrom === dateTo);
+  const singleDayLabel = isSingleDay
+    ? dateFrom === todayKey
+      ? 'Hoje'
+      : dateFrom === yesterdayKey
+        ? 'Ontem'
+        : formatDateBrShort(dateFrom)
+    : '';
+
+  const selectSingleDay = (dayKey: string) => {
+    setDateFrom(dayKey);
+    setDateTo(dayKey);
+  };
+
+  const stepSingleDay = (deltaDays: number) => {
+    const baseKey = isSingleDay
+      ? dateFrom
+      : deltaDays < 0
+        ? todayKey
+        : yesterdayKey;
+    const nextKey = shiftLocalDateKey(baseKey, deltaDays);
+    selectSingleDay(nextKey);
+  };
 
   const activeFilterCount =
     (historySearch.trim() ? 1 : 0) +
@@ -1034,6 +1060,9 @@ export default function StudyExecutionAndHistoryView({
                 {historySummary.completedCount === 1 ? 'realizada' : 'realizadas'}
                 {historySummary.totalSeconds > 0 &&
                   ` · ${formatDurationSeconds(historySummary.totalSeconds)} estudados`}
+                {isSingleDay && (
+                  <span className="text-[#cbb086]">{` · Dia ${singleDayLabel}`}</span>
+                )}
               </p>
             </div>
           </div>
@@ -1060,9 +1089,9 @@ export default function StudyExecutionAndHistoryView({
           )}
         </div>
 
-        {/* Barra limpa: Busca + Menu 3 pontinhos */}
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.06]">
-          <div className="relative flex-1 min-w-0 max-w-[360px]">
+        {/* Barra limpa: Busca + Filtro por dia + Menu 3 pontinhos */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.06]">
+          <div className="relative flex-1 min-w-[200px] sm:max-w-[320px]">
             <Search
               size={14}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-[#737b8a] pointer-events-none"
@@ -1086,25 +1115,114 @@ export default function StudyExecutionAndHistoryView({
             )}
           </div>
 
-          <div className="relative shrink-0" ref={menuContainerRef}>
-            <button
-              type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-expanded={menuOpen}
-              aria-haspopup="menu"
-              aria-label="Filtros e opções de visualização"
-              title="Filtros e opções"
-              className={`relative w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
-                menuOpen || activeFilterCount > 0
-                  ? 'bg-white/[0.08] text-slate-100 border border-white/[0.14]'
-                  : 'bg-[#15161a] border border-white/[0.08] text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
-              }`}
-            >
-              <MoreVertical size={16} />
-              {activeFilterCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-indigo-400" />
+          <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+            {/* Filtro rápido por dia */}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  if (dateFrom === todayKey && dateTo === todayKey) {
+                    setDateFrom('');
+                    setDateTo('');
+                  } else {
+                    selectSingleDay(todayKey);
+                  }
+                }}
+                title={
+                  dateFrom === todayKey && dateTo === todayKey
+                    ? 'Mostrando hoje (clique para mostrar todos os dias)'
+                    : 'Filtrar atividades de hoje'
+                }
+                className={`h-9 px-2.5 rounded-lg border text-[12px] font-normal transition-colors whitespace-nowrap ${
+                  dateFrom === todayKey && dateTo === todayKey
+                    ? 'bg-[#252832] border-[#4e5970] text-[#eef0f4]'
+                    : 'bg-[#15161a] border-white/[0.08] text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
+                }`}
+              >
+                Hoje
+              </button>
+
+              <div
+                className={`inline-flex items-center h-9 rounded-lg border transition-colors ${
+                  isSingleDay
+                    ? 'bg-[#1b1e26] border-[#4e5970]/80 text-slate-100'
+                    : 'bg-[#15161a] border-white/[0.08] text-slate-300'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => stepSingleDay(-1)}
+                  title="Dia anterior"
+                  aria-label="Dia anterior"
+                  className="h-full px-2 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] rounded-l-lg transition-colors"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                <div className="relative flex items-center h-full px-1.5 border-x border-white/[0.06]">
+                  <Calendar size={13} className="text-[#8e95a3] mr-1.5 shrink-0 pointer-events-none" />
+                  <input
+                    type="date"
+                    value={isSingleDay ? dateFrom : ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val) {
+                        selectSingleDay(val);
+                      } else {
+                        setDateFrom('');
+                        setDateTo('');
+                      }
+                    }}
+                    aria-label="Filtrar por dia"
+                    title="Filtrar por dia"
+                    className="h-full bg-transparent text-[12px] text-slate-200 focus:outline-none cursor-pointer [color-scheme:dark] w-[114px]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => stepSingleDay(1)}
+                  title="Próximo dia"
+                  aria-label="Próximo dia"
+                  className="h-full px-2 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] rounded-r-lg transition-colors"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+
+              {(dateFrom || dateTo) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateFrom('');
+                    setDateTo('');
+                  }}
+                  title="Mostrar todos os dias"
+                  aria-label="Limpar filtro de dia"
+                  className="w-8 h-9 rounded-lg bg-[#15161a] border border-white/[0.08] text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] inline-flex items-center justify-center transition-colors"
+                >
+                  <X size={13} />
+                </button>
               )}
-            </button>
+            </div>
+
+            <div className="relative shrink-0" ref={menuContainerRef}>
+              <button
+                type="button"
+                onClick={() => setMenuOpen((v) => !v)}
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
+                aria-label="Filtros e opções de visualização"
+                title="Filtros e opções"
+                className={`relative w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
+                  menuOpen || activeFilterCount > 0
+                    ? 'bg-white/[0.08] text-slate-100 border border-white/[0.14]'
+                    : 'bg-[#15161a] border border-white/[0.08] text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
+                }`}
+              >
+                <MoreVertical size={16} />
+                {activeFilterCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-indigo-400" />
+                )}
+              </button>
 
             {menuOpen && (
               <div
@@ -1206,7 +1324,7 @@ export default function StudyExecutionAndHistoryView({
                     <Calendar size={11} />
                     <span>Período</span>
                   </span>
-                  <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#111216] border border-white/[0.06] p-0.5 text-[11px]">
+                  <div className="grid grid-cols-5 gap-1 rounded-lg bg-[#111216] border border-white/[0.06] p-0.5 text-[11px]">
                     <button
                       type="button"
                       onClick={() => {
@@ -1223,10 +1341,7 @@ export default function StudyExecutionAndHistoryView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setDateFrom(todayKey);
-                        setDateTo(todayKey);
-                      }}
+                      onClick={() => selectSingleDay(todayKey)}
                       className={`py-1 rounded-md transition-colors ${
                         dateFrom === todayKey && dateTo === todayKey
                           ? 'bg-[#262932] text-white'
@@ -1234,6 +1349,17 @@ export default function StudyExecutionAndHistoryView({
                       }`}
                     >
                       Hoje
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectSingleDay(yesterdayKey)}
+                      className={`py-1 rounded-md transition-colors ${
+                        dateFrom === yesterdayKey && dateTo === yesterdayKey
+                          ? 'bg-[#262932] text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Ontem
                     </button>
                     <button
                       type="button"
@@ -1271,14 +1397,14 @@ export default function StudyExecutionAndHistoryView({
                       value={dateFrom}
                       onChange={(e) => setDateFrom(e.target.value)}
                       aria-label="Data inicial"
-                      className="h-8 rounded-lg bg-[#111216] border border-white/[0.08] px-2 text-[11.5px] text-slate-200 focus:outline-none focus:border-white/25"
+                      className="h-8 rounded-lg bg-[#111216] border border-white/[0.08] px-2 text-[11.5px] text-slate-200 focus:outline-none focus:border-white/25 [color-scheme:dark]"
                     />
                     <input
                       type="date"
                       value={dateTo}
                       onChange={(e) => setDateTo(e.target.value)}
                       aria-label="Data final"
-                      className="h-8 rounded-lg bg-[#111216] border border-white/[0.08] px-2 text-[11.5px] text-slate-200 focus:outline-none focus:border-white/25"
+                      className="h-8 rounded-lg bg-[#111216] border border-white/[0.08] px-2 text-[11.5px] text-slate-200 focus:outline-none focus:border-white/25 [color-scheme:dark]"
                     />
                   </div>
                 </div>
@@ -1341,21 +1467,22 @@ export default function StudyExecutionAndHistoryView({
                   )}
                 </div>
 
-                {activeFilterCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearAllHistoryFilters();
-                      setMenuOpen(false);
-                    }}
-                    className="w-full h-8 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[12px] text-slate-300 hover:text-white inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <RotateCcw size={12} />
-                    <span>Limpar filtros ({activeFilterCount})</span>
-                  </button>
-                )}
-              </div>
-            )}
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearAllHistoryFilters();
+                        setMenuOpen(false);
+                      }}
+                      className="w-full h-8 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[12px] text-slate-300 hover:text-white inline-flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <RotateCcw size={12} />
+                      <span>Limpar filtros ({activeFilterCount})</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1731,9 +1858,18 @@ export default function StudyExecutionAndHistoryView({
                 </div>
 
                 {plannedActivities.length === 0 ? (
-                  <p className="py-3 text-center text-xs font-normal text-[#7c8391]">
-                    Nenhuma atividade programada.
-                  </p>
+                  <div className="py-3 text-center text-xs font-normal text-[#7c8391] flex flex-wrap items-center justify-center gap-2">
+                    <span>Nenhuma atividade programada.</span>
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearAllHistoryFilters}
+                        className="text-indigo-300 hover:text-indigo-200 underline underline-offset-2"
+                      >
+                        Limpar filtros
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <div className="divide-y divide-[#23252d]">
                     {plannedActivities.map((act) => {
@@ -1858,9 +1994,18 @@ export default function StudyExecutionAndHistoryView({
                 </div>
 
                 {completedActivities.length === 0 ? (
-                  <p className="py-3 text-center text-xs font-normal text-[#7c8391]">
-                    Nenhuma atividade realizada.
-                  </p>
+                  <div className="py-3 text-center text-xs font-normal text-[#7c8391] flex flex-wrap items-center justify-center gap-2">
+                    <span>Nenhuma atividade realizada.</span>
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearAllHistoryFilters}
+                        className="text-indigo-300 hover:text-indigo-200 underline underline-offset-2"
+                      >
+                        Limpar filtros
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs font-normal">
