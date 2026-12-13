@@ -3473,9 +3473,15 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
 
         {/* Modal QuestionResolver */}
         {modalQuestion && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-1.5 sm:p-4 md:p-6 overflow-y-auto">
-            <div className="relative w-full max-w-7xl min-h-[min(78vh,760px)] max-h-[98vh] sm:max-h-[96vh] bg-[#202020] border border-white/10 rounded-xl sm:rounded-2xl shadow-lg overflow-y-auto custom-scrollbar p-2.5 sm:p-6 md:p-8 flex flex-col my-auto">
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-[2px] p-2 sm:p-4 overflow-y-auto"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setModalQuestion(null);
+            }}
+          >
+            <div className="relative w-full max-w-[900px] max-h-[94dvh] sm:max-h-[92vh] bg-[#191919] border border-white/[0.11] rounded-2xl shadow-2xl overflow-y-auto custom-scrollbar flex flex-col my-auto">
               <QuestionResolver
+                isModal
                 question={modalQueue[modalIndex] || modalQuestion}
                 questionIndex={modalIndex}
                 totalQuestions={modalQueue.length}
@@ -4030,9 +4036,15 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
 
       {/* ── MODAL DE RESOLUÇÃO FOCADA (IGUAL ABA QUESTÃO ATIVA) ── */}
       {modalQuestion && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-1.5 sm:p-4 md:p-6 overflow-y-auto">
-          <div className="relative w-full max-w-7xl max-h-[94dvh] sm:min-h-[min(78vh,760px)] sm:max-h-[96vh] bg-[#202020] border border-white/10 rounded-xl sm:rounded-2xl shadow-lg overflow-y-auto custom-scrollbar p-2 sm:p-6 md:p-8 flex flex-col my-auto">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-[2px] p-2 sm:p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setModalQuestion(null);
+          }}
+        >
+          <div className="relative w-full max-w-[900px] max-h-[94dvh] sm:max-h-[92vh] bg-[#191919] border border-white/[0.11] rounded-2xl shadow-2xl overflow-y-auto custom-scrollbar flex flex-col my-auto">
             <QuestionResolver
+              isModal
               question={modalQueue[modalIndex] || modalQuestion}
               questionIndex={modalIndex}
               totalQuestions={modalQueue.length}

@@ -1,7 +1,6 @@
 "use client";
 
-import React from "react";
-import { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import confetti from "canvas-confetti";
 import {
   CheckCircle2,
@@ -9,21 +8,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Scissors,
-  Sparkles,
-  BookOpen,
-  Target,
   ArrowLeft,
   Loader2,
   AlertCircle,
   BrainCircuit,
   MessageSquare,
-  LayoutGrid,
   ChevronDown,
   RotateCcw,
-  History,
-  BarChart3,
-  Flame,
-  Volume2,
   FileText,
   Printer,
   ExternalLink,
@@ -33,7 +24,7 @@ import {
   Ban,
   Check,
   HelpCircle,
-  Tag
+  Tag,
 } from "lucide-react";
 import { PrintSimuladoModal } from "./PrintSimuladoModal";
 import type { BancoQuestion } from "./QuestionsTable";
@@ -96,6 +87,7 @@ interface QuestionResolverProps {
   onEditQuestion?: (q: BancoQuestion) => void;
   userDifficulty?: string | null;
   onChangeDifficulty?: (question: BancoQuestion, difficulty: string | null) => Promise<void> | void;
+  isModal?: boolean;
 }
 
 export interface QuestionStats {
@@ -113,14 +105,13 @@ export interface QuestionStats {
 
 const LETTERS = ["A", "B", "C", "D", "E"] as const;
 
-// ── Web Audio Synthesizer Helpers ───────────────────────────
 const playSuccessSound = () => {
   try {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
-    const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+    const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -133,79 +124,80 @@ const playSuccessSound = () => {
       osc.start(now + i * 0.07);
       osc.stop(now + i * 0.07 + 0.2);
     });
-  } catch (e) {
+  } catch {
     // Ignore audio policy restrictions
   }
 };
 
-// ── Formatador de Matemática & Enunciado / Comentários ──────────────────────
 function cleanMathLatex(text: string): string {
   if (!text) return "";
 
   let str = text;
 
-  // Normaliza quebras de linha escapadas
-  str = str.replace(/\\n/g, '\n');
+  str = str.replace(/\\n/g, "\n");
+  str = str.replace(/\$\$([\s\S]*?)\$\$/g, "$1");
+  str = str.replace(/\$([\s\S]*?)\$/g, "$1");
 
-  // Remove delimitadores $ ou $$ de LaTeX inline
-  str = str.replace(/\$\$([\s\S]*?)\$\$/g, '$1');
-  str = str.replace(/\$([\s\S]*?)\$/g, '$1');
+  str = str.replace(/\\frac\s*\{([\s\S]*?)\}\s*\{([\s\S]*?)\}/g, "($1 / $2)");
+  str = str.replace(/\\sqrt\[(.*?)\]\s*\{([\s\S]*?)\}/g, "$1√($2)");
+  str = str.replace(/\\sqrt\s*\{([\s\S]*?)\}/g, "√($1)");
 
-  // Fractions: \frac{a}{b} -> (a / b)
-  str = str.replace(/\\frac\s*\{([\s\S]*?)\}\s*\{([\s\S]*?)\}/g, '($1 / $2)');
+  str = str.replace(/\\cdotp|\\cdot|\\times/g, "·");
+  str = str.replace(/\\div/g, "÷");
+  str = str.replace(/\\pm/g, "±");
+  str = str.replace(/\\approx/g, "≈");
+  str = str.replace(/\\neq/g, "≠");
+  str = str.replace(/\\leq|\\le/g, "≤");
+  str = str.replace(/\\geq|\\ge/g, "≥");
+  str = str.replace(/\\infty/g, "∞");
+  str = str.replace(/\\pi/g, "π");
+  str = str.replace(/\\Delta/g, "Δ");
+  str = str.replace(/\\theta/g, "θ");
+  str = str.replace(/\\alpha/g, "α");
+  str = str.replace(/\\beta/g, "β");
+  str = str.replace(/\\rightarrow|\\Rightarrow/g, "→");
+  str = str.replace(/\\leftarrow|\\Leftarrow/g, "←");
+  str = str.replace(/\\in/g, "∈");
+  str = str.replace(/\\notin/g, "∉");
+  str = str.replace(/\\subset/g, "⊂");
+  str = str.replace(/\\cap|\\inter/g, "∩");
+  str = str.replace(/\\cup|\\union/g, "∪");
+  str = str.replace(/\\sim/g, "~");
+  str = str.replace(/\\overline\{([\s\S]*?)\}/g, "$1̄");
 
-  // Square root: \sqrt[n]{x} -> ⁿ√(x), \sqrt{x} -> √(x)
-  str = str.replace(/\\sqrt\[(.*?)\]\s*\{([\s\S]*?)\}/g, '$1√($2)');
-  str = str.replace(/\\sqrt\s*\{([\s\S]*?)\}/g, '√($1)');
+  str = str.replace(/\\begin\{(?:equation|align|math|center)\*?\}/g, "");
+  str = str.replace(/\\end\{(?:equation|align|math|center)\*?\}/g, "");
 
-  // Math operators & symbols
-  str = str.replace(/\\cdotp|\\cdot|\\times/g, '·');
-  str = str.replace(/\\div/g, '÷');
-  str = str.replace(/\\pm/g, '±');
-  str = str.replace(/\\approx/g, '≈');
-  str = str.replace(/\\neq/g, '≠');
-  str = str.replace(/\\leq|\\le/g, '≤');
-  str = str.replace(/\\geq|\\ge/g, '≥');
-  str = str.replace(/\\infty/g, '∞');
-  str = str.replace(/\\pi/g, 'π');
-  str = str.replace(/\\Delta/g, 'Δ');
-  str = str.replace(/\\theta/g, 'θ');
-  str = str.replace(/\\alpha/g, 'α');
-  str = str.replace(/\\beta/g, 'β');
-  str = str.replace(/\\rightarrow|\\Rightarrow/g, '→');
-  str = str.replace(/\\leftarrow|\\Leftarrow/g, '←');
-  str = str.replace(/\\in/g, '∈');
-  str = str.replace(/\\notin/g, '∉');
-  str = str.replace(/\\subset/g, '⊂');
-  str = str.replace(/\\cap|\\inter/g, '∩');
-  str = str.replace(/\\cup|\\union/g, '∪');
-  str = str.replace(/\\sim/g, '~');
-  str = str.replace(/\\overline\{([\s\S]*?)\}/g, '$1̄');
+  str = str.replace(/\^2\b/g, "²");
+  str = str.replace(/\^3\b/g, "³");
+  str = str.replace(/\^1\b/g, "¹");
+  str = str.replace(/\^0\b/g, "⁰");
+  str = str.replace(/\^n\b/g, "ⁿ");
+  str = str.replace(/\^x\b/g, "ˣ");
+  str = str.replace(/\^\+([0-9]+)/g, "⁺$1");
+  str = str.replace(/\^-([0-9]+)/g, "⁻$1");
+  str = str.replace(/\^\{([\s\S]*?)\}/g, "⁽$1⁾");
 
-  // Formatting environment commands
-  str = str.replace(/\\begin\{(?:equation|align|math|center)\*?\}/g, '');
-  str = str.replace(/\\end\{(?:equation|align|math|center)\*?\}/g, '');
-
-  // Exponents superscripts: ^2 -> ², ^3 -> ³, ^n -> ⁿ, etc.
-  str = str.replace(/\^2\b/g, '²');
-  str = str.replace(/\^3\b/g, '³');
-  str = str.replace(/\^1\b/g, '¹');
-  str = str.replace(/\^0\b/g, '⁰');
-  str = str.replace(/\^n\b/g, 'ⁿ');
-  str = str.replace(/\^x\b/g, 'ˣ');
-  str = str.replace(/\^\+([0-9]+)/g, '⁺$1');
-  str = str.replace(/\^-([0-9]+)/g, '⁻$1');
-  str = str.replace(/\^\{([\s\S]*?)\}/g, '⁽$1⁾');
-
-  // Subscripts: _0..9 -> ₀..₉
-  const subs: Record<string, string> = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉', 'n': 'ₙ', 'x': 'ₓ' };
+  const subs: Record<string, string> = {
+    "0": "₀",
+    "1": "₁",
+    "2": "₂",
+    "3": "₃",
+    "4": "₄",
+    "5": "₅",
+    "6": "₆",
+    "7": "₇",
+    "8": "₈",
+    "9": "₉",
+    n: "ₙ",
+    x: "ₓ",
+  };
   str = str.replace(/_([0-9nx])/g, (_, match) => subs[match] || `_${match}`);
-  str = str.replace(/_\{([\s\S]*?)\}/g, '₍$1₎');
+  str = str.replace(/_\{([\s\S]*?)\}/g, "₍$1₎");
 
-  // Text commands cleanup
-  str = str.replace(/\\text\{([\s\S]*?)\}/g, '$1');
-  str = str.replace(/\\mathrm\{([\s\S]*?)\}/g, '$1');
-  str = str.replace(/\\mathbf\{([\s\S]*?)\}/g, '$1');
+  str = str.replace(/\\text\{([\s\S]*?)\}/g, "$1");
+  str = str.replace(/\\mathrm\{([\s\S]*?)\}/g, "$1");
+  str = str.replace(/\\mathbf\{([\s\S]*?)\}/g, "$1");
 
   return str;
 }
@@ -214,11 +206,7 @@ function formatQuestionText(text: string): React.ReactElement {
   if (!text) return <></>;
 
   const cleaned = cleanMathLatex(text);
-
-  // Verifica se o texto possui marcação HTML (ex: <br>, <b>, <span>, <p>)
   const hasHtml = /<[a-z][\s\S]*>/i.test(cleaned);
-
-  // Verifica se possui itens romanos (I., II., III., etc.)
   const hasRoman = /\b(I{1,3}V?|IV|V|VI{0,3}|IX|X)\.\s/.test(cleaned);
 
   if (hasRoman) {
@@ -227,7 +215,7 @@ function formatQuestionText(text: string): React.ReactElement {
 
     if (parts[0].trim()) {
       elements.push(
-        <span key="intro" className="block mb-3 leading-relaxed">
+        <span key="intro" className="block mb-3.5 leading-[1.68]">
           {parts[0].trim()}
         </span>
       );
@@ -240,12 +228,12 @@ function formatQuestionText(text: string): React.ReactElement {
       elements.push(
         <span
           key={`item-${i}`}
-          className="flex gap-2.5 py-1.5 border-l-2 border-indigo-500/20 pl-3 mb-1.5 leading-relaxed"
+          className="flex gap-3 py-1.5 px-3 rounded-lg bg-white/[0.02] border border-white/[0.05] mb-2 leading-[1.65]"
         >
-          <span className="shrink-0 text-indigo-400 font-black text-[13px] min-w-[1.5rem]">
+          <span className="shrink-0 text-blue-300/90 font-normal text-[14px] min-w-[1.5rem] tabular-nums">
             {numeral}.
           </span>
-          <span className="text-slate-300">{content.trimEnd()}</span>
+          <span className="text-[#C3C8D1] font-normal">{content.trimEnd()}</span>
         </span>
       );
     }
@@ -256,13 +244,13 @@ function formatQuestionText(text: string): React.ReactElement {
   if (hasHtml) {
     return (
       <span
-        dangerouslySetInnerHTML={{ __html: cleaned.replace(/\n/g, '<br/>') }}
+        dangerouslySetInnerHTML={{ __html: cleaned.replace(/\n/g, "<br/>") }}
       />
     );
   }
 
   return (
-    <span className="whitespace-pre-line leading-relaxed">
+    <span className="whitespace-pre-line leading-[1.68]">
       {cleaned}
     </span>
   );
@@ -285,7 +273,7 @@ const playErrorSound = () => {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.25);
-  } catch (e) {
+  } catch {
     // Ignore audio policy restrictions
   }
 };
@@ -299,20 +287,16 @@ export default function QuestionResolver({
   onNext,
   onPrev,
   onBackToBank,
-  onCutQuestion,
   isSaving,
   stats,
   resolverQueue,
-  userAnswers,
-  onSelectQuestion,
   isDuvida = false,
   onToggleDuvida,
-  provasDisponiveis,
-  onSelectProva,
   isAdmin,
   onEditQuestion,
   userDifficulty,
   onChangeDifficulty,
+  isModal = false,
 }: QuestionResolverProps) {
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [showFeedback, setShowFeedback] = useState<boolean>(false);
@@ -334,26 +318,73 @@ export default function QuestionResolver({
     tone: "success" | "warning" | "error";
   } | null>(null);
   const [savingClassification, setSavingClassification] = useState(false);
+  const [swipeState, setSwipeState] = useState<{ letter: string; offsetX: number } | null>(null);
+  const historyRef = useRef<HTMLDivElement>(null);
+  const swipeMetaRef = useRef<{
+    letter: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    axis: "pending" | "horizontal" | "vertical";
+  } | null>(null);
+  const suppressClickLetterRef = useRef<string | null>(null);
+  const swipeCleanupRef = useRef<(() => void) | null>(null);
 
-  // URL para exibição integrada do Qconcursos
+  const SWIPE_THRESHOLD = 48;
+
   const targetQconcursosUrl =
     question.link ||
     (question.ID_Qconcursos
       ? `https://www.qconcursos.com/questoes-de-concursos/questoes?q=${question.ID_Qconcursos}`
       : null);
 
-  // Reset state when question changes — always start fresh visually
   useEffect(() => {
     setSelectedOption(null);
     setShowFeedback(false);
     setShowComment(false);
     setShowTextoApoio(false);
     setStrikethroughs({});
+    setSwipeState(null);
+    swipeMetaRef.current = null;
+    suppressClickLetterRef.current = null;
     setResolutionOutcome(null);
     setAttemptClassification("");
     setLastSavedTarget(null);
     setSaveFeedback(null);
   }, [question.id]);
+
+  useEffect(() => {
+    return () => {
+      swipeCleanupRef.current?.();
+      swipeCleanupRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showHistory) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (historyRef.current && !historyRef.current.contains(e.target as Node)) {
+        setShowHistory(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [showHistory]);
+
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (showHistory) {
+        setShowHistory(false);
+        return;
+      }
+      if (isModal && !showPrintModal) {
+        onBackToBank();
+      }
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [isModal, showHistory, showPrintModal, onBackToBank]);
 
   const gabarito = question.respostaCorreta || question.Gabarito || "";
   const textoApoio =
@@ -375,6 +406,14 @@ export default function QuestionResolver({
     rawAno !== undefined && rawAno !== null && String(rawAno).trim() !== ""
       ? String(rawAno).trim()
       : "";
+  const bancaLabel = String(question.Banca || question.banca || "").trim();
+  const disciplinaLabel = String(question.Disciplina || question.materia || "Geral").trim();
+  const rawTema = String(question.tema || "").trim();
+  const temaLabel =
+    rawTema && rawTema.toLowerCase() !== disciplinaLabel.toLowerCase() ? rawTema : "";
+  const ordemValue = question.Ordem ?? question.ordem;
+  const { idq, idg, idtec } = getQuestionIds(question);
+
   const alternativas: Record<string, string> = {};
   for (const letter of LETTERS) {
     const val = question[`Alternativa ${letter}` as keyof BancoQuestion] as string | undefined;
@@ -410,7 +449,7 @@ export default function QuestionResolver({
     const outcome: "acerto" | "erro" = isCorrect ? "acerto" : "erro";
     setResolutionOutcome(outcome);
     setShowFeedback(true);
-    setShowComment(true); // Exibe o comentário automaticamente ao responder
+    setShowComment(true);
 
     const res = await onAnswer(question.id, selectedOption, isCorrect, {
       outcome,
@@ -428,7 +467,7 @@ export default function QuestionResolver({
           colors: ["#10B981", "#3B82F6", "#6366F1", "#F59E0B", "#EC4899"],
           disableForReducedMotion: true,
         });
-      } catch (e) {
+      } catch {
         // Fallback safely if confetti is blocked
       }
     } else {
@@ -490,7 +529,99 @@ export default function QuestionResolver({
 
   const toggleStrikethrough = (letter: string) => {
     if (isAnulada || showFeedback) return;
-    setStrikethroughs(prev => ({ ...prev, [letter]: !prev[letter] }));
+    setStrikethroughs((prev) => {
+      const nextValue = !prev[letter];
+      if (nextValue) {
+        setSelectedOption((curr) => (curr === letter ? null : curr));
+      }
+      return { ...prev, [letter]: nextValue };
+    });
+  };
+
+  const handleOptionPointerDown = (
+    letter: string,
+    e: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    if (isAnulada || showFeedback) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-no-swipe="true"]')) return;
+
+    swipeCleanupRef.current?.();
+
+    swipeMetaRef.current = {
+      letter,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      axis: "pending",
+    };
+
+    const handleMove = (ev: PointerEvent) => {
+      const meta = swipeMetaRef.current;
+      if (!meta || ev.pointerId !== meta.pointerId) return;
+
+      const dx = ev.clientX - meta.startX;
+      const dy = ev.clientY - meta.startY;
+
+      if (meta.axis === "pending") {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+          meta.axis = "vertical";
+          return;
+        }
+        if (Math.abs(dx) > 10 && Math.abs(dx) >= Math.abs(dy)) {
+          meta.axis = "horizontal";
+          suppressClickLetterRef.current = meta.letter;
+        } else {
+          return;
+        }
+      }
+
+      if (meta.axis === "horizontal") {
+        const clamped = Math.max(-88, Math.min(88, dx));
+        setSwipeState({ letter: meta.letter, offsetX: clamped });
+      }
+    };
+
+    const finish = (ev: PointerEvent, cancelled: boolean) => {
+      const meta = swipeMetaRef.current;
+      if (!meta || ev.pointerId !== meta.pointerId) return;
+
+      const dx = ev.clientX - meta.startX;
+      const wasHorizontal = meta.axis === "horizontal";
+      const targetLetter = meta.letter;
+
+      swipeMetaRef.current = null;
+      setSwipeState(null);
+      cleanup();
+
+      if (!cancelled && wasHorizontal && Math.abs(dx) >= SWIPE_THRESHOLD) {
+        toggleStrikethrough(targetLetter);
+      }
+
+      if (wasHorizontal) {
+        window.setTimeout(() => {
+          if (suppressClickLetterRef.current === targetLetter) {
+            suppressClickLetterRef.current = null;
+          }
+        }, 60);
+      }
+    };
+
+    const handleUp = (ev: PointerEvent) => finish(ev, false);
+    const handleCancel = (ev: PointerEvent) => finish(ev, true);
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleCancel);
+      swipeCleanupRef.current = null;
+    };
+
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleCancel);
+    swipeCleanupRef.current = cleanup;
   };
 
   const handleNext = () => {
@@ -499,6 +630,7 @@ export default function QuestionResolver({
     setShowComment(false);
     setShowTextoApoio(false);
     setStrikethroughs({});
+    setSwipeState(null);
     setResolutionOutcome(null);
     setAttemptClassification("");
     setLastSavedTarget(null);
@@ -512,6 +644,7 @@ export default function QuestionResolver({
     setShowComment(false);
     setShowTextoApoio(false);
     setStrikethroughs({});
+    setSwipeState(null);
     setResolutionOutcome(null);
     setAttemptClassification("");
     setLastSavedTarget(null);
@@ -524,117 +657,174 @@ export default function QuestionResolver({
     resolutionOutcome !== "nao_sei" &&
     selectedOption !== null &&
     selectedOption === gabarito;
-  const isWrong =
-    showFeedback &&
-    resolutionOutcome !== "nao_sei" &&
-    selectedOption !== null &&
-    selectedOption !== gabarito;
   const isDontKnow = showFeedback && resolutionOutcome === "nao_sei";
 
+  const progressPct =
+    totalQuestions > 0 ? Math.min(100, Math.max(0, ((questionIndex + 1) / totalQuestions) * 100)) : 0;
+
+  const platformIds = [
+    idq ? `QC ${idq}` : null,
+    idg ? `Gran ${idg}` : null,
+    idtec ? `TEC ${idtec}` : null,
+  ].filter(Boolean);
+
   return (
-    <div className="flex flex-col w-full min-w-0 overflow-x-clip bg-[#191919] rounded-xl border border-white/[0.08] p-2.5 sm:p-5 relative">
+    <div
+      className={
+        isModal
+          ? "flex flex-col w-full min-w-0 bg-[#191919] relative"
+          : "flex flex-col w-full min-w-0 overflow-x-clip bg-[#202020] rounded-2xl border border-white/[0.08] shadow-xl overflow-hidden relative"
+      }
+    >
+      {/* ── Barra de progresso nítida no topo ── */}
+      <div className="w-full h-[3px] bg-white/[0.06] shrink-0">
+        <div
+          className="h-full bg-blue-500 transition-[width] duration-200 ease-out"
+          style={{ width: `${progressPct}%` }}
+        />
+      </div>
 
-      <div className="w-full min-w-0 flex flex-col">
+      {/* ── Header limpo e objetivo ── */}
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-white/[0.07] bg-[#1D1E20] shrink-0">
+        {/* Esquerda: voltar/fechar + número + título da prova + trilha limpa */}
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBackToBank}
+            aria-label={isModal ? "Fechar questão" : "Voltar"}
+            title={isModal ? "Fechar" : "Voltar"}
+            className="w-9 h-9 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 hover:text-white transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            {isModal ? <X size={16} /> : <ArrowLeft size={16} />}
+          </button>
 
-        {/* ── Top bar: progresso + navegação ── */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3 shrink-0 px-1 sm:px-2 pb-2.5 border-b border-white/[0.08]">
-
-          {/* Esquerda: voltar + número + prova */}
-            <div className="flex items-start sm:items-center gap-2 min-w-0 w-full sm:w-auto">
-            <button onClick={onBackToBank} className="text-slate-500 hover:text-white transition-colors p-2 sm:p-1 shrink-0" aria-label="Voltar">
-              <ArrowLeft size={18} />
-            </button>
-            <div className="w-8 h-8 rounded-md bg-emerald-400/10 border border-emerald-300/20 flex items-center justify-center text-xs font-medium text-emerald-200 shrink-0">
-              {questionIndex + 1}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-xs sm:text-[11px] font-medium text-slate-200 break-words sm:max-w-xs sm:truncate">
-                {question.prova || "Simulado Padrão"}
-                {question.Ano ? ` · ${question.Ano}` : ""}
-              </div>
-              <div className="text-[11px] sm:text-[10px] text-slate-400 sm:text-slate-500 tabular-nums flex items-center gap-1.5 flex-wrap">
-                <span>ID {question.id}</span>
-                {(question.Ordem ?? question.ordem) !== undefined && (question.Ordem ?? question.ordem) !== null && (
-                  <span className="text-indigo-300/90">· Ordem #{question.Ordem ?? question.ordem}</span>
-                )}
-                {(question.Banca || question.banca) && (
-                  <span className="text-slate-400">· {question.Banca || question.banca}</span>
-                )}
-                {isAnulada && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-300 bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 rounded">
-                    <Ban size={9} />
-                    Anulada
-                  </span>
-                )}
-              </div>
-            </div>
+          <div className="w-9 h-9 rounded-lg bg-blue-500/12 border border-blue-400/25 flex items-center justify-center text-[13px] font-normal text-blue-300 tabular-nums shrink-0">
+            {questionIndex + 1}
           </div>
 
-          {/* Direita: ações */}
-            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-[13.5px] font-normal text-[#C8CDD6] truncate">
+                {provaLabel || "Simulado Padrão"}
+                {anoLabel ? ` · ${anoLabel}` : ""}
+              </h2>
+              {isAnulada && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-normal text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-md whitespace-nowrap shrink-0">
+                  <Ban size={10} />
+                  Anulada
+                </span>
+              )}
+            </div>
+            <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[12px] font-normal text-[#8E95A2] tabular-nums mt-0.5">
+              <span>{disciplinaLabel}</span>
+              {bancaLabel && (
+                <>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span className="text-[#AEB5C2]">{bancaLabel}</span>
+                </>
+              )}
+              {ordemValue !== undefined && ordemValue !== null && (
+                <>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span>Ordem #{ordemValue}</span>
+                </>
+              )}
+              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span className="font-mono text-[11px] text-[#787F8C]">ID {question.id}</span>
+            </div>
+          </div>
+        </div>
 
-            {/* Imprimir */}
+        {/* Direita: utilitários + paginação */}
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
+          <div className="flex items-center gap-1.5">
+            {targetQconcursosUrl && (
+              <button
+                type="button"
+                onClick={() => setSplitView((v) => !v)}
+                title="Abrir Qconcursos lado a lado"
+                className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                  splitView
+                    ? "border-blue-400/40 bg-blue-500/15 text-blue-200"
+                    : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3]"
+                }`}
+              >
+                <Columns2 size={13} />
+                <span className="hidden md:inline">Lado a lado</span>
+              </button>
+            )}
+
             <button
+              type="button"
               onClick={() => setShowPrintModal(true)}
               title="Imprimir / gerar PDF"
-              className="min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border border-white/[0.08] hover:bg-white/[0.04] text-slate-300 sm:text-slate-400 hover:text-slate-200 text-xs sm:text-[11px] font-medium transition-colors flex items-center gap-1.5"
+              className="min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3] text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Printer size={13} /> Imprimir
+              <Printer size={13} />
+              <span className="hidden sm:inline">Imprimir</span>
             </button>
 
             {/* Histórico */}
-            <div className="relative">
+            <div ref={historyRef} className="relative">
               <button
+                type="button"
                 onClick={() => setShowHistory(!showHistory)}
-                className={`min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border text-xs sm:text-[11px] font-medium transition-colors flex items-center gap-1.5 ${
+                className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                   showHistory
-                    ? "border-blue-500/30 bg-blue-500/10 text-blue-300"
-                    : "border-white/[0.08] hover:bg-white/[0.04] text-slate-300 sm:text-slate-400 hover:text-slate-200"
+                    ? "border-blue-400/40 bg-blue-500/15 text-blue-200"
+                    : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3]"
                 }`}
               >
-                Histórico <ChevronDown size={11} className={showHistory ? "rotate-180" : ""} />
+                <span>Histórico</span>
+                {stats && stats.totalAttempts > 0 && (
+                  <span className="font-mono text-[11px] text-[#8E95A2] tabular-nums">
+                    ({stats.totalAttempts})
+                  </span>
+                )}
+                <ChevronDown size={12} className={`transition-transform ${showHistory ? "rotate-180" : ""}`} />
               </button>
+
               {showHistory && (
-                <div
-                  className="absolute top-full right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-[#242424] border border-white/[0.08] rounded-xl z-50 overflow-hidden shadow-2xl"
-                >
-                  <div className="px-4 py-2.5 border-b border-white/[0.06] flex items-center justify-between">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Histórico desta questão</p>
+                <div className="absolute top-full right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-[#232426] border border-white/[0.1] rounded-xl z-50 overflow-hidden shadow-2xl">
+                  <div className="px-4 py-2.5 border-b border-white/[0.07] flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold text-slate-200">
+                      Histórico desta questão
+                    </p>
                     {stats?.lastClassification && (
-                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+                      <span className="text-[11px] font-medium text-indigo-300">
                         {normalizeDifficultyLabel(stats.lastClassification) || stats.lastClassification}
                       </span>
                     )}
                   </div>
                   {stats ? (
-                    <div className="p-3 space-y-2">
+                    <div className="p-3.5 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-slate-400">Tentativas</span>
-                        <span className="text-[11px] font-semibold text-white tabular-nums">{stats.totalAttempts}×</span>
+                        <span className="text-xs text-slate-400">Tentativas</span>
+                        <span className="text-xs font-semibold text-white tabular-nums">{stats.totalAttempts}×</span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-slate-400">Acertos</span>
-                        <span className="text-[11px] font-semibold text-emerald-400 tabular-nums">{stats.correctCount}</span>
+                        <span className="text-xs text-slate-400">Acertos</span>
+                        <span className="text-xs font-semibold text-emerald-400 tabular-nums">{stats.correctCount}</span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-slate-400">Erros</span>
-                        <span className="text-[11px] font-semibold text-rose-400 tabular-nums">{stats.errorCount}</span>
+                        <span className="text-xs text-slate-400">Erros</span>
+                        <span className="text-xs font-semibold text-rose-400 tabular-nums">{stats.errorCount}</span>
                       </div>
                       {(stats.dontKnowCount ?? 0) > 0 && (
                         <div className="flex items-center justify-between">
-                          <span className="text-[11px] text-slate-400">Não sei resolver</span>
-                          <span className="text-[11px] font-semibold text-amber-300 tabular-nums">{stats.dontKnowCount}</span>
+                          <span className="text-xs text-slate-400">Não sei resolver</span>
+                          <span className="text-xs font-semibold text-amber-300 tabular-nums">{stats.dontKnowCount}</span>
                         </div>
                       )}
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-slate-400">Último registro</span>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-xs text-slate-400">Último registro</span>
                         <span
                           className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
                             stats.outcome === "nao_sei"
                               ? "bg-amber-500/15 text-amber-300"
                               : stats.isCorrect
-                              ? "bg-emerald-500/10 text-emerald-400"
-                              : "bg-rose-500/10 text-rose-400"
+                              ? "bg-emerald-500/15 text-emerald-300"
+                              : "bg-rose-500/15 text-rose-300"
                           }`}
                         >
                           {stats.outcome === "nao_sei"
@@ -644,8 +834,8 @@ export default function QuestionResolver({
                       </div>
 
                       {stats.attempts && stats.attempts.length > 0 && (
-                        <div className="pt-2 mt-1 border-t border-white/[0.06] space-y-1.5 max-h-44 overflow-y-auto custom-scrollbar">
-                          <p className="text-[9.5px] uppercase tracking-wider text-slate-500 font-semibold">
+                        <div className="pt-2.5 mt-1 border-t border-white/[0.07] space-y-1.5 max-h-44 overflow-y-auto custom-scrollbar">
+                          <p className="text-[11px] text-slate-400 font-medium">
                             Registros recentes
                           </p>
                           {stats.attempts.slice(0, 6).map((att, idx) => {
@@ -653,7 +843,7 @@ export default function QuestionResolver({
                             return (
                               <div
                                 key={`${att.data}-${att.horario}-${idx}`}
-                                className="flex items-center justify-between gap-2 text-[10.5px] bg-white/[0.03] border border-white/[0.05] rounded-lg px-2 py-1"
+                                className="flex items-center justify-between gap-2 text-[11px] bg-white/[0.03] border border-white/[0.06] rounded-lg px-2.5 py-1.5"
                               >
                                 <div className="min-w-0">
                                   <span
@@ -672,13 +862,13 @@ export default function QuestionResolver({
                                       : `✕ ${att.answer || "Erro"}`}
                                   </span>
                                   {(att.data || att.horario) && (
-                                    <span className="block text-[9.5px] text-slate-500 tabular-nums">
+                                    <span className="block text-[10px] text-slate-500 tabular-nums">
                                       {att.data} {att.horario?.slice(0, 5)}
                                     </span>
                                   )}
                                 </div>
                                 {attClass && (
-                                  <span className="shrink-0 text-[9.5px] px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-200 border border-white/[0.08]">
+                                  <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-slate-200">
                                     {attClass}
                                   </span>
                                 )}
@@ -690,342 +880,393 @@ export default function QuestionResolver({
                     </div>
                   ) : (
                     <div className="p-4 text-center">
-                      <p className="text-[12px] text-slate-500">Nenhuma resposta registrada ainda.</p>
+                      <p className="text-xs text-slate-400">Nenhuma resposta registrada ainda.</p>
                     </div>
                   )}
                 </div>
               )}
             </div>
 
-            {/* Progresso + Prev/Next */}
-            <div className="flex items-center gap-1 bg-white/[0.03] border border-white/[0.06] rounded-lg px-2 py-1 ml-auto sm:ml-0">
-              <button onClick={handlePrev} disabled={questionIndex === 0} aria-label="Questão anterior" className="p-1.5 sm:p-0.5 text-slate-400 hover:text-white disabled:opacity-25 transition-colors">
-                <ChevronLeft size={17} className="sm:w-[15px] sm:h-[15px]" />
+            {isAdmin && onEditQuestion && (
+              <button
+                type="button"
+                onClick={() => onEditQuestion(question)}
+                className="w-9 h-9 sm:w-[34px] sm:h-[34px] rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-slate-400 hover:text-white transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+                title="Editar esta questão (Admin)"
+                aria-label="Editar questão"
+              >
+                <Pencil size={13} />
               </button>
-              <span className="text-xs sm:text-[11px] font-medium text-slate-300 sm:text-slate-500 tabular-nums min-w-[3rem] text-center">
-                {questionIndex + 1} / {totalQuestions}
-              </span>
-              <button onClick={handleNext} disabled={questionIndex === totalQuestions - 1} aria-label="Próxima questão" className="p-1.5 sm:p-0.5 text-slate-400 hover:text-white disabled:opacity-25 transition-colors">
-                <ChevronRight size={17} className="sm:w-[15px] sm:h-[15px]" />
-              </button>
-            </div>
+            )}
+          </div>
 
+          {/* Navegação Anterior / Contador / Próxima */}
+          <div className="flex items-center gap-0.5 bg-[#242629] border border-white/[0.09] rounded-lg p-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={handlePrev}
+              disabled={questionIndex === 0}
+              aria-label="Questão anterior"
+              className="w-8 h-8 rounded-md flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] disabled:opacity-25 disabled:pointer-events-none transition-colors cursor-pointer"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span className="text-xs font-normal text-[#C5CAD4] tabular-nums px-2.5 select-none whitespace-nowrap">
+              {questionIndex + 1} <span className="text-[#787F8C]">/ {totalQuestions}</span>
+            </span>
+            <button
+              type="button"
+              onClick={handleNext}
+              disabled={questionIndex >= totalQuestions - 1}
+              aria-label="Próxima questão"
+              className="w-8 h-8 rounded-md flex items-center justify-center text-[#B0B7C3] hover:text-[#E2E6EE] hover:bg-white/[0.06] disabled:opacity-25 disabled:pointer-events-none transition-colors cursor-pointer"
+            >
+              <ChevronRight size={16} />
+            </button>
           </div>
         </div>
+      </header>
 
-        {/* ── Content / Split View Container ── */}
-        <div className="flex flex-col lg:flex-row gap-4 w-full min-w-0">
-
-          {/* Coluna Esquerda: Resolução da Questão */}
-          <div className={`w-full min-w-0 ${splitView ? "lg:w-1/2" : ""}`}>
-            <div className={`${splitView ? "w-full" : "w-full max-w-4xl mx-auto"} min-w-0 rounded-2xl border border-white/[0.07] bg-[#202020] p-3.5 sm:p-7 shadow-xl`}>
-
-            {/* Barra de progresso fina */}
-            <div className="h-0.5 bg-white/[0.06] rounded-full mb-2 overflow-hidden">
-              <div
-                className="h-full bg-emerald-300/70 rounded-full"
-                style={{ width: `${totalQuestions > 0 ? ((questionIndex + 1) / totalQuestions) * 100 : 0}%` }}
-              />
-            </div>
-
-            {/* Metadata chips */}
-            <div className="flex flex-wrap items-center gap-1.5 mb-4 pb-3 border-b border-white/[0.07]">
-              <span className="text-[11px] font-normal text-slate-400 bg-white/[0.04] border border-white/[0.07] px-2.5 py-1 rounded-md">
-                {question.Disciplina || question.materia || "Geral"}
-              </span>
-              {isAnulada && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-300 bg-amber-500/15 border border-amber-500/35 px-2.5 py-1 rounded-md">
-                  <Ban size={11} />
-                  Questão Anulada
-                </span>
-              )}
-              {(question.Banca || question.banca) && (
-                <span className="text-[11px] font-medium text-indigo-300 bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-1 rounded-md">
-                  {question.Banca || question.banca}
-                </span>
-              )}
-              {provaLabel && (
-                <span
-                  className="text-[11px] font-medium text-slate-300 bg-white/[0.04] border border-white/[0.07] px-2.5 py-1 rounded-md max-w-[260px] truncate"
-                  title={provaLabel}
-                >
-                  {provaLabel}
-                </span>
-              )}
-              {anoLabel && (
-                <span className="text-[11px] font-mono text-slate-300 bg-white/[0.04] border border-white/[0.07] px-2.5 py-1 rounded-md tabular-nums">
-                  {anoLabel}
-                </span>
-              )}
-              {question.tema && question.tema !== question.materia && (
-                <span className="text-[11px] text-slate-400 bg-white/[0.03] border border-white/[0.06] px-2.5 py-1 rounded-md">
-                  {question.tema}
-                </span>
-              )}
-              {onChangeDifficulty ? (
-                <UserDifficultyPicker
-                  question={question}
-                  userDifficulty={userDifficulty}
-                  onChangeDifficulty={onChangeDifficulty}
-                  variant="resolver"
-                  align="left"
-                />
-              ) : question.dificuldade ? (
-                <span className="text-[11px] text-slate-400 bg-white/[0.03] border border-white/[0.06] px-2.5 py-1 rounded-md">
-                  {question.dificuldade}
-                </span>
-              ) : null}
-              {(() => {
-                const { idq, idg, idtec } = getQuestionIds(question);
-                return (
+      {/* ── Área Principal (Split ou Foco Único) ── */}
+      <div className="flex flex-col lg:flex-row gap-5 w-full min-w-0 px-4 sm:px-6 py-4 sm:py-5">
+        {/* Coluna de Leitura da Questão */}
+        <div
+          className={`w-full min-w-0 ${
+            splitView ? "lg:w-1/2" : isModal ? "w-full" : "max-w-[880px] mx-auto"
+          }`}
+        >
+          {/* Linha de contexto editorial sem repetir disciplina */}
+          {(temaLabel || platformIds.length > 0 || question.link || textoApoio || onChangeDifficulty || question.dificuldade) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-white/[0.06]">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] font-normal text-[#8E95A2] min-w-0">
+                {temaLabel && <span className="text-[#B8BECA]">{temaLabel}</span>}
+                {temaLabel && platformIds.length > 0 && (
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                )}
+                {platformIds.length > 0 && (
+                  <span className="font-mono text-[11.5px] text-[#7D8491]">
+                    {platformIds.join(" · ")}
+                  </span>
+                )}
+                {question.link && (
                   <>
-                    {idq && (
-                      <span className="text-[11px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-1 rounded-md">
-                        QC: {idq}
-                      </span>
+                    {(temaLabel || platformIds.length > 0) && (
+                      <span aria-hidden="true" className="text-slate-600">·</span>
                     )}
-                    {idg && (
-                      <span className="text-[11px] font-mono text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 px-2 py-1 rounded-md">
-                        Gran: {idg}
-                      </span>
-                    )}
-                    {idtec && (
-                      <span className="text-[11px] font-mono text-violet-300 bg-violet-500/10 border border-violet-500/20 px-2 py-1 rounded-md">
-                        TEC: {idtec}
-                      </span>
-                    )}
+                    <a
+                      href={question.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[12px] font-normal text-blue-300/90 hover:text-blue-300 transition-colors whitespace-nowrap"
+                      title="Abrir página original da questão"
+                    >
+                      <span>Ver original</span>
+                      <ExternalLink size={11} />
+                    </a>
                   </>
-                );
-              })()}
-              {question.link && (
-                <a
-                  href={question.link}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[11px] font-medium text-blue-400 hover:text-blue-300 bg-blue-500/10 border border-blue-500/20 px-2.5 py-1 rounded-md transition-colors flex items-center gap-1.5"
-                  title="Abrir página original da questão"
-                >
-                  <ExternalLink size={11} />
-                  Link da Questão
-                </a>
-              )}
-              {isAdmin && onEditQuestion && (
-                <button
-                  type="button"
-                  onClick={() => onEditQuestion(question)}
-                  className="p-1.5 rounded-md text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors flex items-center justify-center"
-                  title="Editar esta questão (Admin)"
-                  aria-label="Editar questão"
-                >
-                  <Pencil size={13} />
-                </button>
-              )}
-              {textoApoio && (
-                <button
-                  onClick={() => setShowTextoApoio(!showTextoApoio)}
-                  className={`text-[11px] font-medium px-2.5 py-1 rounded-md border transition-colors flex items-center gap-1.5 ${
-                    showTextoApoio
-                      ? "bg-blue-600/20 border-blue-500/30 text-blue-300"
-                      : "bg-white/[0.03] border-white/[0.06] text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  <FileText size={11} />
-                  {showTextoApoio ? "Ocultar texto de apoio" : "Texto de apoio"}
-                </button>
-              )}
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {textoApoio && (
+                  <button
+                    type="button"
+                    onClick={() => setShowTextoApoio(!showTextoApoio)}
+                    className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[12px] font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                      showTextoApoio
+                        ? "bg-blue-500/15 border-blue-400/40 text-blue-200"
+                        : "bg-white/[0.03] border-white/[0.08] text-[#B0B7C3] hover:text-[#D5DAE3] hover:bg-white/[0.06]"
+                    }`}
+                  >
+                    <FileText size={12} />
+                    <span>{showTextoApoio ? "Ocultar texto de apoio" : "Texto de apoio"}</span>
+                  </button>
+                )}
+
+                {onChangeDifficulty ? (
+                  <UserDifficultyPicker
+                    question={question}
+                    userDifficulty={userDifficulty}
+                    onChangeDifficulty={onChangeDifficulty}
+                    variant="resolver"
+                    align="right"
+                  />
+                ) : question.dificuldade ? (
+                  <span className="text-xs font-normal text-[#8E95A2]">{question.dificuldade}</span>
+                ) : null}
+              </div>
             </div>
+          )}
 
-            {/* Texto de Apoio colapsável */}
-            {textoApoio && showTextoApoio && (
-              <div className="overflow-hidden mb-5">
-                <div className="p-3.5 sm:p-5 rounded-xl bg-[#242424] border-l-[3px] border-blue-500 border border-white/[0.06]">
-                  <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-blue-400 mb-2">
-                    <FileText size={12} /> Texto de Apoio
-                  </div>
-                  <div className="question-rich-text text-[14.5px] sm:text-[13.5px] text-slate-200/90 leading-relaxed break-words [overflow-wrap:anywhere]">
-                    {formatQuestionText(textoApoio)}
-                  </div>
-                </div>
+          {/* Texto de Apoio colapsável */}
+          {textoApoio && showTextoApoio && (
+            <div className="mb-5 p-4 sm:p-5 rounded-xl bg-[#222326] border border-white/[0.08]">
+              <div className="flex items-center gap-2 text-xs font-normal text-blue-300/90 mb-2">
+                <FileText size={13} />
+                <span>Texto de apoio</span>
               </div>
-            )}
-
-            {/* ── Enunciado ── */}
-            {question.title && question.title.trim() && (
-              <div className="question-rich-text text-[15px] sm:text-[13.5px] font-normal text-slate-200/85 leading-relaxed mb-3 break-words [overflow-wrap:anywhere]">
-                {formatQuestionText(question.title)}
+              <div className="question-rich-text text-[14px] text-[#BFC5D0] font-normal leading-[1.65] break-words [overflow-wrap:anywhere]">
+                {formatQuestionText(textoApoio)}
               </div>
-            )}
+            </div>
+          )}
 
-            {/* Pergunta-Problema */}
-            {question.perguntaProblema && question.perguntaProblema.trim() && question.perguntaProblema.trim() !== question.title?.trim() && (
-              <div className="question-rich-text text-[15px] sm:text-[13.5px] text-slate-200/85 font-normal leading-relaxed mb-3.5 pl-3 border-l border-white/15 break-words [overflow-wrap:anywhere]">
+          {/* ── Enunciado com destaque principal de leitura ── */}
+          {question.title && question.title.trim() && (
+            <div className="question-rich-text text-[15px] font-normal text-[#D4D9E2] leading-[1.72] mb-4 break-words [overflow-wrap:anywhere]">
+              {formatQuestionText(question.title)}
+            </div>
+          )}
+
+          {/* Pergunta-Problema */}
+          {question.perguntaProblema &&
+            question.perguntaProblema.trim() &&
+            question.perguntaProblema.trim() !== question.title?.trim() && (
+              <div className="question-rich-text text-[15px] font-normal text-[#DCE1EA] leading-[1.7] mb-5 break-words [overflow-wrap:anywhere]">
                 {formatQuestionText(question.perguntaProblema)}
               </div>
             )}
 
-            {/* Aviso de Questão Anulada */}
-            {isAnulada && (
-              <div className="flex items-start sm:items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-200 mb-4 text-xs font-normal">
-                <Ban size={15} className="text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
-                <span>
-                  Questão anulada pela banca. Ela permanece visível na lista e aqui para consulta, mas não é possível respondê-la.
-                </span>
-              </div>
-            )}
+          {/* Aviso de Questão Anulada */}
+          {isAnulada && (
+            <div className="flex items-start sm:items-center gap-2.5 px-4 py-3 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-200 mb-5 text-[13px] font-normal">
+              <Ban size={16} className="text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+              <span>
+                Questão anulada pela banca. Ela permanece visível para consulta, mas não é possível respondê-la.
+              </span>
+            </div>
+          )}
 
-            {/* Banner de Feedback */}
-            {showFeedback && !isAnulada && (selectedOption || isDontKnow) && (
-              <div
-                className={`flex items-center gap-3 px-4 py-3 rounded-xl border mb-5 text-[13px] font-medium ${
-                  isDontKnow
-                    ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
-                    : isCorrect
-                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-                    : "bg-rose-500/10 border-rose-500/30 text-rose-300"
-                }`}
-              >
+          {/* Banner de Feedback */}
+          {showFeedback && !isAnulada && (selectedOption || isDontKnow) && (
+            <div
+              className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border mb-5 text-[13px] font-normal ${
+                isDontKnow
+                  ? "bg-amber-500/12 border-amber-400/35 text-amber-200"
+                  : isCorrect
+                  ? "bg-emerald-500/12 border-emerald-400/35 text-emerald-200"
+                  : "bg-rose-500/12 border-rose-400/35 text-rose-200"
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
                 {isDontKnow ? (
                   <HelpCircle size={17} className="shrink-0 text-amber-300" />
                 ) : isCorrect ? (
-                  <CheckCircle2 size={17} className="shrink-0" />
+                  <CheckCircle2 size={17} className="shrink-0 text-emerald-400" />
                 ) : (
-                  <XCircle size={17} className="shrink-0" />
+                  <XCircle size={17} className="shrink-0 text-rose-400" />
                 )}
                 <span>
                   {isDontKnow
                     ? `Marcado como "Não sei resolver".${
-                        gabarito ? ` O gabarito é a alternativa ${gabarito}.` : ""
-                      } Classifique esta resolução abaixo.`
+                        gabarito ? ` Gabarito: alternativa ${gabarito}.` : ""
+                      }`
                     : isCorrect
-                    ? "Resposta correta! Classifique esta resolução abaixo se desejar."
-                    : `Incorreto. O gabarito é a alternativa ${gabarito}. Classifique esta resolução abaixo.`}
+                    ? "Resposta correta!"
+                    : `Incorreto. O gabarito é a alternativa ${gabarito}.`}
                 </span>
               </div>
-            )}
 
-            {/* ── Alternativas ── */}
-            <div className="overflow-hidden rounded-lg border border-white/[0.07]">
-              {hasAlternativas ? LETTERS.filter(l => alternativas[l]).map(letter => {
+              {questionIndex < totalQuestions - 1 && (
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-[#D8DDE6] text-xs font-normal transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Próxima questão</span>
+                  <ChevronRight size={14} />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* ── Alternativas com superfícies e bordas suaves no estilo das árvores do caderno ── */}
+          {hasAlternativas && (
+            <div className="space-y-1.5 pt-1">
+              {LETTERS.filter((l) => alternativas[l]).map((letter) => {
                 const text = alternativas[letter];
                 const isSelected = selectedOption === letter;
                 const isCorrectAnswer = gabarito === letter;
+                const isStruck = !!strikethroughs[letter];
+                const activeOffset = swipeState?.letter === letter ? swipeState.offsetX : 0;
+                const isSwiping = swipeState?.letter === letter && Math.abs(activeOffset) > 4;
+                const swipeReady = Math.abs(activeOffset) >= SWIPE_THRESHOLD;
 
-                let cardCls = "bg-[#242424] border-transparent hover:bg-[#2c2c2c] cursor-pointer";
-                let badgeCls = "border-white/[0.10] text-slate-400/80 bg-black/10";
-                let textCls = "text-slate-200/75";
+                let cardCls =
+                  "bg-[#1F2022] border-transparent hover:bg-[#26272A] cursor-pointer";
+                let badgeCls =
+                  "bg-white/[0.03] border-white/[0.05] text-[#858C99] group-hover:bg-white/[0.06] group-hover:text-[#C4CAD4]";
+                let textCls = "text-[#9FA7B5] group-hover:text-[#C8CDD6]";
 
                 if (isAnulada) {
-                  cardCls = "bg-[#242424]/80 border-transparent opacity-65 cursor-not-allowed";
-                  badgeCls = "border-amber-500/25 text-amber-300/80 bg-amber-500/[0.06]";
-                  textCls = "text-slate-400";
+                  cardCls = "bg-amber-500/[0.04] border-transparent opacity-60 cursor-not-allowed";
+                  badgeCls = "bg-amber-500/[0.06] border-transparent text-amber-300/75";
+                  textCls = "text-[#858C99]";
                 } else if (showFeedback) {
                   if (isCorrectAnswer) {
-                      cardCls = "border-transparent bg-emerald-300/[0.08] cursor-default";
-                    badgeCls = "border-emerald-300/40 text-emerald-200 bg-emerald-300/[0.08]";
-                    textCls = "text-emerald-100/90";
+                    cardCls = "bg-emerald-500/[0.09] border-emerald-400/20 cursor-default";
+                    badgeCls = "bg-emerald-500/80 border-transparent text-white";
+                    textCls = "text-[#CFE2D7]";
                   } else if (isSelected && !isCorrectAnswer) {
-                      cardCls = "border-transparent bg-rose-500/[0.08] opacity-90 cursor-default";
-                    badgeCls = "border-rose-400/60 text-rose-300 bg-rose-500/10";
-                    textCls = "text-rose-200";
+                    cardCls = "bg-rose-500/[0.09] border-rose-400/20 cursor-default";
+                    badgeCls = "bg-rose-500/80 border-transparent text-white";
+                    textCls = "text-[#E4CDD1]";
                   } else {
-                    cardCls = "border-transparent opacity-30 cursor-default";
-                    badgeCls = "border-white/[0.08] text-slate-600 bg-transparent";
-                    textCls = "text-slate-500";
+                    cardCls = "bg-white/[0.015] border-transparent opacity-40 cursor-default";
+                    badgeCls = "bg-white/[0.02] border-transparent text-slate-500";
+                    textCls = "text-[#7F8693]";
                   }
                 } else if (isSelected) {
-                  cardCls = "border-transparent bg-emerald-300/[0.09] cursor-pointer";
-                  badgeCls = "border-emerald-300/40 text-emerald-200 bg-emerald-300/[0.08]";
-                  textCls = "text-[#E8F0FE]";
+                  cardCls =
+                    "bg-[#1E2B3E] border-blue-400/25 cursor-pointer";
+                  badgeCls = "bg-blue-500/85 border-transparent text-white";
+                  textCls = "text-[#D5DBE5]";
                 }
 
                 return (
-                  <button
-                    key={letter}
-                    onClick={() => handleSelect(letter)}
-                    disabled={showFeedback || isAnulada}
-                    className={`w-full flex items-start gap-3 px-3 sm:px-3.5 py-3 sm:py-2.5 min-h-[48px] sm:min-h-11 rounded-none text-left transition-colors duration-150 border-b border-white/[0.06] outline-none group ${
-                      strikethroughs[letter] ? "opacity-30" : ""
-                    } ${cardCls}`}
-                  >
-                    {/* Badge circular */}
-                    <div className={`w-7 h-7 sm:w-6 sm:h-6 rounded-sm border flex items-center justify-center shrink-0 text-xs sm:text-[10px] font-normal mt-0.5 ${badgeCls}`}>
-                      {letter}
-                    </div>
-
-                    {/* Texto */}
-                      <span className={`question-rich-text text-[14px] sm:text-[12.5px] leading-relaxed flex-1 font-normal pt-0.5 break-words [overflow-wrap:anywhere] ${
-                        strikethroughs[letter] ? "line-through text-slate-700" : textCls
-                      }`}>
-                      {formatQuestionText(text)}
-                    </span>
-
-                    {/* Ícones feedback */}
-                    {showFeedback && isCorrectAnswer && !isAnulada && (
-                      <CheckCircle2 size={16} className="text-emerald-400 mt-1.5 shrink-0" />
-                    )}
-                    {showFeedback && isSelected && !isCorrectAnswer && !isAnulada && (
-                      <XCircle size={16} className="text-rose-400 mt-1.5 shrink-0" />
-                    )}
-
-                    {/* Cortar alternativa */}
-                    {!showFeedback && !isAnulada && (
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        onClick={(e) => { e.stopPropagation(); toggleStrikethrough(letter); }}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); toggleStrikethrough(letter); } }}
-                        title={strikethroughs[letter] ? "Restaurar alternativa" : "Eliminar alternativa"}
-                        className={`mt-1 p-2 sm:p-1.5 rounded-lg opacity-60 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer shrink-0 ${
-                          strikethroughs[letter]
-                            ? "text-rose-400 !opacity-100 bg-rose-500/10"
-                            : "text-slate-500 sm:text-slate-600 hover:text-rose-400 hover:bg-rose-500/5"
+                  <div key={letter} className="relative overflow-hidden rounded-xl">
+                    {isSwiping && (
+                      <div
+                        className={`absolute inset-0 rounded-xl flex items-center px-3.5 pointer-events-none transition-colors ${
+                          activeOffset > 0 ? "justify-start" : "justify-end"
+                        } ${
+                          swipeReady
+                            ? isStruck
+                              ? "bg-blue-500/15 text-blue-300"
+                              : "bg-rose-500/15 text-rose-300"
+                            : "bg-white/[0.03] text-[#8E95A2]"
                         }`}
                       >
-                        <Scissors size={13} />
-                      </span>
+                        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-normal whitespace-nowrap">
+                          {isStruck ? <RotateCcw size={13} /> : <Scissors size={13} />}
+                          <span>
+                            {isStruck
+                              ? swipeReady
+                                ? "Desfazer corte"
+                                : "Arraste p/ restaurar"
+                              : swipeReady
+                              ? "Solte p/ cortar"
+                              : "Arraste p/ cortar"}
+                          </span>
+                        </span>
+                      </div>
                     )}
-                  </button>
+
+                    <button
+                      type="button"
+                      onPointerDown={(e) => handleOptionPointerDown(letter, e)}
+                      onClick={() => {
+                        if (suppressClickLetterRef.current === letter) {
+                          suppressClickLetterRef.current = null;
+                          return;
+                        }
+                        handleSelect(letter);
+                      }}
+                      disabled={showFeedback || isAnulada}
+                      style={{
+                        transform: activeOffset ? `translateX(${activeOffset}px)` : undefined,
+                      }}
+                      className={`relative z-10 w-full flex items-start gap-3 px-3 py-2.5 min-h-[42px] rounded-xl border text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-400/50 group ${
+                        !showFeedback && !isAnulada ? "touch-pan-y select-none" : ""
+                      } ${
+                        isSwiping ? "transition-none" : "transition-[transform,colors] duration-150"
+                      } ${isStruck && !isSwiping ? "opacity-40" : ""} ${cardCls}`}
+                    >
+                      <div
+                        className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 text-[11.5px] font-normal tabular-nums transition-colors mt-0.5 ${badgeCls}`}
+                      >
+                        {letter}
+                      </div>
+
+                      <span
+                        className={`question-rich-text text-[13.5px] leading-[1.58] flex-1 font-normal pt-0.5 break-words [overflow-wrap:anywhere] transition-colors ${
+                          isStruck ? "line-through text-slate-500" : textCls
+                        }`}
+                      >
+                        {formatQuestionText(text)}
+                      </span>
+
+                      {showFeedback && isCorrectAnswer && !isAnulada && (
+                        <CheckCircle2 size={17} className="text-emerald-400 mt-1 shrink-0" />
+                      )}
+                      {showFeedback && isSelected && !isCorrectAnswer && !isAnulada && (
+                        <XCircle size={17} className="text-rose-400 mt-1 shrink-0" />
+                      )}
+
+                      {!showFeedback && !isAnulada && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          data-no-swipe="true"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleStrikethrough(letter);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              toggleStrikethrough(letter);
+                            }
+                          }}
+                          title={isStruck ? "Restaurar alternativa" : "Eliminar alternativa"}
+                          className={`mt-0.5 p-1.5 rounded-lg transition-opacity cursor-pointer shrink-0 ${
+                            isStruck
+                              ? "text-rose-400 opacity-100 bg-rose-500/15"
+                              : "text-[#7D8491] opacity-65 sm:opacity-0 sm:group-hover:opacity-100 hover:text-rose-300 hover:bg-rose-500/10"
+                          }`}
+                        >
+                          <Scissors size={13} />
+                        </span>
+                      )}
+                    </button>
+                  </div>
                 );
-              }) : null}
+              })}
             </div>
+          )}
 
-            {/* ── Botões de Ação ── */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-3.5 pb-1 mt-3 border-t border-white/[0.05]">
-              <label
-                onClick={() => onToggleDuvida?.(question.id)}
-                className="flex items-center gap-2 cursor-pointer group select-none min-h-[36px] sm:min-h-0"
-              >
-                <div className={`w-4 h-4 rounded border transition-colors flex items-center justify-center ${
+          {/* ── Barra de Ações ── */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-5 mt-6 border-t border-white/[0.08]">
+            <label
+              onClick={() => onToggleDuvida?.(question.id)}
+              className="flex items-center gap-2.5 cursor-pointer group select-none min-h-[40px] sm:min-h-0"
+            >
+              <div
+                className={`w-4 h-4 rounded border transition-colors flex items-center justify-center ${
                   isDuvida
-                    ? "border-amber-500/60 bg-amber-500/20"
-                    : "border-white/[0.12] bg-transparent group-hover:bg-white/[0.04]"
-                }`}>
-                  {isDuvida && (
-                    <Check size={11} className="text-amber-400" />
-                  )}
-                </div>
-                <span className={`text-[13px] sm:text-[12px] transition-colors ${
-                  isDuvida ? "text-amber-400" : "text-slate-400 sm:text-slate-500 group-hover:text-slate-300"
-                }`}>
-                  Fiquei em dúvida
-                </span>
-              </label>
+                    ? "border-amber-400/70 bg-amber-500/20"
+                    : "border-white/[0.18] bg-white/[0.02] group-hover:border-white/[0.35]"
+                }`}
+              >
+                {isDuvida && <Check size={11} className="text-amber-300" />}
+              </div>
+              <span
+                className={`text-[13px] font-normal transition-colors ${
+                  isDuvida ? "text-amber-300" : "text-[#8E95A2] group-hover:text-[#C5CAD4]"
+                }`}
+              >
+                Fiquei em dúvida
+              </span>
+            </label>
 
-              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                {isAnulada ? (
-                  <span className="min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-lg text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30 flex items-center justify-center gap-1.5 flex-1 sm:flex-initial cursor-not-allowed">
-                    <Ban size={13} />
-                    Questão Anulada
-                  </span>
-                ) : !showFeedback && (
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              {isAnulada ? (
+                <span className="min-h-[42px] sm:min-h-[38px] px-4 py-2 rounded-lg text-xs font-normal bg-amber-500/10 text-amber-300 border border-amber-500/30 flex items-center justify-center gap-1.5 flex-1 sm:flex-initial cursor-not-allowed whitespace-nowrap">
+                  <Ban size={13} />
+                  Questão Anulada
+                </span>
+              ) : (
+                !showFeedback && (
                   <>
                     <button
+                      type="button"
                       onClick={handleConfirm}
                       disabled={isSaving || !selectedOption}
-                      className={`min-h-[44px] sm:min-h-0 px-4 py-2 rounded-lg text-[13px] sm:text-xs font-medium transition-colors flex-1 sm:flex-initial justify-center flex items-center ${
+                      className={`min-h-[42px] sm:min-h-[38px] px-5 py-2 rounded-lg text-[13px] font-normal transition-colors flex-1 sm:flex-initial justify-center flex items-center whitespace-nowrap ${
                         selectedOption
-                          ? "bg-blue-600 hover:bg-blue-500 text-white"
-                          : "bg-white/[0.04] text-slate-600 border border-white/[0.05] cursor-not-allowed"
+                          ? "bg-blue-600 hover:bg-blue-500 text-white shadow-sm cursor-pointer"
+                          : "bg-white/[0.06] text-[#8E95A2] border border-white/[0.08] cursor-not-allowed"
                       }`}
                     >
                       {isSaving ? "Salvando..." : "Responder"}
@@ -1034,195 +1275,195 @@ export default function QuestionResolver({
                       type="button"
                       onClick={handleDontKnow}
                       disabled={isSaving}
-                      className="min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-lg border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 text-[13px] sm:text-xs font-medium transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      className="min-h-[42px] sm:min-h-[38px] px-3.5 py-2 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 text-[13px] font-normal transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 whitespace-nowrap cursor-pointer"
                       title="Registrar no histórico que ainda não sabe resolver e ver o gabarito"
                     >
-                      <HelpCircle size={13} />
-                      Não sei resolver
+                      <HelpCircle size={14} />
+                      <span>Não sei resolver</span>
                     </button>
                   </>
+                )
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowFeedback(!showFeedback)}
+                className="min-h-[42px] sm:min-h-[38px] px-3.5 py-2 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[#C5CAD4] text-[13px] font-normal transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {showFeedback ? "Ocultar gabarito" : "Ver gabarito"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowComment(!showComment)}
+                className={`min-h-[42px] sm:min-h-[38px] px-3.5 py-2 rounded-lg border text-[13px] font-normal transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                  showComment
+                    ? "border-indigo-400/45 bg-indigo-500/15 text-indigo-200"
+                    : "border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[#C5CAD4]"
+                }`}
+              >
+                <MessageSquare
+                  size={14}
+                  className={comentarioTexto ? "text-indigo-300" : "text-[#8E95A2]"}
+                />
+                <span>{showComment ? "Ocultar comentário" : "Ver comentário"}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* ── Classificação desta resolução ── */}
+          {showFeedback && !isAnulada && (
+            <div className="mt-4 p-4 rounded-xl bg-[#212225] border border-white/[0.08] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Tag size={13} className="text-blue-400 shrink-0" />
+                  <span className="text-xs font-normal text-[#C8CDD6]">
+                    Classificar esta resolução
+                  </span>
+                  <span className="text-[11px] text-[#8E95A2]">
+                    · entra no registro e aparece na árvore
+                  </span>
+                </div>
+                {savingClassification && (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-blue-300">
+                    <Loader2 size={11} className="animate-spin" /> Salvando...
+                  </span>
                 )}
+              </div>
 
-                <button
-                  onClick={() => setShowFeedback(!showFeedback)}
-                  className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg border border-white/[0.08] hover:bg-white/[0.04] text-slate-300 sm:text-slate-400 hover:text-slate-200 text-[13px] sm:text-xs font-medium transition-colors"
-                >
-                  {showFeedback ? "Ocultar gabarito" : "Ver gabarito"}
-                </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {USER_DIFFICULTY_LEVELS.map((lvl) => {
+                  const effectiveCurrent =
+                    normalizeDifficultyLabel(attemptClassification) ||
+                    (resolutionOutcome ? normalizeDifficultyLabel(stats?.lastClassification) : null);
+                  const isSelectedCls = effectiveCurrent === lvl.value;
+                  const meta = getDifficultyMeta(lvl.value);
+                  return (
+                    <button
+                      key={lvl.value}
+                      type="button"
+                      disabled={savingClassification}
+                      onClick={() => void handleClassifyThisAttempt(lvl.value)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-normal border transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                        isSelectedCls
+                          ? "bg-white/[0.12] border-white/25 text-[#E2E6EE]"
+                          : "bg-white/[0.03] border-white/[0.08] text-[#B8BECA] hover:bg-white/[0.08]"
+                      }`}
+                      style={
+                        isSelectedCls && meta
+                          ? { borderColor: meta.dotColor, color: meta.textColor }
+                          : undefined
+                      }
+                    >
+                      <span className="text-xs leading-none">{lvl.emoji}</span>
+                      <span>{lvl.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-                <button
-                  onClick={() => setShowComment(!showComment)}
-                  className={`min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg border text-[13px] sm:text-xs font-medium transition-colors flex items-center gap-2 ${
-                    showComment
-                      ? "border-purple-500/30 bg-purple-500/10 text-purple-300"
-                      : "border-white/[0.08] hover:bg-white/[0.04] text-slate-300 sm:text-slate-400 hover:text-slate-200"
+              {saveFeedback && (
+                <p
+                  className={`text-xs leading-relaxed ${
+                    saveFeedback.tone === "success"
+                      ? "text-emerald-300"
+                      : saveFeedback.tone === "warning"
+                      ? "text-amber-300"
+                      : "text-rose-300"
                   }`}
                 >
-                  <MessageSquare size={13} />
-                  {showComment ? "Ocultar comentário" : "Ver comentário"}
-                  {comentarioTexto && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
-                  )}
-                </button>
-              </div>
+                  {saveFeedback.text}
+                </p>
+              )}
             </div>
+          )}
 
-            {/* ── Classificação desta resolução (aparece após responder / Não sei resolver / abrir gabarito) ── */}
-            {showFeedback && !isAnulada && (
-              <div className="mt-3 p-3.5 rounded-xl bg-[#191919] border border-white/[0.08] space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Tag size={13} className="text-indigo-400 shrink-0" />
-                    <span className="text-xs font-medium text-slate-200">
-                      Classificar esta resolução
-                    </span>
-                    <span className="text-[10.5px] text-slate-500">
-                      · entra no registro e aparece na árvore
-                    </span>
-                  </div>
-                  {savingClassification && (
-                    <span className="inline-flex items-center gap-1 text-[10.5px] text-indigo-300">
-                      <Loader2 size={11} className="animate-spin" /> Salvando...
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {USER_DIFFICULTY_LEVELS.map((lvl) => {
-                    const effectiveCurrent =
-                      normalizeDifficultyLabel(attemptClassification) ||
-                      (resolutionOutcome ? normalizeDifficultyLabel(stats?.lastClassification) : null);
-                    const isSelectedCls = effectiveCurrent === lvl.value;
-                    const meta = getDifficultyMeta(lvl.value);
-                    return (
-                      <button
-                        key={lvl.value}
-                        type="button"
-                        disabled={savingClassification}
-                        onClick={() => void handleClassifyThisAttempt(lvl.value)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                          isSelectedCls
-                            ? "bg-white/[0.12] border-white/25 text-white"
-                            : "bg-white/[0.03] border-white/[0.07] text-slate-300 hover:bg-white/[0.07]"
-                        }`}
-                        style={isSelectedCls && meta ? { borderColor: meta.dotColor, color: meta.textColor } : undefined}
-                      >
-                        <span className="text-xs leading-none">{lvl.emoji}</span>
-                        <span>{lvl.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {saveFeedback && (
-                  <p
-                    className={`text-[11px] leading-relaxed ${
-                      saveFeedback.tone === "success"
-                        ? "text-emerald-300"
-                        : saveFeedback.tone === "warning"
-                        ? "text-amber-300"
-                        : "text-rose-300"
-                    }`}
-                  >
-                    {saveFeedback.text}
-                  </p>
-                )}
+          {/* ── Comentário ── */}
+          {showComment && (
+            <div className="mt-4 p-4 sm:p-5 rounded-xl bg-[#212225] border border-white/[0.08]">
+              <div className="flex items-center gap-2 text-xs font-normal text-indigo-300/90 mb-3">
+                <BrainCircuit size={14} />
+                <span>Comentário da questão</span>
               </div>
-            )}
-
-            {/* ── Comentário ── */}
-            {showComment && (
-              <div className="overflow-hidden">
-                <div className="mt-4 p-4 sm:p-5 rounded-xl bg-[#242424] border-l-[3px] border-purple-500 border border-white/[0.06]">
-                  <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-purple-400 mb-3">
-                    <BrainCircuit size={13} />
-                    Comentário da questão
-                  </div>
-                  {comentarioTexto ? (
-                    <div className="question-rich-text text-[14.5px] sm:text-[13.5px] text-[#D6D6D6] leading-relaxed break-words [overflow-wrap:anywhere]">
-                      {formatQuestionText(comentarioTexto)}
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                      <AlertCircle size={13} className="text-amber-400" />
-                      Esta questão ainda não possui comentário cadastrado.
-                    </div>
-                  )}
+              {comentarioTexto ? (
+                <div className="question-rich-text text-[14px] text-[#BFC5D0] font-normal leading-[1.68] break-words [overflow-wrap:anywhere]">
+                  {formatQuestionText(comentarioTexto)}
                 </div>
-              </div>
-            )}
-
-            <div className="h-6" />
-
-          </div>{/* /max-w-3xl */}
-        </div>{/* /scroll */}
+              ) : (
+                <div className="flex items-center gap-2 text-xs font-normal text-[#8E95A2]">
+                  <AlertCircle size={14} className="text-amber-400 shrink-0" />
+                  <span>Esta questão ainda não possui comentário cadastrado.</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Coluna Direita: Qconcursos Lado a Lado */}
         {splitView && targetQconcursosUrl && (
-          <div className="w-full lg:w-1/2 flex flex-col h-[65vh] lg:h-full rounded-2xl border border-white/[0.08] bg-[#202020] overflow-hidden shrink-0">
-            {/* Header da divisão */}
-            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#242424] border-b border-white/[0.08] shrink-0">
+          <div className="w-full lg:w-1/2 flex flex-col h-[65vh] lg:h-[72vh] rounded-xl border border-white/[0.09] bg-[#202020] overflow-hidden shrink-0">
+            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#242528] border-b border-white/[0.08] shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
-                <span className="text-[11px] font-semibold text-slate-300 truncate">
+                <span className="text-xs font-semibold text-slate-200 truncate">
                   Qconcursos Integrado
                 </span>
                 {question.ID_Qconcursos && (
-                  <span className="text-[10px] text-blue-400 font-mono bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20 shrink-0">
-                    {question.ID_Qconcursos}
+                  <span className="text-[11px] text-blue-300 font-mono tabular-nums shrink-0">
+                    · {question.ID_Qconcursos}
                   </span>
                 )}
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
+                  type="button"
                   onClick={() => {
                     window.open(targetQconcursosUrl, "_blank", "width=780,height=900,left=800,top=50");
                   }}
                   title="Abrir em janela destacada lado a lado"
-                  className="flex items-center gap-1 px-2 py-1 rounded text-[10px] text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] transition-colors"
+                  className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] transition-colors whitespace-nowrap"
                 >
-                  <ExternalLink size={10} />
-                  <span className="hidden sm:inline">Janela Pop-up</span>
+                  <ExternalLink size={11} />
+                  <span className="hidden sm:inline">Pop-up</span>
                 </button>
                 <a
                   href={targetQconcursosUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Abrir em nova aba do navegador"
-                  className="flex items-center gap-1 px-2 py-1 rounded text-[10px] text-blue-400 hover:text-blue-300 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 transition-colors"
+                  className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-blue-300 hover:text-blue-200 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/25 transition-colors whitespace-nowrap"
                 >
-                  <ExternalLink size={10} />
-                  <span className="hidden sm:inline">Nova Aba</span>
+                  <ExternalLink size={11} />
+                  <span className="hidden sm:inline">Nova aba</span>
                 </a>
                 <button
+                  type="button"
                   onClick={() => {
                     const frame = document.getElementById("qconcursos-iframe") as HTMLIFrameElement;
                     if (frame) frame.src = targetQconcursosUrl;
                   }}
                   title="Recarregar quadro"
-                  className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+                  className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
                 >
-                  <RotateCcw size={11} />
+                  <RotateCcw size={12} />
                 </button>
                 <button
+                  type="button"
                   onClick={() => setSplitView(false)}
                   title="Fechar visualização lado a lado"
-                  className="p-1 rounded text-slate-400 hover:text-rose-400 hover:bg-white/[0.06] transition-colors ml-1"
+                  className="p-1.5 rounded text-slate-400 hover:text-rose-300 hover:bg-white/[0.06] transition-colors"
                 >
                   <X size={13} />
                 </button>
               </div>
             </div>
 
-            {/* Dica amigável do iframe */}
-            <div className="px-3 py-1.5 bg-blue-950/30 border-b border-blue-500/10 flex items-center justify-between gap-2 text-[10px] text-slate-400">
-              <span className="truncate">
-                Dica: Se a página bloquear o carregamento interno, clique em <strong>Janela Pop-up</strong> acima para visualizá-la lado a lado.
+            <div className="px-3.5 py-1.5 bg-blue-950/30 border-b border-blue-500/15 text-[11px] text-slate-300">
+              <span className="truncate block">
+                Se a página bloquear o carregamento interno, use <strong>Pop-up</strong> ou <strong>Nova aba</strong> acima.
               </span>
             </div>
 
-            {/* Iframe */}
             <div className="flex-1 w-full bg-white relative">
               <iframe
                 id="qconcursos-iframe"
@@ -1236,10 +1477,7 @@ export default function QuestionResolver({
             </div>
           </div>
         )}
-
-      </div>{/* /flex row split */}
-
-      </div>{/* /flex col */}
+      </div>
 
       <PrintSimuladoModal
         isOpen={showPrintModal}
