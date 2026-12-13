@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback, memo } from "react";
 import confetti from "canvas-confetti";
 import {
   CheckCircle2,
@@ -278,7 +278,353 @@ const playErrorSound = () => {
   }
 };
 
-export default function QuestionResolver({
+const SWIPE_THRESHOLD = 48;
+
+function openExternalQuestionWindow(rawUrl: string) {
+  const safeUrl = rawUrl.trim();
+  if (!/^https?:\/\//i.test(safeUrl)) return;
+
+  const openViaAnchor = (href: string, newTab: boolean) => {
+    const anchor = document.createElement("a");
+    anchor.href = href;
+    if (newTab) {
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+    }
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  };
+
+  try {
+    const ua = navigator.userAgent || "";
+    const isAndroid = /Android/i.test(ua);
+    const isStandalonePwa =
+      window.matchMedia?.("(display-mode: standalone)")?.matches ||
+      window.matchMedia?.("(display-mode: minimal-ui)")?.matches ||
+      window.matchMedia?.("(display-mode: fullscreen)")?.matches ||
+      document.referrer.startsWith("android-app://") ||
+      /\bwv\b/i.test(ua);
+
+    if (isAndroid) {
+      if (isStandalonePwa) {
+        const parsed = new URL(safeUrl);
+        const scheme = parsed.protocol.replace(":", "");
+        const noScheme = safeUrl.replace(/^https?:\/\//i, "");
+        const intentUrl = `intent://${noScheme}#Intent;action=android.intent.action.VIEW;scheme=${scheme};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(
+          safeUrl
+        )};end`;
+        openViaAnchor(intentUrl, false);
+        return;
+      }
+      const win = window.open(safeUrl, "_blank", "noopener,noreferrer");
+      if (!win) openViaAnchor(safeUrl, true);
+      return;
+    }
+
+    const screenObj = window.screen as Screen & { availLeft?: number; availTop?: number };
+    const availLeft = screenObj.availLeft ?? 0;
+    const availTop = screenObj.availTop ?? 0;
+    const availWidth = screenObj.availWidth || window.innerWidth || 1280;
+    const availHeight = screenObj.availHeight || window.innerHeight || 800;
+    const halfWidth = Math.max(480, Math.floor(availWidth / 2));
+    const left = Math.round(availLeft + availWidth - halfWidth);
+    const top = Math.round(availTop);
+
+    const features = `popup=yes,width=${halfWidth},height=${availHeight},left=${left},top=${top},resizable=yes,scrollbars=yes`;
+    const popup = window.open(safeUrl, "questao_original_janela", features);
+    if (popup) {
+      try {
+        popup.opener = null;
+        popup.focus();
+      } catch {
+        // Ignore cross-origin focus restrictions
+      }
+      return;
+    }
+  } catch {
+    // Fall through to anchor fallback
+  }
+
+  openViaAnchor(safeUrl, true);
+}
+
+interface SwipeableOptionRowProps {
+  letter: string;
+  text: string;
+  isSelected: boolean;
+  isCorrectAnswer: boolean;
+  isStruck: boolean;
+  showFeedback: boolean;
+  isAnulada: boolean;
+  onSelect: (letter: string) => void;
+  onToggleStrikethrough: (letter: string) => void;
+}
+
+const SwipeableOptionRow = memo(function SwipeableOptionRow({
+  letter,
+  text,
+  isSelected,
+  isCorrectAnswer,
+  isStruck,
+  showFeedback,
+  isAnulada,
+  onSelect,
+  onToggleStrikethrough,
+}: SwipeableOptionRowProps) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const rafRef = useRef<number | null>(null);
+  const offsetRef = useRef(0);
+  const suppressClickRef = useRef(false);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const [swipeHint, setSwipeHint] = useState<{ dir: "left" | "right"; ready: boolean } | null>(null);
+
+  const formattedText = useMemo(() => formatQuestionText(text), [text]);
+
+  useEffect(() => {
+    return () => {
+      cleanupRef.current?.();
+      cleanupRef.current = null;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
+
+  const applyButtonTransform = (px: number) => {
+    offsetRef.current = px;
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const el = buttonRef.current;
+      if (!el) return;
+      el.style.transform = offsetRef.current !== 0 ? `translate3d(${offsetRef.current}px, 0, 0)` : "";
+    });
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (isAnulada || showFeedback) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-no-swipe="true"]')) return;
+
+    cleanupRef.current?.();
+
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let axis: "pending" | "horizontal" | "vertical" = "pending";
+    let lastDir: "left" | "right" | null = null;
+    let lastReady = false;
+
+    const handleMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+
+      if (axis === "pending") {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+          axis = "vertical";
+          return;
+        }
+        if (Math.abs(dx) > 10 && Math.abs(dx) >= Math.abs(dy)) {
+          axis = "horizontal";
+          suppressClickRef.current = true;
+          if (buttonRef.current) {
+            buttonRef.current.style.transition = "none";
+          }
+        } else {
+          return;
+        }
+      }
+
+      if (axis === "horizontal") {
+        const clamped = Math.max(-88, Math.min(88, dx));
+        applyButtonTransform(clamped);
+        const dir: "left" | "right" = clamped >= 0 ? "right" : "left";
+        const ready = Math.abs(clamped) >= SWIPE_THRESHOLD;
+        if (lastDir !== dir || lastReady !== ready) {
+          lastDir = dir;
+          lastReady = ready;
+          setSwipeHint({ dir, ready });
+        }
+      }
+    };
+
+    const finish = (ev: PointerEvent, cancelled: boolean) => {
+      if (ev.pointerId !== pointerId) return;
+      const dx = ev.clientX - startX;
+      const wasHorizontal = axis === "horizontal";
+
+      cleanup();
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      offsetRef.current = 0;
+      if (buttonRef.current) {
+        buttonRef.current.style.transition = "";
+        buttonRef.current.style.transform = "";
+      }
+      setSwipeHint(null);
+
+      if (!cancelled && wasHorizontal && Math.abs(dx) >= SWIPE_THRESHOLD) {
+        onToggleStrikethrough(letter);
+      }
+
+      if (wasHorizontal) {
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 60);
+      }
+    };
+
+    const handleUp = (ev: PointerEvent) => finish(ev, false);
+    const handleCancel = (ev: PointerEvent) => finish(ev, true);
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleCancel);
+      cleanupRef.current = null;
+    };
+
+    window.addEventListener("pointermove", handleMove, { passive: true });
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleCancel);
+    cleanupRef.current = cleanup;
+  };
+
+  let cardCls = "bg-[#1F2022] border-transparent hover:bg-[#26272A] cursor-pointer";
+  let badgeCls =
+    "bg-white/[0.03] border-white/[0.05] text-[#858C99] group-hover:bg-white/[0.06] group-hover:text-[#C4CAD4]";
+  let textCls = "text-[#9FA7B5] group-hover:text-[#C8CDD6]";
+
+  if (isAnulada) {
+    cardCls = "bg-amber-500/[0.04] border-transparent opacity-60 cursor-not-allowed";
+    badgeCls = "bg-amber-500/[0.06] border-transparent text-amber-300/75";
+    textCls = "text-[#858C99]";
+  } else if (showFeedback) {
+    if (isCorrectAnswer) {
+      cardCls = "bg-emerald-500/[0.09] border-emerald-400/20 cursor-default";
+      badgeCls = "bg-emerald-500/80 border-transparent text-white";
+      textCls = "text-[#CFE2D7]";
+    } else if (isSelected && !isCorrectAnswer) {
+      cardCls = "bg-rose-500/[0.09] border-rose-400/20 cursor-default";
+      badgeCls = "bg-rose-500/80 border-transparent text-white";
+      textCls = "text-[#E4CDD1]";
+    } else {
+      cardCls = "bg-white/[0.015] border-transparent opacity-40 cursor-default";
+      badgeCls = "bg-white/[0.02] border-transparent text-slate-500";
+      textCls = "text-[#7F8693]";
+    }
+  } else if (isSelected) {
+    cardCls = "bg-[#1E2B3E] border-blue-400/25 cursor-pointer";
+    badgeCls = "bg-blue-500/85 border-transparent text-white";
+    textCls = "text-[#D5DBE5]";
+  }
+
+  return (
+    <div className="relative overflow-hidden rounded-xl">
+      {swipeHint && (
+        <div
+          className={`absolute inset-0 rounded-xl flex items-center px-3.5 pointer-events-none transition-colors ${
+            swipeHint.dir === "right" ? "justify-start" : "justify-end"
+          } ${
+            swipeHint.ready
+              ? isStruck
+                ? "bg-blue-500/15 text-blue-300"
+                : "bg-rose-500/15 text-rose-300"
+              : "bg-white/[0.03] text-[#8E95A2]"
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-normal whitespace-nowrap">
+            {isStruck ? <RotateCcw size={13} /> : <Scissors size={13} />}
+            <span>
+              {isStruck
+                ? swipeHint.ready
+                  ? "Desfazer corte"
+                  : "Arraste p/ restaurar"
+                : swipeHint.ready
+                ? "Solte p/ cortar"
+                : "Arraste p/ cortar"}
+            </span>
+          </span>
+        </div>
+      )}
+
+      <button
+        ref={buttonRef}
+        type="button"
+        onPointerDown={handlePointerDown}
+        onClick={() => {
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+          }
+          onSelect(letter);
+        }}
+        disabled={showFeedback || isAnulada}
+        className={`relative z-10 w-full flex items-start gap-3 px-3 py-2.5 min-h-[42px] rounded-xl border text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-400/50 group will-change-transform transition-[transform,background-color,border-color,opacity] duration-150 ${
+          !showFeedback && !isAnulada ? "touch-pan-y select-none" : ""
+        } ${isStruck && !swipeHint ? "opacity-40" : ""} ${cardCls}`}
+      >
+        <div
+          className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 text-[11.5px] font-normal tabular-nums transition-colors mt-0.5 ${badgeCls}`}
+        >
+          {letter}
+        </div>
+
+        <span
+          className={`question-rich-text text-[13.5px] leading-[1.58] flex-1 font-normal pt-0.5 break-words [overflow-wrap:anywhere] transition-colors ${
+            isStruck ? "line-through text-slate-500" : textCls
+          }`}
+        >
+          {formattedText}
+        </span>
+
+        {showFeedback && isCorrectAnswer && !isAnulada && (
+          <CheckCircle2 size={17} className="text-emerald-400 mt-1 shrink-0" />
+        )}
+        {showFeedback && isSelected && !isCorrectAnswer && !isAnulada && (
+          <XCircle size={17} className="text-rose-400 mt-1 shrink-0" />
+        )}
+
+        {!showFeedback && !isAnulada && (
+          <span
+            role="button"
+            tabIndex={0}
+            data-no-swipe="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleStrikethrough(letter);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.stopPropagation();
+                onToggleStrikethrough(letter);
+              }
+            }}
+            title={isStruck ? "Restaurar alternativa" : "Eliminar alternativa"}
+            className={`mt-0.5 p-1.5 rounded-lg transition-opacity cursor-pointer shrink-0 ${
+              isStruck
+                ? "text-rose-400 opacity-100 bg-rose-500/15"
+                : "text-[#7D8491] opacity-65 sm:opacity-0 sm:group-hover:opacity-100 hover:text-rose-300 hover:bg-rose-500/10"
+            }`}
+          >
+            <Scissors size={13} />
+          </span>
+        )}
+      </button>
+    </div>
+  );
+});
+
+const QuestionResolver = memo(function QuestionResolver({
   question,
   questionIndex,
   totalQuestions,
@@ -305,7 +651,6 @@ export default function QuestionResolver({
   const [strikethroughs, setStrikethroughs] = useState<Record<string, boolean>>({});
   const [showHistory, setShowHistory] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
-  const [splitView, setSplitView] = useState(false);
   const [resolutionOutcome, setResolutionOutcome] = useState<"acerto" | "erro" | "nao_sei" | null>(null);
   const [attemptClassification, setAttemptClassification] = useState<string>("");
   const [lastSavedTarget, setLastSavedTarget] = useState<{
@@ -318,19 +663,7 @@ export default function QuestionResolver({
     tone: "success" | "warning" | "error";
   } | null>(null);
   const [savingClassification, setSavingClassification] = useState(false);
-  const [swipeState, setSwipeState] = useState<{ letter: string; offsetX: number } | null>(null);
   const historyRef = useRef<HTMLDivElement>(null);
-  const swipeMetaRef = useRef<{
-    letter: string;
-    pointerId: number;
-    startX: number;
-    startY: number;
-    axis: "pending" | "horizontal" | "vertical";
-  } | null>(null);
-  const suppressClickLetterRef = useRef<string | null>(null);
-  const swipeCleanupRef = useRef<(() => void) | null>(null);
-
-  const SWIPE_THRESHOLD = 48;
 
   const targetQconcursosUrl =
     question.link ||
@@ -344,21 +677,11 @@ export default function QuestionResolver({
     setShowComment(false);
     setShowTextoApoio(false);
     setStrikethroughs({});
-    setSwipeState(null);
-    swipeMetaRef.current = null;
-    suppressClickLetterRef.current = null;
     setResolutionOutcome(null);
     setAttemptClassification("");
     setLastSavedTarget(null);
     setSaveFeedback(null);
   }, [question.id]);
-
-  useEffect(() => {
-    return () => {
-      swipeCleanupRef.current?.();
-      swipeCleanupRef.current = null;
-    };
-  }, []);
 
   useEffect(() => {
     if (!showHistory) return;
@@ -414,17 +737,45 @@ export default function QuestionResolver({
   const ordemValue = question.Ordem ?? question.ordem;
   const { idq, idg, idtec } = getQuestionIds(question);
 
-  const alternativas: Record<string, string> = {};
-  for (const letter of LETTERS) {
-    const val = question[`Alternativa ${letter}` as keyof BancoQuestion] as string | undefined;
-    if (val) alternativas[letter] = val;
-  }
+  const formattedTextoApoio = useMemo(
+    () => (textoApoio ? formatQuestionText(textoApoio) : null),
+    [textoApoio]
+  );
+  const formattedTitle = useMemo(
+    () => (question.title && question.title.trim() ? formatQuestionText(question.title) : null),
+    [question.title]
+  );
+  const formattedPergunta = useMemo(
+    () =>
+      question.perguntaProblema &&
+      question.perguntaProblema.trim() &&
+      question.perguntaProblema.trim() !== question.title?.trim()
+        ? formatQuestionText(question.perguntaProblema)
+        : null,
+    [question.perguntaProblema, question.title]
+  );
+  const formattedComentario = useMemo(
+    () => (comentarioTexto ? formatQuestionText(comentarioTexto) : null),
+    [comentarioTexto]
+  );
+
+  const alternativas = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const letter of LETTERS) {
+      const val = question[`Alternativa ${letter}` as keyof BancoQuestion] as string | undefined;
+      if (val) map[letter] = val;
+    }
+    return map;
+  }, [question]);
   const hasAlternativas = Object.keys(alternativas).length > 0;
 
-  const handleSelect = (letter: string) => {
-    if (isAnulada || showFeedback || strikethroughs[letter]) return;
-    setSelectedOption(letter);
-  };
+  const handleSelect = useCallback(
+    (letter: string) => {
+      if (isAnulada || showFeedback || strikethroughs[letter]) return;
+      setSelectedOption(letter);
+    },
+    [isAnulada, showFeedback, strikethroughs]
+  );
 
   const applySaveResultBanner = (res: AnswerSaveResult | void) => {
     if (!res) return;
@@ -459,17 +810,20 @@ export default function QuestionResolver({
 
     if (isCorrect) {
       playSuccessSound();
-      try {
-        confetti({
-          particleCount: 90,
-          spread: 75,
-          origin: { y: 0.6 },
-          colors: ["#10B981", "#3B82F6", "#6366F1", "#F59E0B", "#EC4899"],
-          disableForReducedMotion: true,
-        });
-      } catch {
-        // Fallback safely if confetti is blocked
-      }
+      requestAnimationFrame(() => {
+        try {
+          confetti({
+            particleCount: 48,
+            spread: 68,
+            ticks: 130,
+            origin: { y: 0.6 },
+            colors: ["#10B981", "#3B82F6", "#6366F1", "#F59E0B", "#EC4899"],
+            disableForReducedMotion: true,
+          });
+        } catch {
+          // Fallback safely if confetti is blocked
+        }
+      });
     } else {
       playErrorSound();
     }
@@ -527,102 +881,19 @@ export default function QuestionResolver({
     }
   };
 
-  const toggleStrikethrough = (letter: string) => {
-    if (isAnulada || showFeedback) return;
-    setStrikethroughs((prev) => {
-      const nextValue = !prev[letter];
-      if (nextValue) {
-        setSelectedOption((curr) => (curr === letter ? null : curr));
-      }
-      return { ...prev, [letter]: nextValue };
-    });
-  };
-
-  const handleOptionPointerDown = (
-    letter: string,
-    e: React.PointerEvent<HTMLButtonElement>
-  ) => {
-    if (isAnulada || showFeedback) return;
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('[data-no-swipe="true"]')) return;
-
-    swipeCleanupRef.current?.();
-
-    swipeMetaRef.current = {
-      letter,
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      axis: "pending",
-    };
-
-    const handleMove = (ev: PointerEvent) => {
-      const meta = swipeMetaRef.current;
-      if (!meta || ev.pointerId !== meta.pointerId) return;
-
-      const dx = ev.clientX - meta.startX;
-      const dy = ev.clientY - meta.startY;
-
-      if (meta.axis === "pending") {
-        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
-          meta.axis = "vertical";
-          return;
+  const toggleStrikethrough = useCallback(
+    (letter: string) => {
+      if (isAnulada || showFeedback) return;
+      setStrikethroughs((prev) => {
+        const nextValue = !prev[letter];
+        if (nextValue) {
+          setSelectedOption((curr) => (curr === letter ? null : curr));
         }
-        if (Math.abs(dx) > 10 && Math.abs(dx) >= Math.abs(dy)) {
-          meta.axis = "horizontal";
-          suppressClickLetterRef.current = meta.letter;
-        } else {
-          return;
-        }
-      }
-
-      if (meta.axis === "horizontal") {
-        const clamped = Math.max(-88, Math.min(88, dx));
-        setSwipeState({ letter: meta.letter, offsetX: clamped });
-      }
-    };
-
-    const finish = (ev: PointerEvent, cancelled: boolean) => {
-      const meta = swipeMetaRef.current;
-      if (!meta || ev.pointerId !== meta.pointerId) return;
-
-      const dx = ev.clientX - meta.startX;
-      const wasHorizontal = meta.axis === "horizontal";
-      const targetLetter = meta.letter;
-
-      swipeMetaRef.current = null;
-      setSwipeState(null);
-      cleanup();
-
-      if (!cancelled && wasHorizontal && Math.abs(dx) >= SWIPE_THRESHOLD) {
-        toggleStrikethrough(targetLetter);
-      }
-
-      if (wasHorizontal) {
-        window.setTimeout(() => {
-          if (suppressClickLetterRef.current === targetLetter) {
-            suppressClickLetterRef.current = null;
-          }
-        }, 60);
-      }
-    };
-
-    const handleUp = (ev: PointerEvent) => finish(ev, false);
-    const handleCancel = (ev: PointerEvent) => finish(ev, true);
-
-    const cleanup = () => {
-      window.removeEventListener("pointermove", handleMove);
-      window.removeEventListener("pointerup", handleUp);
-      window.removeEventListener("pointercancel", handleCancel);
-      swipeCleanupRef.current = null;
-    };
-
-    window.addEventListener("pointermove", handleMove);
-    window.addEventListener("pointerup", handleUp);
-    window.addEventListener("pointercancel", handleCancel);
-    swipeCleanupRef.current = cleanup;
-  };
+        return { ...prev, [letter]: nextValue };
+      });
+    },
+    [isAnulada, showFeedback]
+  );
 
   const handleNext = () => {
     setSelectedOption(null);
@@ -630,7 +901,6 @@ export default function QuestionResolver({
     setShowComment(false);
     setShowTextoApoio(false);
     setStrikethroughs({});
-    setSwipeState(null);
     setResolutionOutcome(null);
     setAttemptClassification("");
     setLastSavedTarget(null);
@@ -644,7 +914,6 @@ export default function QuestionResolver({
     setShowComment(false);
     setShowTextoApoio(false);
     setStrikethroughs({});
-    setSwipeState(null);
     setResolutionOutcome(null);
     setAttemptClassification("");
     setLastSavedTarget(null);
@@ -741,16 +1010,12 @@ export default function QuestionResolver({
             {targetQconcursosUrl && (
               <button
                 type="button"
-                onClick={() => setSplitView((v) => !v)}
-                title="Abrir Qconcursos lado a lado"
-                className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                  splitView
-                    ? "border-blue-400/40 bg-blue-500/15 text-blue-200"
-                    : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3]"
-                }`}
+                onClick={() => openExternalQuestionWindow(targetQconcursosUrl)}
+                title="Abrir questão original em nova janela ao lado"
+                className="min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3] text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Columns2 size={13} />
-                <span className="hidden md:inline">Lado a lado</span>
+                <span className="hidden md:inline">Abrir ao lado</span>
               </button>
             )}
 
@@ -927,12 +1192,12 @@ export default function QuestionResolver({
         </div>
       </header>
 
-      {/* ── Área Principal (Split ou Foco Único) ── */}
-      <div className="flex flex-col lg:flex-row gap-5 w-full min-w-0 px-4 sm:px-6 py-4 sm:py-5">
+      {/* ── Área Principal ── */}
+      <div className="flex flex-col gap-5 w-full min-w-0 px-4 sm:px-6 py-4 sm:py-5">
         {/* Coluna de Leitura da Questão */}
         <div
           className={`w-full min-w-0 ${
-            splitView ? "lg:w-1/2" : isModal ? "w-full" : "max-w-[880px] mx-auto"
+            isModal ? "w-full" : "max-w-[880px] mx-auto"
           }`}
         >
           {/* Linha de contexto editorial sem repetir disciplina */}
@@ -957,8 +1222,12 @@ export default function QuestionResolver({
                       href={question.link}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        openExternalQuestionWindow(question.link!);
+                      }}
                       className="inline-flex items-center gap-1 text-[12px] font-normal text-blue-300/90 hover:text-blue-300 transition-colors whitespace-nowrap"
-                      title="Abrir página original da questão"
+                      title="Abrir questão original em nova janela ao lado"
                     >
                       <span>Ver original</span>
                       <ExternalLink size={11} />
@@ -999,33 +1268,31 @@ export default function QuestionResolver({
           )}
 
           {/* Texto de Apoio colapsável */}
-          {textoApoio && showTextoApoio && (
+          {formattedTextoApoio && showTextoApoio && (
             <div className="mb-5 p-4 sm:p-5 rounded-xl bg-[#222326] border border-white/[0.08]">
               <div className="flex items-center gap-2 text-xs font-normal text-blue-300/90 mb-2">
                 <FileText size={13} />
                 <span>Texto de apoio</span>
               </div>
               <div className="question-rich-text text-[14px] text-[#BFC5D0] font-normal leading-[1.65] break-words [overflow-wrap:anywhere]">
-                {formatQuestionText(textoApoio)}
+                {formattedTextoApoio}
               </div>
             </div>
           )}
 
           {/* ── Enunciado com destaque principal de leitura ── */}
-          {question.title && question.title.trim() && (
+          {formattedTitle && (
             <div className="question-rich-text text-[15px] font-normal text-[#D4D9E2] leading-[1.72] mb-4 break-words [overflow-wrap:anywhere]">
-              {formatQuestionText(question.title)}
+              {formattedTitle}
             </div>
           )}
 
           {/* Pergunta-Problema */}
-          {question.perguntaProblema &&
-            question.perguntaProblema.trim() &&
-            question.perguntaProblema.trim() !== question.title?.trim() && (
-              <div className="question-rich-text text-[15px] font-normal text-[#DCE1EA] leading-[1.7] mb-5 break-words [overflow-wrap:anywhere]">
-                {formatQuestionText(question.perguntaProblema)}
-              </div>
-            )}
+          {formattedPergunta && (
+            <div className="question-rich-text text-[15px] font-normal text-[#DCE1EA] leading-[1.7] mb-5 break-words [overflow-wrap:anywhere]">
+              {formattedPergunta}
+            </div>
+          )}
 
           {/* Aviso de Questão Anulada */}
           {isAnulada && (
@@ -1083,146 +1350,20 @@ export default function QuestionResolver({
           {/* ── Alternativas com superfícies e bordas suaves no estilo das árvores do caderno ── */}
           {hasAlternativas && (
             <div className="space-y-1.5 pt-1">
-              {LETTERS.filter((l) => alternativas[l]).map((letter) => {
-                const text = alternativas[letter];
-                const isSelected = selectedOption === letter;
-                const isCorrectAnswer = gabarito === letter;
-                const isStruck = !!strikethroughs[letter];
-                const activeOffset = swipeState?.letter === letter ? swipeState.offsetX : 0;
-                const isSwiping = swipeState?.letter === letter && Math.abs(activeOffset) > 4;
-                const swipeReady = Math.abs(activeOffset) >= SWIPE_THRESHOLD;
-
-                let cardCls =
-                  "bg-[#1F2022] border-transparent hover:bg-[#26272A] cursor-pointer";
-                let badgeCls =
-                  "bg-white/[0.03] border-white/[0.05] text-[#858C99] group-hover:bg-white/[0.06] group-hover:text-[#C4CAD4]";
-                let textCls = "text-[#9FA7B5] group-hover:text-[#C8CDD6]";
-
-                if (isAnulada) {
-                  cardCls = "bg-amber-500/[0.04] border-transparent opacity-60 cursor-not-allowed";
-                  badgeCls = "bg-amber-500/[0.06] border-transparent text-amber-300/75";
-                  textCls = "text-[#858C99]";
-                } else if (showFeedback) {
-                  if (isCorrectAnswer) {
-                    cardCls = "bg-emerald-500/[0.09] border-emerald-400/20 cursor-default";
-                    badgeCls = "bg-emerald-500/80 border-transparent text-white";
-                    textCls = "text-[#CFE2D7]";
-                  } else if (isSelected && !isCorrectAnswer) {
-                    cardCls = "bg-rose-500/[0.09] border-rose-400/20 cursor-default";
-                    badgeCls = "bg-rose-500/80 border-transparent text-white";
-                    textCls = "text-[#E4CDD1]";
-                  } else {
-                    cardCls = "bg-white/[0.015] border-transparent opacity-40 cursor-default";
-                    badgeCls = "bg-white/[0.02] border-transparent text-slate-500";
-                    textCls = "text-[#7F8693]";
-                  }
-                } else if (isSelected) {
-                  cardCls =
-                    "bg-[#1E2B3E] border-blue-400/25 cursor-pointer";
-                  badgeCls = "bg-blue-500/85 border-transparent text-white";
-                  textCls = "text-[#D5DBE5]";
-                }
-
-                return (
-                  <div key={letter} className="relative overflow-hidden rounded-xl">
-                    {isSwiping && (
-                      <div
-                        className={`absolute inset-0 rounded-xl flex items-center px-3.5 pointer-events-none transition-colors ${
-                          activeOffset > 0 ? "justify-start" : "justify-end"
-                        } ${
-                          swipeReady
-                            ? isStruck
-                              ? "bg-blue-500/15 text-blue-300"
-                              : "bg-rose-500/15 text-rose-300"
-                            : "bg-white/[0.03] text-[#8E95A2]"
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-normal whitespace-nowrap">
-                          {isStruck ? <RotateCcw size={13} /> : <Scissors size={13} />}
-                          <span>
-                            {isStruck
-                              ? swipeReady
-                                ? "Desfazer corte"
-                                : "Arraste p/ restaurar"
-                              : swipeReady
-                              ? "Solte p/ cortar"
-                              : "Arraste p/ cortar"}
-                          </span>
-                        </span>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onPointerDown={(e) => handleOptionPointerDown(letter, e)}
-                      onClick={() => {
-                        if (suppressClickLetterRef.current === letter) {
-                          suppressClickLetterRef.current = null;
-                          return;
-                        }
-                        handleSelect(letter);
-                      }}
-                      disabled={showFeedback || isAnulada}
-                      style={{
-                        transform: activeOffset ? `translateX(${activeOffset}px)` : undefined,
-                      }}
-                      className={`relative z-10 w-full flex items-start gap-3 px-3 py-2.5 min-h-[42px] rounded-xl border text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-400/50 group ${
-                        !showFeedback && !isAnulada ? "touch-pan-y select-none" : ""
-                      } ${
-                        isSwiping ? "transition-none" : "transition-[transform,colors] duration-150"
-                      } ${isStruck && !isSwiping ? "opacity-40" : ""} ${cardCls}`}
-                    >
-                      <div
-                        className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 text-[11.5px] font-normal tabular-nums transition-colors mt-0.5 ${badgeCls}`}
-                      >
-                        {letter}
-                      </div>
-
-                      <span
-                        className={`question-rich-text text-[13.5px] leading-[1.58] flex-1 font-normal pt-0.5 break-words [overflow-wrap:anywhere] transition-colors ${
-                          isStruck ? "line-through text-slate-500" : textCls
-                        }`}
-                      >
-                        {formatQuestionText(text)}
-                      </span>
-
-                      {showFeedback && isCorrectAnswer && !isAnulada && (
-                        <CheckCircle2 size={17} className="text-emerald-400 mt-1 shrink-0" />
-                      )}
-                      {showFeedback && isSelected && !isCorrectAnswer && !isAnulada && (
-                        <XCircle size={17} className="text-rose-400 mt-1 shrink-0" />
-                      )}
-
-                      {!showFeedback && !isAnulada && (
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          data-no-swipe="true"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleStrikethrough(letter);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              toggleStrikethrough(letter);
-                            }
-                          }}
-                          title={isStruck ? "Restaurar alternativa" : "Eliminar alternativa"}
-                          className={`mt-0.5 p-1.5 rounded-lg transition-opacity cursor-pointer shrink-0 ${
-                            isStruck
-                              ? "text-rose-400 opacity-100 bg-rose-500/15"
-                              : "text-[#7D8491] opacity-65 sm:opacity-0 sm:group-hover:opacity-100 hover:text-rose-300 hover:bg-rose-500/10"
-                          }`}
-                        >
-                          <Scissors size={13} />
-                        </span>
-                      )}
-                    </button>
-                  </div>
-                );
-              })}
+              {LETTERS.filter((l) => alternativas[l]).map((letter) => (
+                <SwipeableOptionRow
+                  key={letter}
+                  letter={letter}
+                  text={alternativas[letter]}
+                  isSelected={selectedOption === letter}
+                  isCorrectAnswer={gabarito === letter}
+                  isStruck={!!strikethroughs[letter]}
+                  showFeedback={showFeedback}
+                  isAnulada={isAnulada}
+                  onSelect={handleSelect}
+                  onToggleStrikethrough={toggleStrikethrough}
+                />
+              ))}
             </div>
           )}
 
@@ -1385,9 +1526,9 @@ export default function QuestionResolver({
                 <BrainCircuit size={14} />
                 <span>Comentário da questão</span>
               </div>
-              {comentarioTexto ? (
+              {formattedComentario ? (
                 <div className="question-rich-text text-[14px] text-[#BFC5D0] font-normal leading-[1.68] break-words [overflow-wrap:anywhere]">
-                  {formatQuestionText(comentarioTexto)}
+                  {formattedComentario}
                 </div>
               ) : (
                 <div className="flex items-center gap-2 text-xs font-normal text-[#8E95A2]">
@@ -1398,94 +1539,19 @@ export default function QuestionResolver({
             </div>
           )}
         </div>
-
-        {/* Coluna Direita: Qconcursos Lado a Lado */}
-        {splitView && targetQconcursosUrl && (
-          <div className="w-full lg:w-1/2 flex flex-col h-[65vh] lg:h-[72vh] rounded-xl border border-white/[0.09] bg-[#202020] overflow-hidden shrink-0">
-            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#242528] border-b border-white/[0.08] shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xs font-semibold text-slate-200 truncate">
-                  Qconcursos Integrado
-                </span>
-                {question.ID_Qconcursos && (
-                  <span className="text-[11px] text-blue-300 font-mono tabular-nums shrink-0">
-                    · {question.ID_Qconcursos}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.open(targetQconcursosUrl, "_blank", "width=780,height=900,left=800,top=50");
-                  }}
-                  title="Abrir em janela destacada lado a lado"
-                  className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] transition-colors whitespace-nowrap"
-                >
-                  <ExternalLink size={11} />
-                  <span className="hidden sm:inline">Pop-up</span>
-                </button>
-                <a
-                  href={targetQconcursosUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Abrir em nova aba do navegador"
-                  className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-blue-300 hover:text-blue-200 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/25 transition-colors whitespace-nowrap"
-                >
-                  <ExternalLink size={11} />
-                  <span className="hidden sm:inline">Nova aba</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const frame = document.getElementById("qconcursos-iframe") as HTMLIFrameElement;
-                    if (frame) frame.src = targetQconcursosUrl;
-                  }}
-                  title="Recarregar quadro"
-                  className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
-                >
-                  <RotateCcw size={12} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSplitView(false)}
-                  title="Fechar visualização lado a lado"
-                  className="p-1.5 rounded text-slate-400 hover:text-rose-300 hover:bg-white/[0.06] transition-colors"
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            </div>
-
-            <div className="px-3.5 py-1.5 bg-blue-950/30 border-b border-blue-500/15 text-[11px] text-slate-300">
-              <span className="truncate block">
-                Se a página bloquear o carregamento interno, use <strong>Pop-up</strong> ou <strong>Nova aba</strong> acima.
-              </span>
-            </div>
-
-            <div className="flex-1 w-full bg-white relative">
-              <iframe
-                id="qconcursos-iframe"
-                key={targetQconcursosUrl}
-                src={targetQconcursosUrl}
-                loading="lazy"
-                className="w-full h-full border-0"
-                title="Qconcursos"
-                sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals"
-              />
-            </div>
-          </div>
-        )}
       </div>
 
-      <PrintSimuladoModal
-        isOpen={showPrintModal}
-        onClose={() => setShowPrintModal(false)}
-        questions={resolverQueue.length > 0 ? resolverQueue : [question]}
-        title={question.prova ? question.prova.toUpperCase() : "SIMULADO BANCO DE QUESTÕES"}
-        subTitle={`Matéria: ${question.materia || "Geral"}`}
-      />
+      {showPrintModal && (
+        <PrintSimuladoModal
+          isOpen={showPrintModal}
+          onClose={() => setShowPrintModal(false)}
+          questions={resolverQueue.length > 0 ? resolverQueue : [question]}
+          title={question.prova ? question.prova.toUpperCase() : "SIMULADO BANCO DE QUESTÕES"}
+          subTitle={`Matéria: ${question.materia || "Geral"}`}
+        />
+      )}
     </div>
   );
-}
+});
+
+export default QuestionResolver;

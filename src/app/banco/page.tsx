@@ -2485,20 +2485,27 @@ export default function BancoPage() {
   );
 
   // ── Navegação no resolver ─────────────────
-  const handleNext = () => {
-    if (resolverIndex < resolverQueue.length - 1) {
-      const n = resolverIndex + 1;
-      setResolverIndex(n);
-      setSelectedQuestion(resolverQueue[n]);
-    }
-  };
-  const handlePrev = () => {
-    if (resolverIndex > 0) {
-      const p = resolverIndex - 1;
-      setResolverIndex(p);
-      setSelectedQuestion(resolverQueue[p]);
-    }
-  };
+  const handleNext = useCallback(() => {
+    setResolverIndex((prev) => {
+      if (prev < resolverQueue.length - 1) {
+        const n = prev + 1;
+        setSelectedQuestion(resolverQueue[n]);
+        return n;
+      }
+      return prev;
+    });
+  }, [resolverQueue]);
+
+  const handlePrev = useCallback(() => {
+    setResolverIndex((prev) => {
+      if (prev > 0) {
+        const p = prev - 1;
+        setSelectedQuestion(resolverQueue[p]);
+        return p;
+      }
+      return prev;
+    });
+  }, [resolverQueue]);
 
   const handleRefreshQuestionsSilent = useCallback(() => {
     void fetchQuestions(true);
@@ -2659,6 +2666,39 @@ export default function BancoPage() {
   const provasDisponiveis = useMemo(
     () => Array.from(new Set(questions.map(q => q.prova).filter(Boolean))).sort() as string[],
     [questions]
+  );
+
+  const activeResolverQuestion = useMemo(() => {
+    const active = resolverQueue[resolverIndex];
+    if (!active) return active;
+    const personal = userDifficulties.get(String(active.id));
+    return personal ? { ...active, dificuldade: personal } : active;
+  }, [resolverQueue, resolverIndex, userDifficulties]);
+
+  const activeResolverQuestionId = activeResolverQuestion
+    ? String(activeResolverQuestion.id)
+    : "";
+
+  const handleBackFromResolver = useCallback(() => {
+    setActiveTab("simulados");
+  }, []);
+
+  const handleEditFromResolver = useCallback((q: BancoQuestion) => {
+    setEditingQuestion(q);
+  }, []);
+
+  const handleSelectProvaFromResolver = useCallback(
+    (provaName: string) => {
+      const newQueue = sortQuestoesByOrdem(
+        personalizedQuestions.filter((q) => q.prova === provaName)
+      );
+      if (newQueue.length > 0) {
+        setResolverQueue(newQueue);
+        setResolverIndex(0);
+        setSelectedQuestion(newQueue[0]);
+      }
+    },
+    [personalizedQuestions]
   );
 
   const ADMIN_ONLY_TABS: ActiveTab[] = ["flashcards", "verificador", "admin"];
@@ -3264,45 +3304,31 @@ export default function BancoPage() {
           )}
 
           {/* ── RESOLVER ── */}
-          {effectiveTab === "resolver" && selectedQuestion && (
+          {effectiveTab === "resolver" && selectedQuestion && activeResolverQuestion && (
             <div className="w-full max-w-[1750px] min-w-0 mx-auto px-0 sm:px-4">
               <div className="w-full min-w-0 flex flex-col">
                 <QuestionResolver
-                  question={
-                    (() => {
-                      const active = resolverQueue[resolverIndex];
-                      if (!active) return active;
-                      const personal = userDifficulties.get(String(active.id));
-                      return personal ? { ...active, dificuldade: personal } : active;
-                    })()
-                  }
+                  question={activeResolverQuestion}
                   questionIndex={resolverIndex}
                   totalQuestions={resolverQueue.length}
                   resolverQueue={resolverQueue}
                   userAnswers={userAnswers}
-                  onSelectQuestion={(idx) => setResolverIndex(idx)}
-                  stats={userAnswers[String(resolverQueue[resolverIndex]?.id)]}
-                  isDuvida={duvidas.has(String(resolverQueue[resolverIndex]?.id))}
+                  onSelectQuestion={setResolverIndex}
+                  stats={userAnswers[activeResolverQuestionId]}
+                  isDuvida={duvidas.has(activeResolverQuestionId)}
                   onToggleDuvida={handleToggleDuvida}
-                  userDifficulty={userDifficulties.get(String(resolverQueue[resolverIndex]?.id))}
+                  userDifficulty={userDifficulties.get(activeResolverQuestionId)}
                   onChangeDifficulty={handleChangeUserDifficulty}
                   onAnswer={handleAnswer}
                   onClassifyAttempt={handleClassifyAttempt}
                   onNext={handleNext}
                   onPrev={handlePrev}
-                  onBackToBank={() => setActiveTab("simulados")}
+                  onBackToBank={handleBackFromResolver}
                   isSaving={isSaving}
                   provasDisponiveis={provasDisponiveis}
                   isAdmin={isAdmin}
-                  onEditQuestion={(q) => setEditingQuestion(q)}
-                  onSelectProva={(provaName) => {
-                    const newQueue = sortQuestoesByOrdem(personalizedQuestions.filter(q => q.prova === provaName));
-                    if (newQueue.length > 0) {
-                      setResolverQueue(newQueue);
-                      setResolverIndex(0);
-                      setSelectedQuestion(newQueue[0]);
-                    }
-                  }}
+                  onEditQuestion={handleEditFromResolver}
+                  onSelectProva={handleSelectProvaFromResolver}
                 />
               </div>
             </div>

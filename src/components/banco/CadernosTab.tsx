@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue, memo } from "react";
 import { createContext, useContext } from "react";
 import {
   ChevronRight,
@@ -1401,7 +1401,7 @@ const CasoAccordion = React.memo(function CasoAccordion({
 // ─────────────────────────────────────────────────────────────────────────────
 // Componente: CadernoDedicatedView (Tela focada no Caderno com filtro de Plataforma e Erros)
 // ─────────────────────────────────────────────────────────────────────────────
-function CadernoDedicatedView({
+const CadernoDedicatedView = memo(function CadernoDedicatedView({
   caderno,
   onBack,
   userAnswers,
@@ -1718,7 +1718,7 @@ function CadernoDedicatedView({
       </div>
     </div>
   );
-}
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Componente: ModalCriarPasta (Cria nós em organizacao_nos)
@@ -3330,37 +3330,60 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
     setModalQuestion(personalizedQueue[idx >= 0 ? idx : 0]);
   }, [user, onShowAuth, getQuestionWithCurrentDifficulty]);
 
-  const handleModalAnswer = async (
-    id: any,
-    answer: string,
-    isCorrect: boolean,
-    options?: { outcome?: "acerto" | "erro" | "nao_sei"; classificacao?: string | null }
-  ) => {
-    if (onAnswer) {
-      setIsSavingAnswer(true);
-      try {
-        return await onAnswer(id, answer, isCorrect, options);
-      } finally {
-        setIsSavingAnswer(false);
+  const handleCloseModal = useCallback(() => {
+    setModalQuestion(null);
+  }, []);
+
+  const handleModalSelectQuestion = useCallback(
+    (idx: number) => {
+      const target = modalQueue[idx];
+      if (!target) return;
+      setModalIndex(idx);
+      setModalQuestion(target);
+    },
+    [modalQueue]
+  );
+
+  const handleModalAnswer = useCallback(
+    async (
+      id: any,
+      answer: string,
+      isCorrect: boolean,
+      options?: { outcome?: "acerto" | "erro" | "nao_sei"; classificacao?: string | null }
+    ) => {
+      if (onAnswer) {
+        setIsSavingAnswer(true);
+        try {
+          return await onAnswer(id, answer, isCorrect, options);
+        } finally {
+          setIsSavingAnswer(false);
+        }
       }
-    }
-  };
+    },
+    [onAnswer]
+  );
 
-  const handleModalNext = () => {
-    if (modalIndex < modalQueue.length - 1) {
-      const nextIdx = modalIndex + 1;
-      setModalIndex(nextIdx);
-      setModalQuestion(modalQueue[nextIdx]);
-    }
-  };
+  const handleModalNext = useCallback(() => {
+    setModalIndex((prevIdx) => {
+      if (prevIdx < modalQueue.length - 1) {
+        const nextIdx = prevIdx + 1;
+        setModalQuestion(modalQueue[nextIdx]);
+        return nextIdx;
+      }
+      return prevIdx;
+    });
+  }, [modalQueue]);
 
-  const handleModalPrev = () => {
-    if (modalIndex > 0) {
-      const prevIdx = modalIndex - 1;
-      setModalIndex(prevIdx);
-      setModalQuestion(modalQueue[prevIdx]);
-    }
-  };
+  const handleModalPrev = useCallback(() => {
+    setModalIndex((prevIdx) => {
+      if (prevIdx > 0) {
+        const prev = prevIdx - 1;
+        setModalQuestion(modalQueue[prev]);
+        return prev;
+      }
+      return prevIdx;
+    });
+  }, [modalQueue]);
 
   const classificationContextValue = useMemo(
     () => ({ difficultyOverrides: effectiveDifficultyOverrides, onChangeDifficulty: handleChangeDifficulty }),
@@ -3421,6 +3444,33 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
     setIsNovaPastaModalOpen(true);
   }, []);
 
+  const handleTrainAllFromDedicated = useCallback(
+    (queue: BancoQuestion[]) => {
+      if (!user) {
+        onShowAuth();
+        return;
+      }
+      const targetQueue =
+        queue && queue.length > 0 ? queue : selectedCaderno?.questoes || [];
+      if (targetQueue.length > 0) {
+        handleOpenQuestionInModal(targetQueue[0], targetQueue);
+      }
+    },
+    [user, onShowAuth, selectedCaderno, handleOpenQuestionInModal]
+  );
+
+  const handleCloseNovaPasta = useCallback(() => {
+    setIsNovaPastaModalOpen(false);
+  }, []);
+
+  const handleSuccessNovaPasta = useCallback(() => {
+    carregarNos();
+    if (onRefreshQuestions) onRefreshQuestions();
+  }, [carregarNos, onRefreshQuestions]);
+
+  const activeModalQuestion = modalQueue[modalIndex] || modalQuestion;
+  const activeModalQuestionId = activeModalQuestion ? String(activeModalQuestion.id) : "";
+
   // ── Se estiver na visão dedicada de um Caderno Selecionado ──
   if (selectedCaderno) {
     return (
@@ -3433,13 +3483,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
           userAnswers={userAnswers}
           duvidas={duvidas}
           onOpenQuestion={handleOpenQuestionInModal}
-          onTrainAll={(queue) => {
-            if (!user) { onShowAuth(); return; }
-            const targetQueue = queue && queue.length > 0 ? queue : selectedCaderno.questoes;
-            if (targetQueue.length > 0) {
-              handleOpenQuestionInModal(targetQueue[0], targetQueue);
-            }
-          }}
+          onTrainAll={handleTrainAllFromDedicated}
           onDropQuestion={handleDropQuestion}
           onOpenNovaPastaModal={handleOpenNovaPastaWithParent}
           isAdmin={isAdminState}
@@ -3462,45 +3506,39 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
         {/* Modal de Criar Pasta */}
         <ModalCriarPasta
           isOpen={isNovaPastaModalOpen}
-          onClose={() => setIsNovaPastaModalOpen(false)}
+          onClose={handleCloseNovaPasta}
           parentNodes={parentOptions}
           defaultParentId={modalDefaultParentId}
-          onSuccess={() => {
-            carregarNos();
-            if (onRefreshQuestions) onRefreshQuestions();
-          }}
+          onSuccess={handleSuccessNovaPasta}
         />
 
         {/* Modal QuestionResolver */}
-        {modalQuestion && (
+        {activeModalQuestion && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-[2px] p-2 sm:p-4 overflow-y-auto"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-4 overflow-y-auto overscroll-contain"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setModalQuestion(null);
+              if (e.target === e.currentTarget) handleCloseModal();
             }}
           >
-            <div className="relative w-full max-w-[900px] max-h-[94dvh] sm:max-h-[92vh] bg-[#191919] border border-white/[0.11] rounded-2xl shadow-2xl overflow-y-auto custom-scrollbar flex flex-col my-auto">
+            <div className="relative w-full max-w-[900px] max-h-[94dvh] sm:max-h-[92vh] bg-[#191919] border border-white/[0.11] rounded-2xl overflow-y-auto overscroll-contain custom-scrollbar flex flex-col my-auto">
               <QuestionResolver
                 isModal
-                question={modalQueue[modalIndex] || modalQuestion}
+                question={activeModalQuestion}
                 questionIndex={modalIndex}
                 totalQuestions={modalQueue.length}
                 resolverQueue={modalQueue}
                 userAnswers={userAnswers}
-                onSelectQuestion={(idx) => {
-                  setModalIndex(idx);
-                  setModalQuestion(modalQueue[idx]);
-                }}
-                stats={userAnswers[String((modalQueue[modalIndex] || modalQuestion).id)]}
-                isDuvida={duvidas.has(String((modalQueue[modalIndex] || modalQuestion).id))}
+                onSelectQuestion={handleModalSelectQuestion}
+                stats={userAnswers[activeModalQuestionId]}
+                isDuvida={duvidas.has(activeModalQuestionId)}
                 onToggleDuvida={onToggleDuvida}
-                userDifficulty={effectiveDifficultyOverrides.get(String((modalQueue[modalIndex] || modalQuestion).id))}
+                userDifficulty={effectiveDifficultyOverrides.get(activeModalQuestionId)}
                 onChangeDifficulty={handleChangeDifficulty}
                 onAnswer={handleModalAnswer}
                 onClassifyAttempt={onClassifyAttempt}
                 onNext={handleModalNext}
                 onPrev={handleModalPrev}
-                onBackToBank={() => setModalQuestion(null)}
+                onBackToBank={handleCloseModal}
                 isSaving={isSavingAnswer}
                 isAdmin={isAdminState}
                 onEditQuestion={handleEditQuestao}
@@ -4025,45 +4063,39 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
       {/* ── MODAL DE CRIAR NOVA PASTA / CADERNO ── */}
       <ModalCriarPasta
         isOpen={isNovaPastaModalOpen}
-        onClose={() => setIsNovaPastaModalOpen(false)}
+        onClose={handleCloseNovaPasta}
         parentNodes={parentOptions}
         defaultParentId={modalDefaultParentId}
-        onSuccess={() => {
-          carregarNos();
-          if (onRefreshQuestions) onRefreshQuestions();
-        }}
+        onSuccess={handleSuccessNovaPasta}
       />
 
       {/* ── MODAL DE RESOLUÇÃO FOCADA (IGUAL ABA QUESTÃO ATIVA) ── */}
-      {modalQuestion && (
+      {activeModalQuestion && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-[2px] p-2 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-4 overflow-y-auto overscroll-contain"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setModalQuestion(null);
+            if (e.target === e.currentTarget) handleCloseModal();
           }}
         >
-          <div className="relative w-full max-w-[900px] max-h-[94dvh] sm:max-h-[92vh] bg-[#191919] border border-white/[0.11] rounded-2xl shadow-2xl overflow-y-auto custom-scrollbar flex flex-col my-auto">
+          <div className="relative w-full max-w-[900px] max-h-[94dvh] sm:max-h-[92vh] bg-[#191919] border border-white/[0.11] rounded-2xl overflow-y-auto overscroll-contain custom-scrollbar flex flex-col my-auto">
             <QuestionResolver
               isModal
-              question={modalQueue[modalIndex] || modalQuestion}
+              question={activeModalQuestion}
               questionIndex={modalIndex}
               totalQuestions={modalQueue.length}
               resolverQueue={modalQueue}
               userAnswers={userAnswers}
-              onSelectQuestion={(idx) => {
-                setModalIndex(idx);
-                setModalQuestion(modalQueue[idx]);
-              }}
-              stats={userAnswers[String((modalQueue[modalIndex] || modalQuestion).id)]}
-              isDuvida={duvidas.has(String((modalQueue[modalIndex] || modalQuestion).id))}
+              onSelectQuestion={handleModalSelectQuestion}
+              stats={userAnswers[activeModalQuestionId]}
+              isDuvida={duvidas.has(activeModalQuestionId)}
               onToggleDuvida={onToggleDuvida}
-              userDifficulty={effectiveDifficultyOverrides.get(String((modalQueue[modalIndex] || modalQuestion).id))}
+              userDifficulty={effectiveDifficultyOverrides.get(activeModalQuestionId)}
               onChangeDifficulty={handleChangeDifficulty}
               onAnswer={handleModalAnswer}
               onClassifyAttempt={onClassifyAttempt}
               onNext={handleModalNext}
               onPrev={handleModalPrev}
-              onBackToBank={() => setModalQuestion(null)}
+              onBackToBank={handleCloseModal}
               isSaving={isSavingAnswer}
               isAdmin={isAdminState}
               onEditQuestion={handleEditQuestao}
