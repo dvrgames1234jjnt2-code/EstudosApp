@@ -31,9 +31,10 @@ import {
   Flag,
   Ban,
   Eye,
+  Wrench,
 } from 'lucide-react';
 import { supabase, supabasePublic } from '../../lib/supabase';
-import { getQuestionIds, isQuestaoAnulada, matchesPlataforma, normalizeDifficultyLabel, USER_DIFFICULTY_LEVELS, type PlataformaFiltro } from '../../lib/questionService';
+import { getQuestionIds, isQuestaoAjuste, isQuestaoAnulada, matchesPlataforma, normalizeDifficultyLabel, USER_DIFFICULTY_LEVELS, type PlataformaFiltro } from '../../lib/questionService';
 import { PrintSimuladoModal } from './PrintSimuladoModal';
 import { ImportJsonModal } from './ImportJsonModal';
 import { UserDifficultyPicker } from './DifficultyPicker';
@@ -81,6 +82,9 @@ export interface BancoQuestion {
   link?: string;
   organizacao_id?: string;
   Duvida?: boolean;
+  ajuste?: boolean;
+  Ajuste?: boolean;
+  ajuste_em?: string | null;
 }
 
 interface UserAnswers {
@@ -942,6 +946,7 @@ const QuestionRow = memo(function QuestionRow({
 }: any) {
   const status = getStatus(q.id);
   const isAnulada = isQuestaoAnulada(q);
+  const isAjuste = Boolean(isAdmin) && isQuestaoAjuste(q);
 
   const statusCfg = (() => {
     if (isAnulada) {
@@ -983,9 +988,20 @@ const QuestionRow = memo(function QuestionRow({
         </div>
       </td>
       <td className="px-4 py-3.5">
-        <p className="text-xs font-medium text-slate-400 leading-relaxed group-hover:text-blue-300 line-clamp-2 max-w-[500px]">
-          {q.title || q.perguntaProblema || "Sem enunciado"}
-        </p>
+        <div className="flex items-start gap-2">
+          <p className="text-xs font-medium text-slate-400 leading-relaxed group-hover:text-blue-300 line-clamp-2 max-w-[500px]">
+            {q.title || q.perguntaProblema || "Sem enunciado"}
+          </p>
+          {isAjuste && (
+            <span
+              title="Questão marcada para ajuste (Desenvolvedor)"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-normal whitespace-nowrap shrink-0 mt-0.5"
+            >
+              <Wrench size={9} />
+              Ajuste
+            </span>
+          )}
+        </div>
       </td>
       <td className="px-3 py-3.5 text-center w-[125px]" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-center">
@@ -1094,6 +1110,7 @@ const MobileQuestionRow = memo(function MobileQuestionRow({
 }: any) {
   const status = getStatus(q.id);
   const isAnulada = isQuestaoAnulada(q);
+  const isAjuste = Boolean(isAdmin) && isQuestaoAjuste(q);
   const statusCfg = (() => {
     if (isAnulada) {
       return { bg: 'bg-amber-500/15 text-amber-300 border-amber-500/30', dot: 'bg-amber-400', label: 'Anulada' };
@@ -1133,6 +1150,12 @@ const MobileQuestionRow = memo(function MobileQuestionRow({
             <span className={`w-1.5 h-1.5 rounded-full ${statusCfg.dot}`} />
             {statusCfg.label}
           </span>
+          {isAjuste && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-normal text-amber-300 bg-amber-500/15 border border-amber-500/30">
+              <Wrench size={10} />
+              Ajuste
+            </span>
+          )}
           <UserDifficultyPicker
             question={q}
             userDifficulty={userDifficulty}

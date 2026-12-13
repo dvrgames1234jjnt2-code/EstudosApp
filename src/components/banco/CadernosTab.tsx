@@ -46,6 +46,7 @@ import {
 import type { BancoQuestion } from "./QuestionsTable";
 import QuestionResolver from "./QuestionResolver";
 import { supabase, supabasePublic } from "../../lib/supabase";
+import { safeUpdateQuestoesByIds } from "../../lib/questoesMutation";
 import {
   compareQuestoesByOrdem,
   fetchAllSupabaseRows,
@@ -2169,6 +2170,38 @@ export default function CadernosTab({
     }
   }, [onPatchQuestionsLocal, onRefreshQuestions]);
 
+  const handleToggleAjusteFromResolver = useCallback(
+    async (question: BancoQuestion, nextAjuste: boolean): Promise<string | null> => {
+      if (!isAdminState) return "Apenas administradores podem marcar Ajuste.";
+      const ts = nextAjuste ? new Date().toISOString() : null;
+      const err = await safeUpdateQuestoesByIds([question.id], {
+        Ajuste: nextAjuste,
+        Ajuste_em: ts,
+      });
+      if (err) return err;
+
+      const patch: Partial<BancoQuestion> = {
+        ajuste: nextAjuste,
+        Ajuste: nextAjuste,
+        ajuste_em: ts,
+      };
+      setModalQueue((prev) =>
+        prev.map((item) => (String(item.id) === String(question.id) ? { ...item, ...patch } : item))
+      );
+      setModalQuestion((prev) =>
+        prev && String(prev.id) === String(question.id) ? { ...prev, ...patch } : prev
+      );
+      if (onPatchQuestionsLocal) {
+        onPatchQuestionsLocal([{ id: question.id, patch }]);
+      } else if (onRefreshQuestions) {
+        onRefreshQuestions();
+      }
+      showToast(nextAjuste ? "Questão marcada como Ajuste." : "Marcação de Ajuste removida.");
+      return null;
+    },
+    [isAdminState, onPatchQuestionsLocal, onRefreshQuestions]
+  );
+
   const effectiveDifficultyOverrides = userDifficulties ?? difficultyOverrides;
 
   const handleChangeDifficulty = useCallback(async (question: BancoQuestion, difficulty: string | null) => {
@@ -3542,6 +3575,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                 isSaving={isSavingAnswer}
                 isAdmin={isAdminState}
                 onEditQuestion={handleEditQuestao}
+                onToggleAjuste={handleToggleAjusteFromResolver}
               />
             </div>
           </div>
@@ -4099,6 +4133,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
               isSaving={isSavingAnswer}
               isAdmin={isAdminState}
               onEditQuestion={handleEditQuestao}
+              onToggleAjuste={handleToggleAjusteFromResolver}
             />
           </div>
         </div>

@@ -20,18 +20,24 @@ import {
   ExternalLink,
   Pencil,
   Columns2,
+  PanelRight,
   X,
   Ban,
   Check,
   HelpCircle,
   Tag,
+  Wrench,
+  Copy,
 } from "lucide-react";
 import { PrintSimuladoModal } from "./PrintSimuladoModal";
 import type { BancoQuestion } from "./QuestionsTable";
 import { UserDifficultyPicker } from "./DifficultyPicker";
+import { safeUpdateQuestoesByIds } from "../../lib/questoesMutation";
 import {
+  AJUSTE_SQL_MIGRATION,
   getDifficultyMeta,
   getQuestionIds,
+  isQuestaoAjuste,
   isQuestaoAnulada,
   normalizeDifficultyLabel,
   USER_DIFFICULTY_LEVELS,
@@ -85,6 +91,7 @@ interface QuestionResolverProps {
   onSelectProva?: (prova: string) => void;
   isAdmin?: boolean;
   onEditQuestion?: (q: BancoQuestion) => void;
+  onToggleAjuste?: (question: BancoQuestion, nextAjuste: boolean) => Promise<string | null | void> | void;
   userDifficulty?: string | null;
   onChangeDifficulty?: (question: BancoQuestion, difficulty: string | null) => Promise<void> | void;
   isModal?: boolean;
@@ -640,6 +647,7 @@ const QuestionResolver = memo(function QuestionResolver({
   onToggleDuvida,
   isAdmin,
   onEditQuestion,
+  onToggleAjuste,
   userDifficulty,
   onChangeDifficulty,
   isModal = false,
@@ -651,6 +659,11 @@ const QuestionResolver = memo(function QuestionResolver({
   const [strikethroughs, setStrikethroughs] = useState<Record<string, boolean>>({});
   const [showHistory, setShowHistory] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
+  const [inAppSplit, setInAppSplit] = useState(false);
+  const [localAjusteOverride, setLocalAjusteOverride] = useState<Record<string, boolean>>({});
+  const [savingAjuste, setSavingAjuste] = useState(false);
+  const [ajusteFeedback, setAjusteFeedback] = useState<{ text: string; needsSql?: boolean } | null>(null);
+  const [copiedAjusteSql, setCopiedAjusteSql] = useState(false);
   const [resolutionOutcome, setResolutionOutcome] = useState<"acerto" | "erro" | "nao_sei" | null>(null);
   const [attemptClassification, setAttemptClassification] = useState<string>("");
   const [lastSavedTarget, setLastSavedTarget] = useState<{
@@ -677,6 +690,9 @@ const QuestionResolver = memo(function QuestionResolver({
     setShowComment(false);
     setShowTextoApoio(false);
     setStrikethroughs({});
+    setInAppSplit(false);
+    setAjusteFeedback(null);
+    setCopiedAjusteSql(false);
     setResolutionOutcome(null);
     setAttemptClassification("");
     setLastSavedTarget(null);
@@ -721,6 +737,11 @@ const QuestionResolver = memo(function QuestionResolver({
     (question as any).Comentario;
 
   const isAnulada = isQuestaoAnulada(question);
+  const qKey = String(question.id);
+  const isAjuste =
+    Object.prototype.hasOwnProperty.call(localAjusteOverride, qKey)
+      ? localAjusteOverride[qKey]
+      : isQuestaoAjuste(question);
   const provaLabel = String(
     question.prova || (question as any).PROVA || (question as any).Prova || ""
   ).trim();
@@ -895,12 +916,62 @@ const QuestionResolver = memo(function QuestionResolver({
     [isAnulada, showFeedback]
   );
 
+  const handleToggleAjusteClick = useCallback(async () => {
+    if (!isAdmin || savingAjuste) return;
+    const nextAjuste = !isAjuste;
+    setSavingAjuste(true);
+    setAjusteFeedback(null);
+    setLocalAjusteOverride((prev) => ({ ...prev, [qKey]: nextAjuste }));
+
+    try {
+      let err: string | null | void = null;
+      if (onToggleAjuste) {
+        err = await onToggleAjuste(question, nextAjuste);
+      } else {
+        err = await safeUpdateQuestoesByIds([question.id], {
+          Ajuste: nextAjuste,
+          Ajuste_em: nextAjuste ? new Date().toISOString() : null,
+        });
+      }
+
+      if (typeof err === "string" && err) {
+        setLocalAjusteOverride((prev) => ({ ...prev, [qKey]: !nextAjuste }));
+        const needsSql = /Ajuste/i.test(err) && /(column|could not find)/i.test(err);
+        setAjusteFeedback({
+          text: needsSql
+            ? "A coluna \"Ajuste\" ainda não existe no Supabase. Copie e execute o SQL abaixo no SQL Editor."
+            : err,
+          needsSql,
+        });
+      }
+    } catch (e) {
+      setLocalAjusteOverride((prev) => ({ ...prev, [qKey]: !nextAjuste }));
+      setAjusteFeedback({
+        text: e instanceof Error ? e.message : "Erro ao atualizar marcação de ajuste.",
+      });
+    } finally {
+      setSavingAjuste(false);
+    }
+  }, [isAdmin, savingAjuste, isAjuste, qKey, onToggleAjuste, question]);
+
+  const handleCopyAjusteSql = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(AJUSTE_SQL_MIGRATION);
+      setCopiedAjusteSql(true);
+      window.setTimeout(() => setCopiedAjusteSql(false), 2500);
+    } catch {
+      // Fallback ignored if clipboard blocked
+    }
+  }, []);
+
   const handleNext = () => {
     setSelectedOption(null);
     setShowFeedback(false);
     setShowComment(false);
     setShowTextoApoio(false);
     setStrikethroughs({});
+    setInAppSplit(false);
+    setAjusteFeedback(null);
     setResolutionOutcome(null);
     setAttemptClassification("");
     setLastSavedTarget(null);
@@ -914,6 +985,8 @@ const QuestionResolver = memo(function QuestionResolver({
     setShowComment(false);
     setShowTextoApoio(false);
     setStrikethroughs({});
+    setInAppSplit(false);
+    setAjusteFeedback(null);
     setResolutionOutcome(null);
     setAttemptClassification("");
     setLastSavedTarget(null);
@@ -983,6 +1056,15 @@ const QuestionResolver = memo(function QuestionResolver({
                   Anulada
                 </span>
               )}
+              {isAdmin && isAjuste && (
+                <span
+                  title="Marcada como Ajuste (Desenvolvedor)"
+                  className="inline-flex items-center gap-1 text-[11px] font-normal text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-md whitespace-nowrap shrink-0"
+                >
+                  <Wrench size={10} />
+                  Ajuste
+                </span>
+              )}
             </div>
             <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[12px] font-normal text-[#8E95A2] tabular-nums mt-0.5">
               <span>{disciplinaLabel}</span>
@@ -1008,15 +1090,30 @@ const QuestionResolver = memo(function QuestionResolver({
         <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
           <div className="flex items-center gap-1.5">
             {targetQconcursosUrl && (
-              <button
-                type="button"
-                onClick={() => openExternalQuestionWindow(targetQconcursosUrl)}
-                title="Abrir questão original em nova janela ao lado"
-                className="min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3] text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Columns2 size={13} />
-                <span className="hidden md:inline">Abrir ao lado</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => openExternalQuestionWindow(targetQconcursosUrl)}
+                  title="Abrir questão original em nova janela ao lado"
+                  className="min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3] text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Columns2 size={13} />
+                  <span className="hidden md:inline">Abrir ao lado</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInAppSplit((v) => !v)}
+                  title="Abrir questão pelo aplicativo (painel integrado)"
+                  className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                    inAppSplit
+                      ? "border-blue-400/40 bg-blue-500/15 text-blue-200"
+                      : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3]"
+                  }`}
+                >
+                  <PanelRight size={13} />
+                  <span className="hidden md:inline">No app</span>
+                </button>
+              </>
             )}
 
             <button
@@ -1152,6 +1249,32 @@ const QuestionResolver = memo(function QuestionResolver({
               )}
             </div>
 
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => void handleToggleAjusteClick()}
+                disabled={savingAjuste}
+                className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                  isAjuste
+                    ? "border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/20"
+                    : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-slate-400 hover:text-amber-200"
+                }`}
+                title={
+                  isAjuste
+                    ? "Desmarcar questão como Ajuste (Desenvolvedor)"
+                    : "Marcar questão como Ajuste (Desenvolvedor)"
+                }
+                aria-label="Marcar questão como ajuste"
+              >
+                {savingAjuste ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <Wrench size={13} />
+                )}
+                <span className="hidden sm:inline">{isAjuste ? "Em ajuste" : "Ajuste"}</span>
+              </button>
+            )}
+
             {isAdmin && onEditQuestion && (
               <button
                 type="button"
@@ -1192,12 +1315,39 @@ const QuestionResolver = memo(function QuestionResolver({
         </div>
       </header>
 
+      {isAdmin && ajusteFeedback && (
+        <div className="mx-4 sm:mx-6 mt-3 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertCircle size={14} className="text-amber-300 shrink-0 mt-0.5" />
+            <span className="leading-relaxed">{ajusteFeedback.text}</span>
+          </div>
+          {ajusteFeedback.needsSql && (
+            <button
+              type="button"
+              onClick={() => void handleCopyAjusteSql()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-100 text-[11px] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {copiedAjusteSql ? <Check size={12} /> : <Copy size={12} />}
+              <span>{copiedAjusteSql ? "SQL copiado" : "Copiar SQL"}</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* ── Área Principal ── */}
-      <div className="flex flex-col gap-5 w-full min-w-0 px-4 sm:px-6 py-4 sm:py-5">
+      <div
+        className={`flex flex-col ${
+          inAppSplit && targetQconcursosUrl ? "lg:flex-row" : ""
+        } gap-5 w-full min-w-0 px-4 sm:px-6 py-4 sm:py-5`}
+      >
         {/* Coluna de Leitura da Questão */}
         <div
           className={`w-full min-w-0 ${
-            isModal ? "w-full" : "max-w-[880px] mx-auto"
+            inAppSplit && targetQconcursosUrl
+              ? "lg:w-1/2"
+              : isModal
+              ? "w-full"
+              : "max-w-[880px] mx-auto"
           }`}
         >
           {/* Linha de contexto editorial sem repetir disciplina */}
@@ -1231,6 +1381,17 @@ const QuestionResolver = memo(function QuestionResolver({
                     >
                       <span>Ver original</span>
                       <ExternalLink size={11} />
+                    </a>
+                    <span aria-hidden="true" className="text-slate-600">·</span>
+                    <a
+                      href={question.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[12px] font-normal text-[#9FA7B5] hover:text-[#D5DAE3] transition-colors whitespace-nowrap"
+                      title="Abrir link diretamente pelo aplicativo"
+                    >
+                      <span>Abrir no app</span>
+                      <PanelRight size={11} />
                     </a>
                   </>
                 )}
@@ -1539,6 +1700,71 @@ const QuestionResolver = memo(function QuestionResolver({
             </div>
           )}
         </div>
+
+        {/* Coluna Direita: Abrir pelo Aplicativo (lazy-mounted apenas quando solicitado) */}
+        {inAppSplit && targetQconcursosUrl && (
+          <div className="w-full lg:w-1/2 flex flex-col h-[62vh] lg:h-[70vh] rounded-xl border border-white/[0.09] bg-[#202020] overflow-hidden shrink-0">
+            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#242528] border-b border-white/[0.08] shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-normal text-slate-200 truncate">
+                  Visualizador no aplicativo
+                </span>
+                {question.ID_Qconcursos && (
+                  <span className="text-[11px] text-blue-300 font-mono tabular-nums shrink-0">
+                    · {question.ID_Qconcursos}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <a
+                  href={targetQconcursosUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Abrir diretamente pelo aplicativo"
+                  className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-blue-300 hover:text-blue-200 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/25 transition-colors whitespace-nowrap"
+                >
+                  <PanelRight size={11} />
+                  <span className="hidden sm:inline">Abrir no app</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => openExternalQuestionWindow(targetQconcursosUrl)}
+                  title="Abrir em nova janela ao lado"
+                  className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <ExternalLink size={11} />
+                  <span className="hidden sm:inline">Nova janela</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInAppSplit(false)}
+                  title="Fechar painel no aplicativo"
+                  className="p-1.5 rounded text-slate-400 hover:text-rose-300 hover:bg-white/[0.06] transition-colors cursor-pointer"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+
+            <div className="px-3.5 py-1.5 bg-white/[0.02] border-b border-white/[0.06] text-[11px] text-[#9FA7B5]">
+              <span className="truncate block">
+                Se o site bloquear o quadro interno, use Abrir no app ou Nova janela acima.
+              </span>
+            </div>
+
+            <div className="flex-1 w-full bg-white relative">
+              <iframe
+                key={targetQconcursosUrl}
+                src={targetQconcursosUrl}
+                loading="lazy"
+                className="w-full h-full border-0"
+                title="Questão no aplicativo"
+                sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {showPrintModal && (

@@ -113,6 +113,7 @@ import {
   type SimuladosConfig,
 } from "../../lib/simuladosConfig";
 import { fetchAllSupabaseRows, normalizarQuestao, sortQuestoesByOrdem, isQuestaoAnulada } from "../../lib/questionService";
+import { safeUpdateQuestoesByIds } from "../../lib/questoesMutation";
 import { PWAInstallButton } from "../../components/PWAInstallButton";
 
 const QuestionsTable = dynamic(() => import("../../components/banco/QuestionsTable"), { ssr: false });
@@ -2549,6 +2550,26 @@ export default function BancoPage() {
   const handleShowAuthModal = useCallback(() => setShowAuthModal(true), []);
   const handleEditQuestionFromChild = useCallback((q: BancoQuestion) => setEditingQuestion(q), []);
 
+  const handleToggleAjusteQuestion = useCallback(
+    async (question: BancoQuestion, nextAjuste: boolean): Promise<string | null> => {
+      if (!isAdmin) return "Apenas administradores podem marcar Ajuste.";
+      const ts = nextAjuste ? new Date().toISOString() : null;
+      const err = await safeUpdateQuestoesByIds([question.id], {
+        Ajuste: nextAjuste,
+        Ajuste_em: ts,
+      });
+      if (err) return err;
+      handlePatchQuestionsLocal([
+        {
+          id: question.id,
+          patch: { ajuste: nextAjuste, Ajuste: nextAjuste, ajuste_em: ts },
+        },
+      ]);
+      return null;
+    },
+    [isAdmin, handlePatchQuestionsLocal]
+  );
+
   const handleSelectQuestionForCadernos = useCallback(
     (q: BancoQuestion, queue: BancoQuestion[]) => {
       if (isSupabaseConfigured && !user) {
@@ -3328,6 +3349,7 @@ export default function BancoPage() {
                   provasDisponiveis={provasDisponiveis}
                   isAdmin={isAdmin}
                   onEditQuestion={handleEditFromResolver}
+                  onToggleAjuste={handleToggleAjusteQuestion}
                   onSelectProva={handleSelectProvaFromResolver}
                 />
               </div>

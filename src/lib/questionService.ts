@@ -119,6 +119,31 @@ FROM public.questoes q
 LEFT JOIN public.organizacao_nos on2 ON q.organizacao_id = on2.id
 LEFT JOIN hierarquia_path hp ON on2.id = hp.id;`;
 
+export const AJUSTE_SQL_MIGRATION = `ALTER TABLE public.questoes
+  ADD COLUMN IF NOT EXISTS "Ajuste" boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS "Ajuste_em" timestamp with time zone;
+
+DROP VIEW IF EXISTS public.v_questoes_com_path;
+
+CREATE OR REPLACE VIEW public.v_questoes_com_path AS
+WITH RECURSIVE hierarquia_path AS (
+  SELECT id, nome, parent_id, 0 AS nivel, nome AS path_completo
+  FROM public.organizacao_nos
+  WHERE parent_id IS NULL
+  UNION ALL
+  SELECT n.id, n.nome, n.parent_id, hp.nivel + 1, hp.path_completo || ' > ' || n.nome
+  FROM public.organizacao_nos n
+  JOIN hierarquia_path hp ON n.parent_id = hp.id
+)
+SELECT q.*, on2.nome AS organizacao_nome, hp.path_completo AS organizacao_path, hp.nivel AS organizacao_nivel
+FROM public.questoes q
+LEFT JOIN public.organizacao_nos on2 ON q.organizacao_id = on2.id
+LEFT JOIN hierarquia_path hp ON on2.id = hp.id;
+
+CREATE INDEX IF NOT EXISTS idx_questoes_ajuste
+  ON public.questoes ("Ajuste")
+  WHERE "Ajuste" = true;`;
+
 export const USER_DIFFICULTY_LEVELS = [
   { value: 'Bônus',     label: 'Bônus',     emoji: '🎉', textColor: '#d4a348', dotColor: '#d97706' },
   { value: 'Fácil',     label: 'Fácil',     emoji: '🟢', textColor: '#479e78', dotColor: '#16a34a' },
@@ -198,6 +223,18 @@ export function isQuestaoAnulada(q?: { status?: unknown; Status?: unknown } | nu
   return raw === 'anulada' || raw === 'anulado' || raw.includes('anulad');
 }
 
+export function isQuestaoAjuste(q?: { ajuste?: unknown; Ajuste?: unknown } | null): boolean {
+  if (!q) return false;
+  const raw = q.ajuste ?? q.Ajuste;
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'number') return raw === 1;
+  if (typeof raw === 'string') {
+    const normalized = raw.trim().toLowerCase();
+    return normalized === 'true' || normalized === '1' || normalized === 'sim' || normalized === 'ajuste';
+  }
+  return false;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Normalização: linha do DB → BancoQuestionComPath
 // ─────────────────────────────────────────────────────────────────────────────
@@ -260,6 +297,9 @@ export function normalizarQuestao(row: any): BancoQuestionComPath {
     link:              row.link              || undefined,
     Ano:               anoNormalized,
     Duvida:            typeof row.Duvida === 'boolean' ? row.Duvida : undefined,
+    ajuste:            isQuestaoAjuste({ ajuste: row.ajuste, Ajuste: row.Ajuste }),
+    Ajuste:            isQuestaoAjuste({ ajuste: row.ajuste, Ajuste: row.Ajuste }),
+    ajuste_em:         row.Ajuste_em ?? row.ajuste_em ?? undefined,
   };
 }
 

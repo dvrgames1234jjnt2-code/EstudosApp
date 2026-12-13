@@ -8,6 +8,7 @@ import {
   FolderTree,
   ExternalLink,
   AlertCircle,
+  Wrench,
 } from "lucide-react";
 import {
   safeUpdateQuestoesByIds,
@@ -15,6 +16,7 @@ import {
 } from "../../lib/questoesMutation";
 import {
   getQuestionIds,
+  isQuestaoAjuste,
   normalizeDifficultyLabel,
 } from "../../lib/questionService";
 import type { BancoQuestion } from "./QuestionsTable";
@@ -101,6 +103,7 @@ function ModalEditarQuestaoInner({
     normalizeDifficultyLabel(questao.dificuldade) || ""
   );
   const [status, setStatus] = useState(questao.status || "Ativa");
+  const [isAjuste, setIsAjuste] = useState(() => isQuestaoAjuste(questao));
   const [gabarito, setGabarito] = useState(
     questao.Gabarito || questao.respostaCorreta || ""
   );
@@ -171,6 +174,8 @@ function ModalEditarQuestaoInner({
         "Alternativa E": altE || null,
         "Comentário": comentario || null,
         organizacao_id: organizacaoId || null,
+        Ajuste: isAjuste,
+        Ajuste_em: isAjuste ? (questao.ajuste_em || new Date().toISOString()) : null,
       };
 
       const updateError = await safeUpdateQuestoesByIds(
@@ -217,6 +222,9 @@ function ModalEditarQuestaoInner({
         "Comentário": comentario || undefined,
         explicacao: comentario || undefined,
         organizacao_id: organizacaoId || undefined,
+        ajuste: isAjuste,
+        Ajuste: isAjuste,
+        ajuste_em: isAjuste ? (questao.ajuste_em || new Date().toISOString()) : null,
       };
 
       onSuccess(updatedObj);
@@ -357,6 +365,21 @@ function ModalEditarQuestaoInner({
               </select>
             </div>
           </div>
+
+          <label className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.04] cursor-pointer select-none transition-colors">
+            <div className="flex items-center gap-2 min-w-0">
+              <Wrench size={13} className={isAjuste ? "text-amber-300 shrink-0" : "text-slate-400 shrink-0"} />
+              <span className="text-xs font-normal text-slate-200 truncate">
+                Marcar questão como Ajuste (Desenvolvedor)
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={isAjuste}
+              onChange={(e) => setIsAjuste(e.target.checked)}
+              className="w-4 h-4 rounded border-white/20 bg-[#141414] accent-amber-500 cursor-pointer shrink-0"
+            />
+          </label>
 
           {/* IDs por Plataforma: Idq, Idg, Idtec */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

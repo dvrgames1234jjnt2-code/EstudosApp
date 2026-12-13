@@ -31,13 +31,16 @@ import {
   SlidersHorizontal,
   Timer,
   Trash2,
+  Wrench,
   X,
   XCircle,
 } from "lucide-react";
 import { supabase, supabasePublic } from "../../lib/supabase";
 import { safeInsertQuestao, safeUpdateQuestoesByIds } from "../../lib/questoesMutation";
 import {
+  AJUSTE_SQL_MIGRATION,
   getQuestionIds,
+  isQuestaoAjuste,
   isQuestaoAnulada,
   matchesPlataforma,
   sortQuestoesByOrdem,
@@ -174,6 +177,7 @@ interface AdminQuestionRowProps {
   onDraftChange: (qKey: string, val: string) => void;
   onSaveInlineOrdem: (q: BancoQuestion) => void;
   onEditQuestion: (q: BancoQuestion) => void;
+  onToggleAjuste: (q: BancoQuestion) => void;
   onDuplicateQuestion: (q: BancoQuestion) => void;
   onOpenResolverSingle: (q: BancoQuestion) => void;
   onRequestDelete: (q: BancoQuestion) => void;
@@ -187,6 +191,7 @@ const AdminQuestionRow = React.memo(function AdminQuestionRow({
   onDraftChange,
   onSaveInlineOrdem,
   onEditQuestion,
+  onToggleAjuste,
   onDuplicateQuestion,
   onOpenResolverSingle,
   onRequestDelete,
@@ -197,6 +202,7 @@ const AdminQuestionRow = React.memo(function AdminQuestionRow({
   const draftOrd = draftOrdVal !== undefined ? draftOrdVal : curOrdStr;
   const ordDirty = draftOrdVal !== undefined && draftOrdVal !== curOrdStr;
   const ids = getQuestionIds(q);
+  const ajuste = isQuestaoAjuste(q);
 
   return (
     <tr
@@ -277,6 +283,12 @@ const AdminQuestionRow = React.memo(function AdminQuestionRow({
             {q.dificuldade || q.status || "—"}
           </div>
         )}
+        {ajuste && (
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 mt-1 rounded text-[10px] font-normal text-amber-300 bg-amber-500/15 border border-amber-500/30">
+            <Wrench size={9} />
+            Ajuste
+          </span>
+        )}
       </td>
       <td className="py-2 px-2.5 font-mono text-[10.5px] text-slate-400">
         <div className="truncate max-w-[115px]">
@@ -288,6 +300,18 @@ const AdminQuestionRow = React.memo(function AdminQuestionRow({
       </td>
       <td className="py-2 px-3 text-right">
         <div className="flex items-center justify-end gap-1">
+          <button
+            type="button"
+            onClick={() => onToggleAjuste(q)}
+            title={ajuste ? "Remover marcação de Ajuste" : "Marcar questão como Ajuste"}
+            className={`p-1.5 rounded-md transition-colors ${
+              ajuste
+                ? "text-amber-300 bg-amber-500/15 hover:bg-amber-500/25"
+                : "text-slate-400 hover:text-amber-300 hover:bg-white/[0.06]"
+            }`}
+          >
+            <Wrench size={13} />
+          </button>
           <button
             type="button"
             onClick={() => onEditQuestion(q)}
@@ -371,6 +395,7 @@ export default function AdminManagerTab({
   const [qStatus, setQStatus] = useState("todas");
   const [qPlataforma, setQPlataforma] = useState<PlataformaFiltro>("todas");
   const [qOrdemFilter, setQOrdemFilter] = useState<"todas" | "com_ordem" | "sem_ordem">("todas");
+  const [qAjusteFilter, setQAjusteFilter] = useState<"todas" | "ajuste" | "normais">("todas");
   const [qSort, setQSort] = useState<"id_desc" | "id_asc" | "ordem_asc" | "prova_asc" | "banca_asc">("id_desc");
   const [qPage, setQPage] = useState(1);
   const PAGE_SIZE = 40;
@@ -386,6 +411,7 @@ export default function AdminManagerTab({
   const [bulkAno, setBulkAno] = useState("");
   const [bulkDificuldade, setBulkDificuldade] = useState("");
   const [bulkStatus, setBulkStatus] = useState("");
+  const [bulkAjuste, setBulkAjuste] = useState<"" | "marcar" | "desmarcar">("");
   const [bulkOrgId, setBulkOrgId] = useState("__keep__");
   const [bulkStartOrdem, setBulkStartOrdem] = useState("1");
 
@@ -462,6 +488,8 @@ export default function AdminManagerTab({
       const ord = getOrdemNum(q);
       if (qOrdemFilter === "com_ordem" && ord === null) return false;
       if (qOrdemFilter === "sem_ordem" && ord !== null) return false;
+      if (qAjusteFilter === "ajuste" && !isQuestaoAjuste(q)) return false;
+      if (qAjusteFilter === "normais" && isQuestaoAjuste(q)) return false;
 
       if (term) {
         const hay = questionSearchIndex.get(String(q.id));
@@ -496,8 +524,14 @@ export default function AdminManagerTab({
     qStatus,
     qPlataforma,
     qOrdemFilter,
+    qAjusteFilter,
     qSort,
   ]);
+
+  const ajusteCount = useMemo(
+    () => questions.reduce((acc, q) => acc + (isQuestaoAjuste(q) ? 1 : 0), 0),
+    [questions]
+  );
 
   const totalPages = Math.max(1, Math.ceil(filteredQuestions.length / PAGE_SIZE));
   const safePage = Math.min(qPage, totalPages);
@@ -603,7 +637,7 @@ export default function AdminManagerTab({
 
   const handleBulkApply = async () => {
     if (selectedIds.size === 0) return;
-    const payload: Record<string, string | number | null> = {};
+    const payload: Record<string, string | number | boolean | null> = {};
     const localPatch: Partial<BancoQuestion> = {};
     if (bulkProva.trim()) {
       payload.PROVA = bulkProva.trim();
@@ -639,6 +673,15 @@ export default function AdminManagerTab({
       payload.Status = stVal;
       localPatch.status = stVal ?? undefined;
     }
+    if (bulkAjuste) {
+      const nextAj = bulkAjuste === "marcar";
+      const ts = nextAj ? new Date().toISOString() : null;
+      payload.Ajuste = nextAj;
+      payload.Ajuste_em = ts;
+      localPatch.ajuste = nextAj;
+      localPatch.Ajuste = nextAj;
+      localPatch.ajuste_em = ts;
+    }
     if (bulkOrgId !== "__keep__") {
       payload.organizacao_id = bulkOrgId || null;
       localPatch.organizacao_id = bulkOrgId || undefined;
@@ -668,9 +711,53 @@ export default function AdminManagerTab({
     setBulkAno("");
     setBulkDificuldade("");
     setBulkStatus("");
+    setBulkAjuste("");
     setBulkOrgId("__keep__");
     applyLocalPatch(ids.map((id) => ({ id, patch: localPatch })));
   };
+
+  const handleToggleAjusteRow = useCallback(
+    async (q: BancoQuestion) => {
+      const nextAjuste = !isQuestaoAjuste(q);
+      const ts = nextAjuste ? new Date().toISOString() : null;
+      const err = await updateQuestaoByIds([q.id], {
+        Ajuste: nextAjuste,
+        Ajuste_em: ts,
+      });
+      if (err) {
+        const needsSql = /Ajuste/i.test(err) && /(column|could not find)/i.test(err);
+        showToast(
+          "error",
+          needsSql
+            ? "Coluna 'Ajuste' não encontrada no banco. Clique em 'SQL Ajuste' e execute no Supabase."
+            : `Erro ao alterar ajuste: ${err}`
+        );
+        return;
+      }
+      applyLocalPatch([
+        {
+          id: q.id,
+          patch: { ajuste: nextAjuste, Ajuste: nextAjuste, ajuste_em: ts },
+        },
+      ]);
+      showToast(
+        "success",
+        nextAjuste
+          ? `Questão #${q.id} marcada como Ajuste.`
+          : `Marcação de Ajuste removida da questão #${q.id}.`
+      );
+    },
+    [applyLocalPatch, showToast]
+  );
+
+  const handleCopyAjusteSql = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(AJUSTE_SQL_MIGRATION);
+      showToast("success", "SQL da coluna Ajuste copiado para a área de transferência!");
+    } catch {
+      showToast("error", "Não foi possível copiar automaticamente. Veja o arquivo setup_questao_ajuste.sql.");
+    }
+  }, [showToast]);
 
   const handleBulkRenumberOrdem = async () => {
     if (selectedQuestoesArray.length === 0) return;
@@ -1777,6 +1864,33 @@ CREATE POLICY "Permitir insercao e remocao de notion_blocks" ON public.notion_bl
 
                 <button
                   type="button"
+                  onClick={() => {
+                    setQAjusteFilter((prev) => (prev === "ajuste" ? "todas" : "ajuste"));
+                    setQPage(1);
+                  }}
+                  className={`px-3 py-2 rounded-lg border text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                    qAjusteFilter === "ajuste"
+                      ? "bg-amber-500/20 border-amber-400/40 text-amber-200"
+                      : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-slate-300"
+                  }`}
+                  title="Filtrar questões marcadas para Ajuste"
+                >
+                  <Wrench size={13} />
+                  <span>Em ajuste ({ajusteCount})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyAjusteSql()}
+                  className="px-3 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  title="Copiar script SQL para adicionar a coluna Ajuste no Supabase"
+                >
+                  <Database size={13} />
+                  <span>SQL Ajuste</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={onRefreshQuestions}
                   className="px-3 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 text-xs flex items-center gap-1.5 transition-colors"
                   title="Recarregar questões do banco"
@@ -1900,6 +2014,20 @@ CREATE POLICY "Permitir insercao e remocao de notion_blocks" ON public.notion_bl
                 <option value="todas">Ordem: Todas</option>
                 <option value="com_ordem">Com Ordem</option>
                 <option value="sem_ordem">Sem Ordem</option>
+              </select>
+
+              <select
+                value={qAjusteFilter}
+                onChange={(e) => {
+                  setQAjusteFilter(e.target.value as "todas" | "ajuste" | "normais");
+                  setQPage(1);
+                }}
+                aria-label="Filtrar por Ajuste"
+                className="bg-[#141414] border border-white/[0.07] rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none"
+              >
+                <option value="todas">Ajuste: Todos</option>
+                <option value="ajuste">Em Ajuste ({ajusteCount})</option>
+                <option value="normais">Sem Ajuste</option>
               </select>
 
               <select
@@ -2093,6 +2221,15 @@ CREATE POLICY "Permitir insercao e remocao de notion_blocks" ON public.notion_bl
                     <option value="__clear__">Limpar status</option>
                   </select>
                   <select
+                    value={bulkAjuste}
+                    onChange={(e) => setBulkAjuste(e.target.value as "" | "marcar" | "desmarcar")}
+                    className="bg-[#242424] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-slate-300"
+                  >
+                    <option value="">Ajuste (manter)</option>
+                    <option value="marcar">Marcar como Ajuste</option>
+                    <option value="desmarcar">Remover Ajuste</option>
+                  </select>
+                  <select
                     value={bulkOrgId}
                     onChange={(e) => setBulkOrgId(e.target.value)}
                     className="bg-[#242424] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-slate-300"
@@ -2170,6 +2307,12 @@ CREATE POLICY "Permitir insercao e remocao de notion_blocks" ON public.notion_bl
                                   {q.dificuldade || q.status}
                                 </span>
                               ) : null}
+                              {isQuestaoAjuste(q) && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-normal text-amber-300 bg-amber-500/15 border border-amber-500/30">
+                                  <Wrench size={10} />
+                                  Ajuste
+                                </span>
+                              )}
                             </div>
 
                             <div className="text-xs text-slate-200 font-normal break-words">
@@ -2224,6 +2367,18 @@ CREATE POLICY "Permitir insercao e remocao de notion_blocks" ON public.notion_bl
                         </div>
 
                         <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleAjusteRow(q)}
+                            title={isQuestaoAjuste(q) ? "Remover marcação de Ajuste" : "Marcar como Ajuste"}
+                            className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg border transition-colors ${
+                              isQuestaoAjuste(q)
+                                ? "bg-amber-500/15 border-amber-500/35 text-amber-300"
+                                : "bg-white/[0.04] border-white/[0.08] text-slate-300 hover:text-amber-300"
+                            }`}
+                          >
+                            <Wrench size={14} />
+                          </button>
                           <button
                             type="button"
                             onClick={() => onEditQuestion(q)}
@@ -2321,6 +2476,7 @@ CREATE POLICY "Permitir insercao e remocao de notion_blocks" ON public.notion_bl
                           onDraftChange={handleDraftOrdemChange}
                           onSaveInlineOrdem={(item) => void handleSaveInlineOrdem(item)}
                           onEditQuestion={onEditQuestion}
+                          onToggleAjuste={(item) => void handleToggleAjusteRow(item)}
                           onDuplicateQuestion={(item) => void handleDuplicateQuestion(item)}
                           onOpenResolverSingle={handleOpenResolverFromRow}
                           onRequestDelete={handleRequestDeleteRow}
