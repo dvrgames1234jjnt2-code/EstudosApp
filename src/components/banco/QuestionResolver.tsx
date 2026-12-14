@@ -28,6 +28,7 @@ import {
   Tag,
   Wrench,
   Copy,
+  Smartphone,
 } from "lucide-react";
 import { PrintSimuladoModal } from "./PrintSimuladoModal";
 import type { BancoQuestion } from "./QuestionsTable";
@@ -372,6 +373,47 @@ function openExternalQuestionWindow(rawUrl: string) {
   openViaAnchor(safeUrl, true);
 }
 
+function openInQconcursosApp(rawUrl: string) {
+  const safeUrl = rawUrl.trim();
+  if (!/^https?:\/\//i.test(safeUrl)) return;
+
+  const openViaAnchor = (href: string, newTab: boolean) => {
+    const anchor = document.createElement("a");
+    anchor.href = href;
+    if (newTab) {
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+    }
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  };
+
+  try {
+    const ua = navigator.userAgent || "";
+    const isAndroid = /Android/i.test(ua);
+    if (isAndroid) {
+      const parsed = new URL(safeUrl);
+      const scheme = parsed.protocol.replace(":", "");
+      const noScheme = safeUrl.replace(/^https?:\/\//i, "");
+      const intentUrl = `intent://${noScheme}#Intent;action=android.intent.action.VIEW;scheme=${scheme};package=com.qconcursos.app;S.browser_fallback_url=${encodeURIComponent(
+        safeUrl
+      )};end`;
+      openViaAnchor(intentUrl, false);
+      return;
+    }
+
+    const win = window.open(safeUrl, "_blank", "noopener,noreferrer");
+    if (!win) {
+      openViaAnchor(safeUrl, true);
+    }
+    return;
+  } catch {
+    openViaAnchor(safeUrl, true);
+  }
+}
+
 interface SwipeableOptionRowProps {
   letter: string;
   text: string;
@@ -696,11 +738,15 @@ const QuestionResolver = memo(function QuestionResolver({
   const [savingClassification, setSavingClassification] = useState(false);
   const historyRef = useRef<HTMLDivElement>(null);
 
-  const targetQconcursosUrl =
-    question.link ||
-    (question.ID_Qconcursos
-      ? `https://www.qconcursos.com/questoes-de-concursos/questoes?q=${question.ID_Qconcursos}`
-      : null);
+  const cleanIdq = String(question.ID_Qconcursos || getQuestionIds(question).idq || "").trim();
+  const qconcursosFallbackUrl = cleanIdq
+    ? `https://www.qconcursos.com/questoes-de-concursos/questoes?q=${encodeURIComponent(cleanIdq)}`
+    : null;
+  const targetQconcursosUrl = question.link || qconcursosFallbackUrl;
+  const qconcursosAppUrl =
+    question.link && /qconcursos\.com/i.test(question.link)
+      ? question.link
+      : qconcursosFallbackUrl;
 
   useEffect(() => {
     setSelectedOption(null);
@@ -1179,16 +1225,27 @@ const QuestionResolver = memo(function QuestionResolver({
                 <button
                   type="button"
                   onClick={() => openExternalQuestionWindow(targetQconcursosUrl)}
-                  title="Abrir questão original em nova janela ao lado"
+                  title="Abrir questão no navegador (nova janela ao lado ou aba)"
                   className="h-8 px-2.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3] text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Columns2 size={13} />
-                  <span>Abrir ao lado</span>
+                  <span>Navegador</span>
                 </button>
+                {qconcursosAppUrl && (
+                  <button
+                    type="button"
+                    onClick={() => openInQconcursosApp(qconcursosAppUrl)}
+                    title="Abrir questão no aplicativo QConcursos"
+                    className="h-8 px-2.5 rounded-lg border border-amber-400/25 bg-amber-500/[0.08] hover:bg-amber-500/[0.15] text-amber-200 hover:text-amber-100 text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Smartphone size={13} />
+                    <span>App QConcursos</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setInAppSplit((v) => !v)}
-                  title="Abrir questão pelo aplicativo (painel integrado)"
+                  title="Abrir painel integrado lado a lado"
                   className={`h-8 px-2.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                     inAppSplit
                       ? "border-blue-400/40 bg-blue-500/15 text-blue-200"
@@ -1196,7 +1253,7 @@ const QuestionResolver = memo(function QuestionResolver({
                   }`}
                 >
                   <PanelRight size={13} />
-                  <span>No app</span>
+                  <span>Dividir tela</span>
                 </button>
               </>
             )}
@@ -1426,36 +1483,43 @@ const QuestionResolver = memo(function QuestionResolver({
                     {platformIds.join(" · ")}
                   </span>
                 )}
-                {question.link && (
+                {(question.link || qconcursosAppUrl) && (
                   <>
                     {(temaLabel || platformIds.length > 0) && (
                       <span aria-hidden="true" className="text-slate-600">·</span>
                     )}
-                    <a
-                      href={question.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        openExternalQuestionWindow(question.link!);
-                      }}
-                      className="inline-flex items-center gap-1 text-[12px] font-normal text-blue-300/90 hover:text-blue-300 transition-colors whitespace-nowrap"
-                      title="Abrir questão original em nova janela ao lado"
-                    >
-                      <span>Ver original</span>
-                      <ExternalLink size={11} />
-                    </a>
-                    <span aria-hidden="true" className="text-slate-600">·</span>
-                    <a
-                      href={question.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[12px] font-normal text-[#9FA7B5] hover:text-[#D5DAE3] transition-colors whitespace-nowrap"
-                      title="Abrir link diretamente pelo aplicativo"
-                    >
-                      <span>Abrir no app</span>
-                      <PanelRight size={11} />
-                    </a>
+                    {targetQconcursosUrl && (
+                      <a
+                        href={targetQconcursosUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          openExternalQuestionWindow(targetQconcursosUrl);
+                        }}
+                        className="inline-flex items-center gap-1 text-[12px] font-normal text-blue-300/90 hover:text-blue-300 transition-colors whitespace-nowrap"
+                        title="Abrir questão no navegador"
+                      >
+                        <span>Ver no navegador</span>
+                        <ExternalLink size={11} />
+                      </a>
+                    )}
+                    {qconcursosAppUrl && (
+                      <>
+                        {targetQconcursosUrl && (
+                          <span aria-hidden="true" className="text-slate-600">·</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openInQconcursosApp(qconcursosAppUrl)}
+                          className="inline-flex items-center gap-1 text-[12px] font-normal text-amber-300/90 hover:text-amber-200 transition-colors whitespace-nowrap cursor-pointer"
+                          title="Abrir diretamente no aplicativo do QConcursos"
+                        >
+                          <Smartphone size={11} />
+                          <span>App QConcursos</span>
+                        </button>
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -1827,29 +1891,30 @@ const QuestionResolver = memo(function QuestionResolver({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                <a
-                  href={targetQconcursosUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Abrir diretamente pelo aplicativo"
-                  className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-blue-300 hover:text-blue-200 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/25 transition-colors whitespace-nowrap"
-                >
-                  <PanelRight size={11} />
-                  <span className="hidden sm:inline">Abrir no app</span>
-                </a>
+                {qconcursosAppUrl && (
+                  <button
+                    type="button"
+                    onClick={() => openInQconcursosApp(qconcursosAppUrl)}
+                    title="Abrir no aplicativo QConcursos"
+                    className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-amber-200 hover:text-amber-100 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Smartphone size={11} />
+                    <span className="hidden sm:inline">App QConcursos</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openExternalQuestionWindow(targetQconcursosUrl)}
-                  title="Abrir em nova janela ao lado"
+                  title="Abrir no navegador em nova janela ao lado"
                   className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-slate-300 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <ExternalLink size={11} />
-                  <span className="hidden sm:inline">Nova janela</span>
+                  <span className="hidden sm:inline">Navegador</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setInAppSplit(false)}
-                  title="Fechar painel no aplicativo"
+                  title="Fechar painel dividido"
                   className="p-1.5 rounded text-slate-400 hover:text-rose-300 hover:bg-white/[0.06] transition-colors cursor-pointer"
                 >
                   <X size={13} />
@@ -1859,7 +1924,7 @@ const QuestionResolver = memo(function QuestionResolver({
 
             <div className="px-3.5 py-1.5 bg-white/[0.02] border-b border-white/[0.06] text-[11px] text-[#9FA7B5]">
               <span className="truncate block">
-                Se o site bloquear o quadro interno, use Abrir no app ou Nova janela acima.
+                Se o site bloquear o quadro interno, use App QConcursos ou Navegador acima.
               </span>
             </div>
 

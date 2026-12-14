@@ -19,7 +19,6 @@ import {
   RotateCcw,
   Flame,
   Printer,
-  Target,
   ClipboardList,
   BookMarked,
   CheckCheck,
@@ -32,7 +31,6 @@ import {
   LogOut,
   KeyRound,
   Check,
-  Home,
   CalendarClock,
   ShieldCheck,
 } from "lucide-react";
@@ -120,7 +118,6 @@ import { PWAInstallButton } from "../../components/PWAInstallButton";
 import { getClientAuthHeaders } from "../../lib/clientAuth";
 import { openLgpdPrivacyPortal } from "../../components/LgpdPrivacyCenter";
 
-const QuestionsTable = dynamic(() => import("../../components/banco/QuestionsTable"), { ssr: false });
 const QuestionResolver = dynamic(() => import("../../components/banco/QuestionResolver"), { ssr: false });
 const StudyPlannerTab = dynamic(() => import("../../components/banco/StudyPlannerTab"), { ssr: false });
 const FixationDashboardView = dynamic(() => import("../../components/fixacao/FixationDashboardView"), { ssr: false });
@@ -168,7 +165,7 @@ export interface QuestionStats {
 /** Mapa questao_id → stats (derivado do histórico completo) */
 type UserAnswers = Record<string, QuestionStats>;
 
-type ActiveTab = "inicio" | "banco" | "planejamento" | "resolver" | "simulados" | "fixacao" | "notion" | "flashcards" | "cadernos" | "verificador" | "admin";
+type ActiveTab = "inicio" | "planejamento" | "resolver" | "simulados" | "fixacao" | "notion" | "flashcards" | "cadernos" | "verificador" | "admin";
 
 // ──────────────────────────────────────────────
 // Helpers
@@ -316,12 +313,10 @@ export default function BancoPage() {
   const [userDifficulties, setUserDifficulties] = useState<Map<string, string>>(new Map());
 
   // UI
-  const [activeTab, setActiveTab]   = useState<ActiveTab>("inicio");
+  const [activeTab, setActiveTab]   = useState<ActiveTab>("planejamento");
   const [selectedQuestion, setSelectedQuestion] = useState<BancoQuestion | null>(null);
   const [resolverQueue, setResolverQueue] = useState<BancoQuestion[]>([]);
   const [resolverIndex, setResolverIndex] = useState(0);
-  // Última lista filtrada pela tabela do Banco — usada como fila quando o usuário entra no resolver via filtro
-  const [filteredQuestions, setFilteredQuestions] = useState<BancoQuestion[]>([]);
   const [isSaving, setIsSaving]     = useState(false);
   const [selectedSimulado, setSelectedSimulado] = useState<string | null>(null);
   const [isAdmin, setIsAdmin]       = useState(false);
@@ -2071,51 +2066,6 @@ export default function BancoPage() {
   }, [user, fetchUserAnswers, fetchDuvidas, fetchUserDifficulties]);
 
   // ── Selecionar questão ────────────────────
-  const handleFilteredQuestionsChange = useCallback((filtered: BancoQuestion[]) => {
-    setFilteredQuestions(prev => {
-      if (
-        prev.length === filtered.length &&
-        prev[0]?.id === filtered[0]?.id &&
-        prev[prev.length - 1]?.id === filtered[filtered.length - 1]?.id
-      ) {
-        return prev;
-      }
-      return filtered;
-    });
-    setResolverQueue(prev => {
-      if (
-        prev.length === filtered.length &&
-        prev[0]?.id === filtered[0]?.id &&
-        prev[prev.length - 1]?.id === filtered[filtered.length - 1]?.id
-      ) {
-        return prev;
-      }
-      return filtered;
-    });
-  }, []);
-
-  const handleSelectQuestion = (q: BancoQuestion, filteredList?: BancoQuestion[]) => {
-    if (isSupabaseConfigured && !user) { setShowAuthModal(true); return; }
-    // Prioridade: filteredList passada pelo clique > filteredQuestions do filtro ativo > resolverQueue > todas as questões
-    const queueToUse = (filteredList && filteredList.length > 0)
-      ? filteredList
-      : (filteredQuestions.length > 0 ? filteredQuestions : (resolverQueue.length > 0 ? resolverQueue : questions));
-    setResolverQueue(queueToUse);
-    const idx = queueToUse.findIndex(x => x.id === q.id);
-    setResolverIndex(idx >= 0 ? idx : 0);
-    setSelectedQuestion(q);
-    setActiveTab("resolver");
-  };
-
-  const handleGenerateTest = (qs: BancoQuestion[]) => {
-    if (isSupabaseConfigured && !user) { setShowAuthModal(true); return; }
-    if (qs.length === 0) return;
-    setResolverQueue(qs);
-    setResolverIndex(0);
-    setSelectedQuestion(qs[0]);
-    setActiveTab("resolver");
-  };
-
   // ── Salvar resposta no historico_respostas (com fallback e feedback claro) ─
   const handleAnswer = async (
     questionId: any,
@@ -2531,7 +2481,6 @@ export default function BancoPage() {
         });
 
       setQuestions(applyPatch);
-      setFilteredQuestions(applyPatch);
       setResolverQueue(applyPatch);
       setSelectedQuestion((prev) => {
         if (!prev) return null;
@@ -2547,7 +2496,6 @@ export default function BancoPage() {
     const removed = new Set(ids.map((id) => String(id)));
     const keep = (list: BancoQuestion[]) => list.filter((q) => !removed.has(String(q.id)));
     setQuestions(keep);
-    setFilteredQuestions(keep);
     setResolverQueue(keep);
     setSelectedQuestion((prev) => (prev && removed.has(String(prev.id)) ? null : prev));
   }, []);
@@ -2653,33 +2601,6 @@ export default function BancoPage() {
     user?.email?.split("@")[0] ||
     "Estudante";
 
-  // QuestionsTable usa { isCorrect, outcome, answer, timestamp, lastClassification } — extraímos da última resposta
-  const tableAnswers: Record<
-    string,
-    {
-      isCorrect: boolean;
-      outcome?: "acerto" | "erro" | "nao_sei";
-      answer: string;
-      timestamp: number;
-      lastClassification?: string | null;
-    }
-  > = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(userAnswers).map(([k, v]) => [
-          k,
-          {
-            isCorrect: v.isCorrect,
-            outcome: v.outcome,
-            answer: v.lastAnswer,
-            timestamp: v.timestamp,
-            lastClassification: v.lastClassification ?? null,
-          },
-        ])
-      ),
-    [userAnswers]
-  );
-
   const personalizedQuestions = useMemo(
     () =>
       questions.map((q) => {
@@ -2729,7 +2650,7 @@ export default function BancoPage() {
 
   const ADMIN_ONLY_TABS: ActiveTab[] = ["flashcards", "verificador", "admin"];
   const effectiveTab: ActiveTab =
-    !isAdmin && ADMIN_ONLY_TABS.includes(activeTab) ? "inicio" : activeTab;
+    !isAdmin && ADMIN_ONLY_TABS.includes(activeTab) ? "planejamento" : activeTab;
 
   useEffect(() => {
     if (!navMenuOpen) return;
@@ -2742,8 +2663,6 @@ export default function BancoPage() {
 
   const navTabs = useMemo(
     () => [
-      { id: "inicio" as ActiveTab, icon: Home, label: "Início" },
-      { id: "banco" as ActiveTab, icon: Target, label: "Questões", count: questions.length },
       { id: "planejamento" as ActiveTab, icon: CalendarClock, label: "Planejamento" },
       { id: "resolver" as ActiveTab, icon: Layers, label: "Questão Ativa", badge: selectedQuestion ? "●" : null },
       { id: "simulados" as ActiveTab, icon: ClipboardList, label: "Simulados", count: provasDisponiveis.length },
@@ -2757,7 +2676,7 @@ export default function BancoPage() {
           ]
         : []),
     ],
-    [isAdmin, provasDisponiveis.length, questions.length, selectedQuestion]
+    [isAdmin, provasDisponiveis.length, selectedQuestion]
   );
 
   const currentTabMeta = navTabs.find((t) => t.id === effectiveTab);
@@ -3213,7 +3132,7 @@ export default function BancoPage() {
 
         {/* Main */}
         <main className="flex-1 min-w-0 w-full max-w-none px-2.5 sm:px-4 lg:px-5 py-3 overflow-x-clip">
-          {/* ── INÍCIO ── */}
+          {/* ── INÍCIO (oculta) ── */}
           {effectiveTab === "inicio" && (
             <HomeDashboardTab
               userName={displayName}
@@ -3226,7 +3145,7 @@ export default function BancoPage() {
                 setAuthInitialStep("signin");
                 setShowAuthModal(true);
               }}
-              onGoToQuestoes={() => setActiveTab("banco")}
+              onGoToQuestoes={() => setActiveTab("cadernos")}
               onGoToPlanner={() => setActiveTab("planejamento")}
               onGoToFlashcards={isAdmin ? () => setActiveTab("flashcards") : undefined}
             />
@@ -3273,72 +3192,6 @@ export default function BancoPage() {
               }}
               onSharedBundleChange={handleSharedPlannerBundleChange}
             />
-          )}
-
-          {/* ── BANCO ── */}
-          {effectiveTab === "banco" && (
-            <div>
-              {loadingQuestions && questions.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-32 gap-6">
-                  <Loader2 className="w-10 h-10 text-blue-600 animate-spin" />
-                  <p className="text-[10px] font-black uppercase tracking-[0.4em] text-slate-500">
-                    Carregando Banco de Questões...
-                  </p>
-                </div>
-              ) : questionsError && questions.length === 0 ? (
-                <div className="max-w-lg mx-auto my-20 rounded-2xl border border-rose-500/25 bg-rose-500/10 p-6 text-center space-y-4">
-                  <p className="text-sm font-medium text-rose-200">
-                    Não foi possível carregar o Banco de Questões.
-                  </p>
-                  <p className="text-xs text-rose-300/80">{questionsError}</p>
-                  <button
-                    type="button"
-                    onClick={() => void fetchQuestions()}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors"
-                  >
-                    <RefreshCw size={13} />
-                    Tentar novamente
-                  </button>
-                </div>
-              ) : (
-                <>
-                  {/* Banner suave para usuário não logado */}
-                  {isSupabaseConfigured && !user && !loadingUser && (
-                    <div className="mb-4 flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-blue-600/10 border border-blue-500/20">
-                      <div className="flex items-center gap-2.5">
-                        <Lock size={14} className="text-blue-400 shrink-0" />
-                        <p className="text-xs text-slate-300">
-                          Entre com e-mail, senha ou código para salvar seu progresso e histórico.
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => {
-                          setAuthInitialStep("signin");
-                          setShowAuthModal(true);
-                        }}
-                        className="shrink-0 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors"
-                      >
-                        Entrar
-                      </button>
-                    </div>
-                  )}
-                  <QuestionsTable
-                    questions={personalizedQuestions}
-                    userAnswers={tableAnswers}
-                    duvidas={duvidas}
-                    userDifficulties={userDifficulties}
-                    onChangeUserDifficulty={handleChangeUserDifficulty}
-                    onToggleDuvida={handleToggleDuvida}
-                    onSelect={handleSelectQuestion}
-                    onGenerateTest={handleGenerateTest}
-                    onFilteredQuestionsChange={handleFilteredQuestionsChange}
-                    isAdmin={isAdmin}
-                    onRefresh={() => fetchQuestions(true)}
-                    onEdit={(q) => setEditingQuestion(q)}
-                  />
-                </>
-              )}
-            </div>
           )}
 
           {/* ── RESOLVER ── */}
@@ -3531,7 +3384,7 @@ export default function BancoPage() {
       <PrintSimuladoModal
         isOpen={showGlobalPrintModal}
         onClose={() => setShowGlobalPrintModal(false)}
-        questions={filteredQuestions.length > 0 ? filteredQuestions : questions}
+        questions={questions}
         title="SIMULADO BANCO DE QUESTÕES"
         subTitle="Estação de Treinamento — Todas as Questões"
       />
@@ -3544,7 +3397,6 @@ export default function BancoPage() {
           orgNodes={orgNodes}
           onSuccess={(updated) => {
             setQuestions((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-            setFilteredQuestions((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
             setResolverQueue((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
             setSelectedQuestion((prev) => (prev && prev.id === updated.id ? updated : prev));
             void fetchQuestions(true);

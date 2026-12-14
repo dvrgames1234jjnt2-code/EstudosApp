@@ -42,8 +42,44 @@ import penguinRevisaoImg from '@/assets/images/penguin_block_revisao_17965707942
 import penguinEstudoImg from '@/assets/images/penguin_block_estudo_1796570794845.jpg';
 import penguinQuestoesImg from '@/assets/images/penguin_block_questoes_1796570795926.jpg';
 import penguinRetomadaImg from '@/assets/images/penguin_block_retomada_1796570796340.jpg';
-import penguinFolderImg from '@/assets/images/penguin_folder_organizer_1796581838006.jpg';
 import StudyActivityFormModal from './StudyActivityFormModal';
+
+function ActivityTreeBranchItem({
+  isFirst = false,
+  isLast = false,
+  elbowCenterPx = 18,
+  lineCls = 'border-white/[0.14]',
+  stemCls = 'bg-white/[0.14]',
+  children,
+}: {
+  isFirst?: boolean;
+  isLast?: boolean;
+  elbowCenterPx?: number;
+  lineCls?: string;
+  stemCls?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="relative pl-5 sm:pl-6">
+      <span
+        aria-hidden="true"
+        style={{
+          top: isFirst ? '-6px' : '0px',
+          height: isFirst ? `${elbowCenterPx + 6}px` : `${elbowCenterPx}px`,
+        }}
+        className={`pointer-events-none absolute left-2 sm:left-2.5 w-3 sm:w-3.5 border-l border-b ${lineCls} rounded-bl-lg`}
+      />
+      {!isLast && (
+        <span
+          aria-hidden="true"
+          style={{ top: `${elbowCenterPx}px` }}
+          className={`pointer-events-none absolute left-2 sm:left-2.5 -bottom-1.5 w-px ${stemCls}`}
+        />
+      )}
+      {children}
+    </div>
+  );
+}
 
 function shiftLocalDateKey(baseDateKey: string, deltaDays: number): string {
   const parts = baseDateKey.split('-').map(Number);
@@ -475,6 +511,65 @@ export default function StudyExecutionAndHistoryView({
       count: filteredActivities.length,
     };
   }, [filteredActivities, completedActivities, plannedActivities]);
+
+  const activeChartDateKey = isSingleDay ? dateFrom : todayKey;
+  const activeChartDateLabel = isSingleDay ? singleDayLabel : 'Hoje';
+
+  const daySituation = useMemo(() => {
+    const byBlock: Record<
+      StudyBlockType,
+      { planned: number; completed: number; seconds: number }
+    > = {
+      revisao: { planned: 0, completed: 0, seconds: 0 },
+      estudo: { planned: 0, completed: 0, seconds: 0 },
+      questoes: { planned: 0, completed: 0, seconds: 0 },
+      retomada: { planned: 0, completed: 0, seconds: 0 },
+    };
+
+    let plannedCount = 0;
+    let completedCount = 0;
+    let studiedSeconds = 0;
+
+    for (const act of activities) {
+      if (historyDiscFilter !== 'all' && act.disciplineId !== historyDiscFilter) continue;
+      if (historyBlockFilter !== 'all' && !activityHasBlock(act, historyBlockFilter)) continue;
+
+      const isCompletedOnDay = act.actualDate === activeChartDateKey;
+      const isPlannedOnDay = !act.actualDate && act.plannedDate === activeChartDateKey;
+      if (!isCompletedOnDay && !isPlannedOnDay) continue;
+
+      const block = act.blockType;
+      if (isCompletedOnDay) {
+        completedCount += 1;
+        const sec = Math.max(0, act.durationSeconds || 0);
+        studiedSeconds += sec;
+        byBlock[block].completed += 1;
+        byBlock[block].seconds += sec;
+      } else {
+        plannedCount += 1;
+        byBlock[block].planned += 1;
+      }
+    }
+
+    const totalCount = plannedCount + completedCount;
+    const completionPct =
+      totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+
+    const maxBlockTotal = Math.max(
+      1,
+      ...STUDY_BLOCK_OPTIONS.map((b) => byBlock[b.id].planned + byBlock[b.id].completed)
+    );
+
+    return {
+      plannedCount,
+      completedCount,
+      totalCount,
+      completionPct,
+      studiedSeconds,
+      byBlock,
+      maxBlockTotal,
+    };
+  }, [activities, activeChartDateKey, historyDiscFilter, historyBlockFilter]);
 
   const topicAnalytics = useMemo(() => {
     const genericNames = new Set([
@@ -1037,20 +1132,12 @@ export default function StudyExecutionAndHistoryView({
 
       {/* ── PASTAS & HISTÓRICO DE ATIVIDADES (ESTILO CADERNOS) ── */}
       <section className="rounded-xl bg-[#1c1d21] border border-[#2b2d34] p-5 sm:p-6 space-y-5">
-        {/* Cabeçalho com Pinguim em destaque */}
+        {/* Cabeçalho limpo sem imagem */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border border-white/[0.09] bg-[#141519] shadow-lg shrink-0">
-              <img
-                src={penguinFolderImg.src}
-                alt="Pinguim organizando pastas de estudo"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-center"
-              />
-            </div>
+          <div className="flex items-center gap-3 min-w-0">
             <div className="min-w-0 space-y-1">
               <h3 className="text-lg sm:text-[20px] font-medium tracking-[-0.015em] text-[#eef0f4] flex items-center gap-2.5">
-                <FolderTree size={18} className="text-[#cbb086] shrink-0" />
+                <FolderTree size={18} className="text-amber-400 shrink-0" />
                 <span>Atividades</span>
               </h3>
               <p className="text-[13px] font-normal text-[#949ba8] tabular-nums">
@@ -1486,9 +1573,173 @@ export default function StudyExecutionAndHistoryView({
           </div>
         </div>
 
+        {/* ── GRÁFICO DA SITUAÇÃO DO DIA ── */}
+        {(() => {
+          const radius = 34;
+          const circumference = 2 * Math.PI * radius;
+          const completedLen =
+            daySituation.totalCount > 0
+              ? (daySituation.completedCount / daySituation.totalCount) * circumference
+              : 0;
+          const plannedLen =
+            daySituation.totalCount > 0
+              ? (daySituation.plannedCount / daySituation.totalCount) * circumference
+              : 0;
+
+          return (
+            <div className="rounded-xl bg-[#15161a] border border-white/[0.07] p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <BarChart3 size={15} className="text-emerald-400 shrink-0" />
+                  <h4 className="text-[13.5px] font-medium text-[#eef0f4] truncate">
+                    Situação do dia ·{' '}
+                    <span className="text-[#cbb086] font-normal">{activeChartDateLabel}</span>
+                  </h4>
+                </div>
+                <div className="flex items-center gap-3 text-[11px] text-slate-400 tabular-nums">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                    <span>Realizadas ({daySituation.completedCount})</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-amber-400" />
+                    <span>Programadas ({daySituation.plannedCount})</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-4 items-center">
+                {/* Donut de progresso do dia */}
+                <div className="flex items-center gap-4">
+                  <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
+                    <svg viewBox="0 0 88 88" className="w-full h-full -rotate-90">
+                      <circle
+                        cx="44"
+                        cy="44"
+                        r={radius}
+                        fill="none"
+                        stroke="rgba(255,255,255,0.07)"
+                        strokeWidth="8"
+                      />
+                      {daySituation.plannedCount > 0 && (
+                        <circle
+                          cx="44"
+                          cy="44"
+                          r={radius}
+                          fill="none"
+                          stroke="#fbbf24"
+                          strokeWidth="8"
+                          strokeDasharray={`${plannedLen} ${circumference}`}
+                          strokeDashoffset={-completedLen}
+                          strokeLinecap="butt"
+                        />
+                      )}
+                      {daySituation.completedCount > 0 && (
+                        <circle
+                          cx="44"
+                          cy="44"
+                          r={radius}
+                          fill="none"
+                          stroke="#34d399"
+                          strokeWidth="8"
+                          strokeDasharray={`${completedLen} ${circumference}`}
+                          strokeLinecap="round"
+                        />
+                      )}
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                      <span className="text-[17px] font-semibold text-white tabular-nums leading-none">
+                        {daySituation.completionPct}%
+                      </span>
+                      <span className="text-[10px] text-slate-400 tabular-nums mt-0.5">
+                        {daySituation.completedCount}/{daySituation.totalCount}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wider text-slate-500">
+                        Concluído
+                      </p>
+                      <p className="text-[14px] font-medium text-emerald-300 tabular-nums">
+                        {daySituation.completedCount}{' '}
+                        {daySituation.completedCount === 1 ? 'atividade' : 'atividades'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] uppercase tracking-wider text-slate-500">
+                        Pendente
+                      </p>
+                      <p className="text-[13px] font-normal text-amber-300 tabular-nums">
+                        {daySituation.plannedCount}{' '}
+                        {daySituation.plannedCount === 1 ? 'programada' : 'programadas'}
+                      </p>
+                    </div>
+                    {daySituation.studiedSeconds > 0 && (
+                      <p className="text-[11.5px] font-mono text-slate-300 tabular-nums pt-0.5">
+                        {formatDurationSeconds(daySituation.studiedSeconds)} hoje
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Gráfico de barras por bloco de estudo no dia */}
+                <div className="space-y-2">
+                  {STUDY_BLOCK_OPTIONS.map((opt) => {
+                    const stats = daySituation.byBlock[opt.id];
+                    const blockTotal = stats.planned + stats.completed;
+                    const completedWidthPct =
+                      daySituation.maxBlockTotal > 0
+                        ? (stats.completed / daySituation.maxBlockTotal) * 100
+                        : 0;
+                    const plannedWidthPct =
+                      daySituation.maxBlockTotal > 0
+                        ? (stats.planned / daySituation.maxBlockTotal) * 100
+                        : 0;
+
+                    return (
+                      <div key={opt.id} className="grid grid-cols-[84px_1fr_68px] items-center gap-2.5 text-[11.5px]">
+                        <span className="text-slate-300 truncate">{opt.label}</span>
+                        <div className="h-2.5 rounded-full bg-white/[0.06] overflow-hidden flex">
+                          {completedWidthPct > 0 && (
+                            <div
+                              style={{ width: `${completedWidthPct}%` }}
+                              className="h-full bg-emerald-400/90 transition-all duration-300"
+                              title={`${stats.completed} realizadas`}
+                            />
+                          )}
+                          {plannedWidthPct > 0 && (
+                            <div
+                              style={{ width: `${plannedWidthPct}%` }}
+                              className="h-full bg-amber-400/85 transition-all duration-300"
+                              title={`${stats.planned} programadas`}
+                            />
+                          )}
+                        </div>
+                        <span className="text-right font-mono text-[11px] tabular-nums text-slate-400">
+                          {blockTotal === 0 ? (
+                            <span className="text-slate-600">0</span>
+                          ) : (
+                            <>
+                              <span className="text-emerald-300">{stats.completed}</span>
+                              <span className="text-slate-600">/</span>
+                              <span className="text-amber-300">{blockTotal}</span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* ── ÁRVORE DE ATIVIDADES (ESTILO CADERNOS) ── */}
         {historyViewMode === 'tree' && (
-          <div className="flex flex-col gap-3 min-w-0">
+          <div className="flex flex-col gap-2 min-w-0">
             {(
               [
                 {
@@ -1498,8 +1749,14 @@ export default function StudyExecutionAndHistoryView({
                   items: plannedActivities,
                   groups: plannedTree,
                   rootKey: 'root:planned',
-                  accentCls: 'text-[#dfcaa7]',
-                  folderCls: 'text-amber-400 fill-amber-400/80',
+                  rootRowCls:
+                    'bg-amber-500/[0.045] hover:bg-amber-500/[0.08] border border-amber-400/[0.16]',
+                  accentCls: 'text-amber-200',
+                  folderCls: 'text-amber-400 fill-amber-400/85',
+                  discFolderCls: 'text-amber-400 fill-amber-400/80',
+                  branchLineCls: 'border-amber-400/20',
+                  branchStemCls: 'bg-amber-400/20',
+                  itemDotCls: 'bg-amber-400/90',
                   emptyText: 'Nenhuma atividade programada.',
                 },
                 {
@@ -1509,8 +1766,14 @@ export default function StudyExecutionAndHistoryView({
                   items: completedActivities,
                   groups: completedTree,
                   rootKey: 'root:completed',
-                  accentCls: 'text-[#a8cbb7]',
-                  folderCls: 'text-emerald-400 fill-emerald-400/70',
+                  rootRowCls:
+                    'bg-emerald-500/[0.045] hover:bg-emerald-500/[0.08] border border-emerald-400/[0.16]',
+                  accentCls: 'text-emerald-200',
+                  folderCls: 'text-emerald-400 fill-emerald-400/80',
+                  discFolderCls: 'text-emerald-400 fill-emerald-400/75',
+                  branchLineCls: 'border-emerald-400/20',
+                  branchStemCls: 'bg-emerald-400/20',
+                  itemDotCls: 'bg-emerald-400/90',
                   emptyText: 'Nenhuma atividade realizada.',
                 },
               ] as const
@@ -1524,39 +1787,39 @@ export default function StudyExecutionAndHistoryView({
                 );
                 return (
                   <div key={sec.kind} className="flex flex-col select-none">
-                    {/* Nível 1: Raiz (estilo Matéria do Cadernos) */}
+                    {/* Nível 1: Raiz (estilo Cadernos com diferenciação Programadas x Realizadas) */}
                     <div
                       onClick={() => toggleTreeNode(sec.rootKey)}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 min-h-[46px] rounded-xl cursor-pointer transition-colors group bg-white/[0.03] hover:bg-white/[0.055] border border-white/[0.07]"
+                      className={`flex items-center justify-between gap-2.5 px-3 py-1.5 min-h-[40px] rounded-xl cursor-pointer transition-colors group ${sec.rootRowCls}`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="w-4 h-4 flex items-center justify-center text-slate-400 group-hover:text-white shrink-0">
                           <ChevronDown
-                            size={15}
+                            size={14}
                             className={`transition-transform duration-150 ${
                               rootExpanded ? '' : '-rotate-90'
                             }`}
                           />
                         </span>
                         {rootExpanded ? (
-                          <FolderOpen size={17} className={`${sec.folderCls} shrink-0`} />
+                          <FolderOpen size={15} className={`${sec.folderCls} shrink-0`} />
                         ) : (
-                          <Folder size={17} className={`${sec.folderCls} shrink-0`} />
+                          <Folder size={15} className={`${sec.folderCls} shrink-0`} />
                         )}
-                        <span className={`text-[15px] font-medium tracking-wide truncate ${sec.accentCls}`}>
+                        <span className={`text-[13.5px] font-medium tracking-wide truncate ${sec.accentCls}`}>
                           {sec.title}
                         </span>
-                        <span className="text-[12px] text-slate-400 font-mono tabular-nums shrink-0">
-                          ({sec.items.length})
+                        <span className="text-[11px] text-slate-400 font-normal tabular-nums shrink-0">
+                          {sec.items.length}a
                         </span>
                       </div>
 
                       <div
-                        className="flex items-center gap-3 shrink-0"
+                        className="flex items-center gap-2.5 shrink-0"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {rootTotalSeconds > 0 && (
-                          <span className="hidden sm:inline text-[12px] font-mono text-slate-400 tabular-nums">
+                          <span className="hidden sm:inline text-[11.5px] font-mono text-slate-400 tabular-nums">
                             {formatDurationSeconds(rootTotalSeconds)}
                           </span>
                         )}
@@ -1564,27 +1827,27 @@ export default function StudyExecutionAndHistoryView({
                           <button
                             type="button"
                             onClick={() => openNewRecord(sec.kind)}
-                            className="px-2.5 py-1 rounded-lg text-[12px] font-normal text-slate-300 hover:text-white hover:bg-white/[0.06] inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                            className="px-2 py-1 rounded-lg text-[11.5px] font-normal text-slate-300 hover:text-white hover:bg-white/[0.06] inline-flex items-center gap-1 whitespace-nowrap transition-colors"
                           >
-                            <Plus size={13} />
+                            <Plus size={12.5} />
                             <span>Adicionar</span>
                           </button>
                         )}
                       </div>
                     </div>
 
-                    {/* Nível 2: Pastas das Disciplinas (pai dos registros) */}
+                    {/* Nível 2: Pastas das Disciplinas conectadas por ramos curvos em L */}
                     {rootExpanded && (
-                      <div className="flex flex-col gap-1.5 my-1.5 pt-0.5 ml-3 pl-3.5 border-l border-white/[0.08]">
+                      <div className="flex flex-col gap-1.5 pt-1.5 pb-0.5">
                         {sec.groups.length === 0 ? (
-                          <div className="py-3.5 px-3 flex items-center gap-3.5 text-[13px] font-normal text-slate-400">
-                            <img
-                              src={penguinFolderImg.src}
-                              alt="Pinguim organizador"
-                              referrerPolicy="no-referrer"
-                              className="w-11 h-11 rounded-xl object-cover border border-white/[0.08] shrink-0 opacity-90"
-                            />
-                            <div className="flex flex-wrap items-center gap-2">
+                          <ActivityTreeBranchItem
+                            isFirst
+                            isLast
+                            elbowCenterPx={18}
+                            lineCls={sec.branchLineCls}
+                            stemCls={sec.branchStemCls}
+                          >
+                            <div className="py-2.5 px-3 rounded-xl bg-white/[0.02] flex flex-wrap items-center gap-2 text-[12.5px] font-normal text-slate-400">
                               <span>{sec.emptyText}</span>
                               {activeFilterCount > 0 && (
                                 <button
@@ -1596,233 +1859,247 @@ export default function StudyExecutionAndHistoryView({
                                 </button>
                               )}
                             </div>
-                          </div>
+                          </ActivityTreeBranchItem>
                         ) : (
-                          sec.groups.map((discGroup) => {
+                          sec.groups.map((discGroup, discIdx) => {
                             const discKey = `disc:${sec.kind}:${discGroup.disciplineId}`;
                             const discExpanded = Boolean(expandedNodes[discKey]);
                             const discColorMeta = getDisciplineColorMeta(discGroup.color);
                             const totalDiscItems = Math.max(1, discGroup.totalCount);
                             return (
-                              <div key={discKey} className="flex flex-col">
-                                <div
-                                  onClick={() => toggleTreeNode(discKey)}
-                                  className={`flex items-center justify-between gap-2.5 px-3 py-2 min-h-[42px] rounded-xl border cursor-pointer transition-colors group ${
-                                    discExpanded
-                                      ? 'bg-white/[0.05] border-white/[0.1] hover:bg-white/[0.07]'
-                                      : 'bg-white/[0.025] border-white/[0.06] hover:bg-white/[0.05]'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                    <span className="w-4 h-4 flex items-center justify-center text-slate-400 group-hover:text-white shrink-0">
-                                      <ChevronDown
-                                        size={14}
-                                        className={`transition-transform duration-150 ${
-                                          discExpanded ? '' : '-rotate-90'
-                                        }`}
-                                      />
-                                    </span>
-                                    {discExpanded ? (
-                                      <FolderOpen
-                                        size={15}
-                                        className="text-amber-400 fill-amber-400/80 shrink-0"
-                                      />
-                                    ) : (
-                                      <Folder
-                                        size={15}
-                                        className="text-amber-400 fill-amber-400/80 shrink-0"
-                                      />
-                                    )}
-                                    <span
-                                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${discColorMeta.dotCls}`}
-                                    />
-                                    <span className="text-[14px] font-medium tracking-wide text-slate-100 truncate">
-                                      {discGroup.disciplineName}
-                                    </span>
-                                    <span className="text-[12px] font-mono text-slate-400 tabular-nums shrink-0">
-                                      ({discGroup.totalCount})
-                                    </span>
-                                  </div>
-
+                              <ActivityTreeBranchItem
+                                key={discKey}
+                                isFirst={discIdx === 0}
+                                isLast={discIdx === sec.groups.length - 1}
+                                elbowCenterPx={19}
+                                lineCls={sec.branchLineCls}
+                                stemCls={sec.branchStemCls}
+                              >
+                                <div className="flex flex-col">
                                   <div
-                                    className="flex items-center gap-3 shrink-0"
-                                    onClick={(e) => e.stopPropagation()}
+                                    onClick={() => toggleTreeNode(discKey)}
+                                    className={`flex items-center justify-between gap-2.5 px-3 py-1.5 min-h-[38px] rounded-xl cursor-pointer transition-colors group ${
+                                      discExpanded
+                                        ? 'bg-white/[0.05] hover:bg-white/[0.07] text-white'
+                                        : 'bg-white/[0.025] hover:bg-white/[0.05] text-slate-200 hover:text-white'
+                                    }`}
                                   >
-                                    {discGroup.totalSeconds > 0 && (
-                                      <span className="hidden sm:inline text-[12px] font-mono text-slate-400 tabular-nums">
-                                        {formatDurationSeconds(discGroup.totalSeconds)}
+                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                      <span className="w-4 h-4 flex items-center justify-center text-slate-400 group-hover:text-white shrink-0">
+                                        <ChevronDown
+                                          size={14}
+                                          className={`transition-transform duration-150 ${
+                                            discExpanded ? '' : '-rotate-90'
+                                          }`}
+                                        />
                                       </span>
-                                    )}
-                                    <span
-                                      className="hidden md:flex w-16 h-1.5 rounded-full bg-white/[0.08] overflow-hidden shrink-0"
-                                      title="Distribuição por bloco"
-                                    >
+                                      {discExpanded ? (
+                                        <FolderOpen
+                                          size={15}
+                                          className={`${sec.discFolderCls} shrink-0`}
+                                        />
+                                      ) : (
+                                        <Folder
+                                          size={15}
+                                          className={`${sec.discFolderCls} shrink-0`}
+                                        />
+                                      )}
                                       <span
-                                        className="h-full bg-sky-400/85"
-                                        style={{
-                                          width: `${(discGroup.blockCounts.revisao / totalDiscItems) * 100}%`,
-                                        }}
+                                        className={`w-2 h-2 rounded-full shrink-0 ${discColorMeta.dotCls}`}
                                       />
-                                      <span
-                                        className="h-full bg-indigo-400/85"
-                                        style={{
-                                          width: `${(discGroup.blockCounts.estudo / totalDiscItems) * 100}%`,
-                                        }}
-                                      />
-                                      <span
-                                        className="h-full bg-violet-400/85"
-                                        style={{
-                                          width: `${(discGroup.blockCounts.questoes / totalDiscItems) * 100}%`,
-                                        }}
-                                      />
-                                      <span
-                                        className="h-full bg-amber-400/85"
-                                        style={{
-                                          width: `${(discGroup.blockCounts.retomada / totalDiscItems) * 100}%`,
-                                        }}
-                                      />
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        openNewRecord(sec.kind, discGroup.disciplineId)
-                                      }
-                                      title={`Adicionar em ${discGroup.disciplineName}`}
-                                      className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors shrink-0"
-                                    >
-                                      <Plus size={14} />
-                                    </button>
-                                  </div>
-                                </div>
+                                      <span className="text-[13px] font-medium tracking-wide truncate">
+                                        {discGroup.disciplineName}
+                                      </span>
+                                      <span className="text-[11px] text-slate-400 font-normal tabular-nums shrink-0">
+                                        {discGroup.totalCount}a
+                                      </span>
+                                    </div>
 
-                                {/* Nível 3: Filhos compactos e sem borda em relação ao pai */}
-                                {discExpanded && (
-                                  <div className="flex flex-col gap-0.5 pt-1 pb-0.5 ml-4 pl-3 border-l border-white/[0.07]">
-                                    {discGroup.items.map((act) => {
-                                      const blockMeta = getStudyBlockMeta(act.blockType);
-                                      const blockVisual = BLOCK_CARD_VISUALS[act.blockType];
-                                      const actTopics = getActivityTopics(act);
-                                      const actWeakPoints = getActivityWeakPoints(act);
-                                      const blockSummary = getActivityBlockSummary(act);
-                                      const hasPerTopicBlocks =
-                                        blockSummary.isMixed ||
-                                        actTopics.some((t) => Boolean(t.blockType && t.blockType !== act.blockType));
-                                      const hasTopicBreakdown =
-                                        hasPerTopicBlocks ||
-                                        (actTopics.length >= 2 &&
-                                          actTopics.some((t) => t.durationSeconds > 0));
-                                      return (
-                                        <div
-                                          key={act.id}
-                                          className="group flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-md border-0 bg-transparent hover:bg-white/[0.045] px-2.5 py-1.5 min-h-[32px] transition-colors"
-                                        >
-                                          <div className="flex items-center gap-2 min-w-0 flex-1">
-                                            <img
-                                              src={blockVisual.imageSrc}
-                                              alt={blockMeta.label}
-                                              referrerPolicy="no-referrer"
-                                              className="w-5 h-5 rounded object-cover shrink-0 opacity-90"
-                                            />
-                                            <div className="min-w-0 flex-1">
-                                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
-                                                <span className="text-[12px] font-normal text-slate-300 group-hover:text-slate-100 truncate">
-                                                  {act.subject}
-                                                </span>
-                                                <span className="text-[10.5px] font-normal text-slate-500 whitespace-nowrap tabular-nums">
-                                                  · {blockSummary.label}
-                                                  {actTopics.length >= 2 &&
-                                                    ` · ${actTopics.length} assuntos`}
-                                                  {sec.kind === 'planned'
-                                                    ? act.plannedDate
-                                                      ? ` · ${formatDateBrShort(act.plannedDate)}`
-                                                      : ''
-                                                    : ` · ${formatDurationSeconds(act.durationSeconds)} · ${formatDateBrShort(
-                                                        act.actualDate
-                                                      )}`}
-                                                </span>
+                                    <div
+                                      className="flex items-center gap-2.5 shrink-0"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      {discGroup.totalSeconds > 0 && (
+                                        <span className="hidden sm:inline text-[11px] font-mono text-slate-400 tabular-nums">
+                                          {formatDurationSeconds(discGroup.totalSeconds)}
+                                        </span>
+                                      )}
+                                      <span
+                                        className="hidden md:flex w-14 h-1.5 rounded-full bg-white/[0.08] overflow-hidden shrink-0"
+                                        title="Distribuição por bloco"
+                                      >
+                                        <span
+                                          className="h-full bg-sky-400/85"
+                                          style={{
+                                            width: `${(discGroup.blockCounts.revisao / totalDiscItems) * 100}%`,
+                                          }}
+                                        />
+                                        <span
+                                          className="h-full bg-indigo-400/85"
+                                          style={{
+                                            width: `${(discGroup.blockCounts.estudo / totalDiscItems) * 100}%`,
+                                          }}
+                                        />
+                                        <span
+                                          className="h-full bg-violet-400/85"
+                                          style={{
+                                            width: `${(discGroup.blockCounts.questoes / totalDiscItems) * 100}%`,
+                                          }}
+                                        />
+                                        <span
+                                          className="h-full bg-amber-400/85"
+                                          style={{
+                                            width: `${(discGroup.blockCounts.retomada / totalDiscItems) * 100}%`,
+                                          }}
+                                        />
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          openNewRecord(sec.kind, discGroup.disciplineId)
+                                        }
+                                        title={`Adicionar em ${discGroup.disciplineName}`}
+                                        className="w-6 h-6 flex items-center justify-center rounded-md text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors shrink-0"
+                                      >
+                                        <Plus size={13.5} />
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {/* Nível 3: Atividades com ramos curvos em L e linhas compactas estilo Cadernos */}
+                                  {discExpanded && (
+                                    <div className="flex flex-col gap-0.5 pt-1 pb-0.5">
+                                      {discGroup.items.map((act, actIdx) => {
+                                        const actTopics = getActivityTopics(act);
+                                        const actWeakPoints = getActivityWeakPoints(act);
+                                        const blockSummary = getActivityBlockSummary(act);
+                                        const hasPerTopicBlocks =
+                                          blockSummary.isMixed ||
+                                          actTopics.some((t) =>
+                                            Boolean(t.blockType && t.blockType !== act.blockType)
+                                          );
+                                        const hasTopicBreakdown =
+                                          hasPerTopicBlocks ||
+                                          (actTopics.length >= 2 &&
+                                            actTopics.some((t) => t.durationSeconds > 0));
+                                        return (
+                                          <ActivityTreeBranchItem
+                                            key={act.id}
+                                            isFirst={actIdx === 0}
+                                            isLast={actIdx === discGroup.items.length - 1}
+                                            elbowCenterPx={16}
+                                            lineCls={sec.branchLineCls}
+                                            stemCls={sec.branchStemCls}
+                                          >
+                                            <div className="group flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 rounded-lg border-0 bg-transparent hover:bg-white/[0.045] px-2.5 py-1 min-h-[32px] transition-colors">
+                                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                                <span
+                                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${sec.itemDotCls}`}
+                                                />
+                                                <div className="min-w-0 flex-1">
+                                                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
+                                                    <span className="text-[12px] font-normal text-slate-200 group-hover:text-white truncate">
+                                                      {act.subject}
+                                                    </span>
+                                                    <span className="text-[10.5px] font-normal text-slate-500 whitespace-nowrap tabular-nums">
+                                                      · {blockSummary.label}
+                                                      {actTopics.length >= 2 &&
+                                                        ` · ${actTopics.length} assuntos`}
+                                                      {sec.kind === 'planned'
+                                                        ? act.plannedDate
+                                                          ? ` · ${formatDateBrShort(act.plannedDate)}`
+                                                          : ''
+                                                        : ` · ${formatDurationSeconds(act.durationSeconds)} · ${formatDateBrShort(
+                                                            act.actualDate
+                                                          )}`}
+                                                    </span>
+                                                  </div>
+                                                  {hasTopicBreakdown && (
+                                                    <div className="text-[10.5px] font-mono text-slate-500 truncate tabular-nums">
+                                                      {actTopics
+                                                        .map((t) => {
+                                                          const tBlock = getStudyBlockMeta(
+                                                            t.blockType ?? act.blockType
+                                                          ).label;
+                                                          if (hasPerTopicBlocks) {
+                                                            return t.durationSeconds > 0
+                                                              ? `${t.name} (${tBlock} · ${formatDurationSeconds(t.durationSeconds)})`
+                                                              : `${t.name} (${tBlock})`;
+                                                          }
+                                                          return t.durationSeconds > 0
+                                                            ? `${t.name} ${formatDurationSeconds(t.durationSeconds)}`
+                                                            : t.name;
+                                                        })
+                                                        .join(' · ')}
+                                                    </div>
+                                                  )}
+                                                  {actWeakPoints.length > 0 && (
+                                                    <div className="text-[10.5px] text-amber-300/80 flex items-center gap-1 truncate">
+                                                      <AlertTriangle size={10} className="shrink-0" />
+                                                      <span className="truncate">
+                                                        Pontos fracos: {actWeakPoints.join(' · ')}
+                                                      </span>
+                                                    </div>
+                                                  )}
+                                                </div>
                                               </div>
-                                              {hasTopicBreakdown && (
-                                                <div className="text-[10.5px] font-mono text-slate-500 truncate tabular-nums">
-                                                  {actTopics
-                                                    .map((t) => {
-                                                      const tBlock = getStudyBlockMeta(t.blockType ?? act.blockType).label;
-                                                      if (hasPerTopicBlocks) {
-                                                        return t.durationSeconds > 0
-                                                          ? `${t.name} (${tBlock} · ${formatDurationSeconds(t.durationSeconds)})`
-                                                          : `${t.name} (${tBlock})`;
-                                                      }
-                                                      return t.durationSeconds > 0
-                                                        ? `${t.name} ${formatDurationSeconds(t.durationSeconds)}`
-                                                        : t.name;
-                                                    })
-                                                    .join(' · ')}
-                                                </div>
-                                              )}
-                                              {actWeakPoints.length > 0 && (
-                                                <div className="text-[10.5px] text-amber-300/80 flex items-center gap-1 truncate">
-                                                  <AlertTriangle size={10} className="shrink-0" />
-                                                  <span className="truncate">
-                                                    Pontos fracos: {actWeakPoints.join(' · ')}
-                                                  </span>
-                                                </div>
-                                              )}
-                                            </div>
-                                          </div>
 
-                                          <div className="flex items-center gap-1 shrink-0 ml-auto">
-                                            {sec.kind === 'planned' && onStartTimerForActivity && (
-                                              <button
-                                                type="button"
-                                                onClick={() => onStartTimerForActivity(act)}
-                                                className={`px-2 py-0.5 rounded text-[11px] font-normal inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
-                                                  activeTimerActivityId === act.id
-                                                    ? 'bg-[#29303d] text-[#eceef2]'
-                                                    : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#cfd5e0]'
-                                                }`}
-                                                title="Iniciar cronômetro"
-                                              >
-                                                <Timer size={11} />
-                                                <span>Iniciar</span>
-                                              </button>
-                                            )}
-                                            {sec.kind === 'planned' && onUpdateActivity && (
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  onUpdateActivity(act.id, { actualDate: todayKey })
-                                                }
-                                                className="px-2 py-0.5 rounded bg-[#1d2722] hover:bg-[#24322b] text-[11px] font-normal text-[#b4cbbd] inline-flex items-center gap-1 whitespace-nowrap transition-colors"
-                                                title="Concluir hoje"
-                                              >
-                                                <Check size={11} />
-                                                <span>Concluir</span>
-                                              </button>
-                                            )}
-                                            {onUpdateActivity && (
-                                              <button
-                                                type="button"
-                                                onClick={() => openEditRecord(act)}
-                                                className="w-6 h-6 flex items-center justify-center rounded text-slate-500 hover:text-slate-100 hover:bg-white/[0.06] transition-colors"
-                                                title="Editar"
-                                              >
-                                                <Pencil size={12} />
-                                              </button>
-                                            )}
-                                            <button
-                                              type="button"
-                                              onClick={() => onDeleteActivity(act.id)}
-                                              className="w-6 h-6 flex items-center justify-center rounded text-slate-500 hover:text-rose-300 hover:bg-white/[0.06] transition-colors"
-                                              title="Excluir"
-                                            >
-                                              <Trash2 size={12} />
-                                            </button>
-                                          </div>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                              </div>
+                                              <div className="flex items-center gap-1 shrink-0 ml-auto">
+                                                {sec.kind === 'planned' && onStartTimerForActivity && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => onStartTimerForActivity(act)}
+                                                    className={`px-2 py-0.5 rounded text-[11px] font-normal inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                                                      activeTimerActivityId === act.id
+                                                        ? 'bg-[#29303d] text-[#eceef2]'
+                                                        : 'bg-white/[0.05] hover:bg-white/[0.09] text-[#cfd5e0]'
+                                                    }`}
+                                                    title="Iniciar cronômetro"
+                                                  >
+                                                    <Timer size={11} />
+                                                    <span>Iniciar</span>
+                                                  </button>
+                                                )}
+                                                {sec.kind === 'planned' && onUpdateActivity && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      onUpdateActivity(act.id, { actualDate: todayKey })
+                                                    }
+                                                    className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-[11px] font-normal text-emerald-200 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                                                    title="Concluir hoje"
+                                                  >
+                                                    <Check size={11} />
+                                                    <span>Concluir</span>
+                                                  </button>
+                                                )}
+                                                {onUpdateActivity && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => openEditRecord(act)}
+                                                    className="w-6 h-6 flex items-center justify-center rounded text-slate-500 hover:text-slate-100 hover:bg-white/[0.06] transition-colors"
+                                                    title="Editar"
+                                                  >
+                                                    <Pencil size={12} />
+                                                  </button>
+                                                )}
+                                                <button
+                                                  type="button"
+                                                  onClick={() => onDeleteActivity(act.id)}
+                                                  className="w-6 h-6 flex items-center justify-center rounded text-slate-500 hover:text-rose-300 hover:bg-white/[0.06] transition-colors"
+                                                  title="Excluir"
+                                                >
+                                                  <Trash2 size={12} />
+                                                </button>
+                                              </div>
+                                            </div>
+                                          </ActivityTreeBranchItem>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              </ActivityTreeBranchItem>
                             );
                           })
                         )}
