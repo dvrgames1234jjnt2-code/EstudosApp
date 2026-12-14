@@ -323,26 +323,15 @@ function openExternalQuestionWindow(rawUrl: string) {
   try {
     const ua = navigator.userAgent || "";
     const isAndroid = /Android/i.test(ua);
-    const isStandalonePwa =
-      window.matchMedia?.("(display-mode: standalone)")?.matches ||
-      window.matchMedia?.("(display-mode: minimal-ui)")?.matches ||
-      window.matchMedia?.("(display-mode: fullscreen)")?.matches ||
-      document.referrer.startsWith("android-app://") ||
-      /\bwv\b/i.test(ua);
 
     if (isAndroid) {
-      if (isStandalonePwa) {
-        const parsed = new URL(safeUrl);
-        const scheme = parsed.protocol.replace(":", "");
-        const noScheme = safeUrl.replace(/^https?:\/\//i, "");
-        const intentUrl = `intent://${noScheme}#Intent;action=android.intent.action.VIEW;scheme=${scheme};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(
-          safeUrl
-        )};end`;
-        openViaAnchor(intentUrl, false);
-        return;
-      }
-      const win = window.open(safeUrl, "_blank", "noopener,noreferrer");
-      if (!win) openViaAnchor(safeUrl, true);
+      const parsed = new URL(safeUrl);
+      const scheme = parsed.protocol.replace(":", "");
+      const noScheme = safeUrl.replace(/^https?:\/\//i, "");
+      const intentUrl = `intent://${noScheme}#Intent;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;scheme=${scheme};S.browser_fallback_url=${encodeURIComponent(
+        safeUrl
+      )};end`;
+      window.location.href = intentUrl;
       return;
     }
 
@@ -397,10 +386,10 @@ function openInQconcursosApp(rawUrl: string) {
       const parsed = new URL(safeUrl);
       const scheme = parsed.protocol.replace(":", "");
       const noScheme = safeUrl.replace(/^https?:\/\//i, "");
-      const intentUrl = `intent://${noScheme}#Intent;action=android.intent.action.VIEW;scheme=${scheme};package=com.qconcursos.app;S.browser_fallback_url=${encodeURIComponent(
+      const intentUrl = `intent://${noScheme}#Intent;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;scheme=${scheme};package=com.qconcursos.QCX;S.browser_fallback_url=${encodeURIComponent(
         safeUrl
       )};end`;
-      openViaAnchor(intentUrl, false);
+      window.location.href = intentUrl;
       return;
     }
 
