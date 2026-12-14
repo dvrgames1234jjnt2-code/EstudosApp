@@ -1,4 +1,5 @@
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
+import { getClientAuthHeaders } from '@/lib/clientAuth';
 import {
   DEFAULT_STUDY_CYCLE_CONFIG,
   type ActiveTimerState,
@@ -354,8 +355,10 @@ export async function fetchStudyPlannerBundle(
   const localQuestionLogs = readQuestionLogsCache(uid);
   const localQuestionSessions = readQuestionSessionsCache(uid);
   try {
+    const headers = await getClientAuthHeaders();
     const res = await fetch(`/api/study-planner?userId=${encodeURIComponent(uid)}`, {
       cache: 'no-store',
+      headers,
     });
     if (!res.ok) {
       return {
@@ -448,9 +451,10 @@ async function postPlannerAction(
 ): Promise<StudyPlannerBundle> {
   const uid = safeUserKey(userId);
   const todayKey = formatLocalDateKey(new Date());
+  const headers = await getClientAuthHeaders({ 'Content-Type': 'application/json' });
   const res = await fetch('/api/study-planner', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({
       userId: uid,
       todayKey,

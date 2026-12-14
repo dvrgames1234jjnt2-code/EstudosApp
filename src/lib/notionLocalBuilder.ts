@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from "./supabase";
+import { getClientAuthHeaders } from "./clientAuth";
 
 export type BuilderCategoryKey =
   | "bonus"
@@ -83,8 +84,8 @@ export function cleanBlockId(id: string): string {
   return trimmed.replace(/-/g, "").toLowerCase();
 }
 
-function getNotionHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...(extra ?? {}) };
+async function getNotionHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
+  const headers = await getClientAuthHeaders(extra ?? {});
   if (typeof window !== "undefined") {
     try {
       const token = localStorage.getItem("notion_user_token")?.trim();
@@ -256,7 +257,7 @@ export async function writeSupabaseCacheBlocks(blockId: string, blocks: any[]): 
     try {
       await fetch("/api/notion/builder", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await getNotionHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           action: "upsert_cache_blocks",
           blockId: clean,
@@ -373,7 +374,7 @@ export async function createCasoOrSubcaso(params: {
   try {
     const res = await fetch("/api/notion/builder", {
       method: "POST",
-      headers: getNotionHeaders({ "Content-Type": "application/json" }),
+      headers: await getNotionHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         action: "create_caso",
         parentBlockId: params.parentBlockId,
@@ -520,7 +521,7 @@ async function ensureSubtreeCacheSeeded(blockId: string): Promise<any[]> {
   if (!clean) return [];
   try {
     const res = await fetch(`/api/notion/blocks/${clean}/children?page_size=100`, {
-      headers: getNotionHeaders(),
+      headers: await getNotionHeaders(),
     });
     if (res.ok) {
       const payload = await res.json().catch(() => ({}));
@@ -589,7 +590,7 @@ async function updateQuestoesBancoByCasoIds(
     try {
       await fetch("/api/notion/builder", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await getNotionHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           action: "update_questoes_banco",
           casoIds,
@@ -619,7 +620,7 @@ export async function renameCasoOrSubcaso(params: {
   try {
     const res = await fetch("/api/notion/builder", {
       method: "POST",
-      headers: getNotionHeaders({ "Content-Type": "application/json" }),
+      headers: await getNotionHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         action: "rename_block",
         blockId: params.casoId,
@@ -798,7 +799,7 @@ export async function saveQuestaoToCaso(input: SaveQuestaoInput): Promise<{
     try {
       const res = await fetch("/api/notion/builder", {
         method: "POST",
-        headers: getNotionHeaders({ "Content-Type": "application/json" }),
+        headers: await getNotionHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           action: "create_questao",
           parentBlockId: input.targetCasoId,

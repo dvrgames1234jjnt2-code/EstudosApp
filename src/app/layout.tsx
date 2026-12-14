@@ -3,6 +3,7 @@ import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 import { OfflineIndicator } from "../components/OfflineIndicator";
+import { LgpdConsentAndPortal } from "../components/LgpdPrivacyCenter";
 
 export const metadata: Metadata = {
   title: "SimuladosBB",
@@ -40,6 +41,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col bg-[#191919] text-[#B0B8C8] selection:bg-indigo-500/30" suppressHydrationWarning>
         {children}
         <OfflineIndicator />
+        <LgpdConsentAndPortal />
       </body>
     </html>
   );

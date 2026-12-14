@@ -42,6 +42,7 @@ import {
   normalizeDifficultyLabel,
   USER_DIFFICULTY_LEVELS,
 } from "../../lib/questionService";
+import { sanitizeRichHtml } from "../../lib/securitySanitizers";
 
 export interface AnswerSaveResult {
   ok: boolean;
@@ -209,12 +210,14 @@ function cleanMathLatex(text: string): string {
   return str;
 }
 
-function formatQuestionText(text: string): React.ReactElement {
+function formatQuestionText(text: string, compact = false): React.ReactElement {
   if (!text) return <></>;
 
-  const cleaned = cleanMathLatex(text);
+  let cleaned = cleanMathLatex(text).replace(/\r\n?/g, "\n").trim();
+  cleaned = cleaned.replace(compact ? /\n{2,}/g : /\n{3,}/g, compact ? "\n" : "\n\n");
+
   const hasHtml = /<[a-z][\s\S]*>/i.test(cleaned);
-  const hasRoman = /\b(I{1,3}V?|IV|V|VI{0,3}|IX|X)\.\s/.test(cleaned);
+  const hasRoman = !compact && /\b(I{1,3}V?|IV|V|VI{0,3}|IX|X)\.\s/.test(cleaned);
 
   if (hasRoman) {
     const parts = cleaned.split(/\b((?:X{0,3})(?:IX|IV|V?I{0,3}))\.\s/);
@@ -222,42 +225,54 @@ function formatQuestionText(text: string): React.ReactElement {
 
     if (parts[0].trim()) {
       elements.push(
-        <span key="intro" className="block mb-3.5 leading-[1.68]">
+        <span key="intro" className="block mb-3 leading-[1.68]">
           {parts[0].trim()}
         </span>
       );
     }
 
+    const items: { numeral: string; content: string; key: string }[] = [];
     for (let i = 1; i + 1 < parts.length; i += 2) {
       const numeral = parts[i];
       const content = parts[i + 1];
       if (!numeral || !content) continue;
+      items.push({ numeral, content: content.trim(), key: `item-${i}` });
+    }
+
+    items.forEach((item, idx) => {
       elements.push(
         <span
-          key={`item-${i}`}
-          className="flex gap-3 py-1.5 px-3 rounded-lg bg-white/[0.02] border border-white/[0.05] mb-2 leading-[1.65]"
+          key={item.key}
+          className={`flex gap-3 py-1.5 px-3 rounded-lg bg-white/[0.02] border border-white/[0.05] leading-[1.65] ${
+            idx < items.length - 1 ? "mb-2" : ""
+          }`}
         >
           <span className="shrink-0 text-blue-300/90 font-normal text-[14px] min-w-[1.5rem] tabular-nums">
-            {numeral}.
+            {item.numeral}.
           </span>
-          <span className="text-[#C3C8D1] font-normal">{content.trimEnd()}</span>
+          <span className="text-[#C3C8D1] font-normal">{item.content}</span>
         </span>
       );
-    }
+    });
 
     return <>{elements}</>;
   }
 
   if (hasHtml) {
-    return (
-      <span
-        dangerouslySetInnerHTML={{ __html: cleaned.replace(/\n/g, "<br/>") }}
-      />
-    );
+    let html = cleaned
+      .replace(/(<\/?(?:p|div|li|ul|ol|blockquote|br|tr|td|th|h[1-6])[^>]*>)\s*\n+/gi, "$1")
+      .replace(/\n+\s*(<\/?(?:p|div|li|ul|ol|blockquote|br|tr|td|th|h[1-6])[^>]*>)/gi, "$1")
+      .replace(/^(?:<br\s*\/?>|\s|<p[^>]*>(?:\s|&nbsp;|<br\s*\/?>)*<\/p>)+/gi, "")
+      .replace(/(?:<br\s*\/?>|\s|<p[^>]*>(?:\s|&nbsp;|<br\s*\/?>)*<\/p>)+$/gi, "")
+      .replace(/\n/g, "<br/>");
+    if (compact) {
+      html = html.replace(/(?:<br\s*\/?>\s*){2,}/gi, "<br/>");
+    }
+    return <span className="block" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(html) }} />;
   }
 
   return (
-    <span className="whitespace-pre-line leading-[1.68]">
+    <span className={`block whitespace-pre-line ${compact ? "leading-[1.55]" : "leading-[1.68]"}`}>
       {cleaned}
     </span>
   );
@@ -387,7 +402,7 @@ const SwipeableOptionRow = memo(function SwipeableOptionRow({
   const cleanupRef = useRef<(() => void) | null>(null);
   const [swipeHint, setSwipeHint] = useState<{ dir: "left" | "right"; ready: boolean } | null>(null);
 
-  const formattedText = useMemo(() => formatQuestionText(text), [text]);
+  const formattedText = useMemo(() => formatQuestionText(text, true), [text]);
 
   useEffect(() => {
     return () => {
@@ -417,6 +432,7 @@ const SwipeableOptionRow = memo(function SwipeableOptionRow({
     const target = e.target as HTMLElement | null;
     if (target?.closest('[data-no-swipe="true"]')) return;
 
+    suppressClickRef.current = false;
     cleanupRef.current?.();
 
     const pointerId = e.pointerId;
@@ -505,33 +521,34 @@ const SwipeableOptionRow = memo(function SwipeableOptionRow({
     cleanupRef.current = cleanup;
   };
 
-  let cardCls = "bg-[#1F2022] border-transparent hover:bg-[#26272A] cursor-pointer";
+  let cardCls =
+    "bg-[#1F2022] border-white/[0.07] hover:bg-[#25272B] hover:border-white/[0.14] cursor-pointer";
   let badgeCls =
-    "bg-white/[0.03] border-white/[0.05] text-[#858C99] group-hover:bg-white/[0.06] group-hover:text-[#C4CAD4]";
-  let textCls = "text-[#9FA7B5] group-hover:text-[#C8CDD6]";
+    "bg-white/[0.04] border-white/[0.08] text-[#8E96A4] group-hover:bg-white/[0.08] group-hover:text-[#CFD5DF]";
+  let textCls = "text-[#A7AFBD] group-hover:text-[#D1D6E0]";
 
   if (isAnulada) {
-    cardCls = "bg-amber-500/[0.04] border-transparent opacity-60 cursor-not-allowed";
-    badgeCls = "bg-amber-500/[0.06] border-transparent text-amber-300/75";
+    cardCls = "bg-amber-500/[0.04] border-amber-500/15 opacity-60 cursor-not-allowed";
+    badgeCls = "bg-amber-500/[0.08] border-amber-400/20 text-amber-300/75";
     textCls = "text-[#858C99]";
   } else if (showFeedback) {
     if (isCorrectAnswer) {
-      cardCls = "bg-emerald-500/[0.09] border-emerald-400/20 cursor-default";
-      badgeCls = "bg-emerald-500/80 border-transparent text-white";
+      cardCls = "bg-emerald-500/[0.09] border-emerald-400/30 cursor-default";
+      badgeCls = "bg-emerald-500/85 border-transparent text-white";
       textCls = "text-[#CFE2D7]";
     } else if (isSelected && !isCorrectAnswer) {
-      cardCls = "bg-rose-500/[0.09] border-rose-400/20 cursor-default";
-      badgeCls = "bg-rose-500/80 border-transparent text-white";
+      cardCls = "bg-rose-500/[0.09] border-rose-400/30 cursor-default";
+      badgeCls = "bg-rose-500/85 border-transparent text-white";
       textCls = "text-[#E4CDD1]";
     } else {
-      cardCls = "bg-white/[0.015] border-transparent opacity-40 cursor-default";
-      badgeCls = "bg-white/[0.02] border-transparent text-slate-500";
+      cardCls = "bg-white/[0.015] border-white/[0.04] opacity-45 cursor-default";
+      badgeCls = "bg-white/[0.03] border-white/[0.05] text-slate-500";
       textCls = "text-[#7F8693]";
     }
   } else if (isSelected) {
-    cardCls = "bg-[#1E2B3E] border-blue-400/25 cursor-pointer";
-    badgeCls = "bg-blue-500/85 border-transparent text-white";
-    textCls = "text-[#D5DBE5]";
+    cardCls = "bg-[#1E2B3E] border-blue-400/40 hover:border-blue-400/55 cursor-pointer";
+    badgeCls = "bg-blue-500/90 border-transparent text-white";
+    textCls = "text-[#DCE2EC]";
   }
 
   return (
@@ -575,18 +592,19 @@ const SwipeableOptionRow = memo(function SwipeableOptionRow({
           onSelect(letter);
         }}
         disabled={showFeedback || isAnulada}
-        className={`relative z-10 w-full flex items-start gap-3 px-3 py-2.5 min-h-[42px] rounded-xl border text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-400/50 group will-change-transform transition-[transform,background-color,border-color,opacity] duration-150 ${
+        aria-pressed={!showFeedback && !isAnulada ? isSelected : undefined}
+        className={`relative z-10 w-full flex items-start gap-3 px-3.5 py-2.5 rounded-xl border text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-400/50 group transition-[transform,background-color,border-color,opacity] duration-150 ${
           !showFeedback && !isAnulada ? "touch-pan-y select-none" : ""
-        } ${isStruck && !swipeHint ? "opacity-40" : ""} ${cardCls}`}
+        } ${isStruck && !swipeHint ? "opacity-45" : ""} ${cardCls}`}
       >
         <div
-          className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 text-[11.5px] font-normal tabular-nums transition-colors mt-0.5 ${badgeCls}`}
+          className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 text-[11.5px] font-normal tabular-nums transition-colors ${badgeCls}`}
         >
           {letter}
         </div>
 
         <span
-          className={`question-rich-text text-[13.5px] leading-[1.58] flex-1 font-normal pt-0.5 break-words [overflow-wrap:anywhere] transition-colors ${
+          className={`question-rich-text text-[13.5px] leading-[1.55] flex-1 min-w-0 font-normal break-words [overflow-wrap:anywhere] transition-colors ${
             isStruck ? "line-through text-slate-500" : textCls
           }`}
         >
@@ -594,10 +612,10 @@ const SwipeableOptionRow = memo(function SwipeableOptionRow({
         </span>
 
         {showFeedback && isCorrectAnswer && !isAnulada && (
-          <CheckCircle2 size={17} className="text-emerald-400 mt-1 shrink-0" />
+          <CheckCircle2 size={17} className="text-emerald-400 mt-0.5 shrink-0" />
         )}
         {showFeedback && isSelected && !isCorrectAnswer && !isAnulada && (
-          <XCircle size={17} className="text-rose-400 mt-1 shrink-0" />
+          <XCircle size={17} className="text-rose-400 mt-0.5 shrink-0" />
         )}
 
         {!showFeedback && !isAnulada && (
@@ -617,7 +635,7 @@ const SwipeableOptionRow = memo(function SwipeableOptionRow({
               }
             }}
             title={isStruck ? "Restaurar alternativa" : "Eliminar alternativa"}
-            className={`mt-0.5 p-1.5 rounded-lg transition-opacity cursor-pointer shrink-0 ${
+            className={`p-1 rounded-md transition-opacity cursor-pointer shrink-0 ${
               isStruck
                 ? "text-rose-400 opacity-100 bg-rose-500/15"
                 : "text-[#7D8491] opacity-65 sm:opacity-0 sm:group-hover:opacity-100 hover:text-rose-300 hover:bg-rose-500/10"
@@ -793,7 +811,7 @@ const QuestionResolver = memo(function QuestionResolver({
   const handleSelect = useCallback(
     (letter: string) => {
       if (isAnulada || showFeedback || strikethroughs[letter]) return;
-      setSelectedOption(letter);
+      setSelectedOption((prev) => (prev === letter ? null : letter));
     },
     [isAnulada, showFeedback, strikethroughs]
   );
@@ -839,6 +857,46 @@ const QuestionResolver = memo(function QuestionResolver({
             ticks: 130,
             origin: { y: 0.6 },
             colors: ["#10B981", "#3B82F6", "#6366F1", "#F59E0B", "#EC4899"],
+            disableForReducedMotion: true,
+          });
+        } catch {
+          // Fallback safely if confetti is blocked
+        }
+      });
+    } else {
+      playErrorSound();
+    }
+  };
+
+  const handleManualOutcome = async (outcome: "acerto" | "erro") => {
+    if (isAnulada || isSaving) return;
+    const isCorrectManual = outcome === "acerto";
+    setSelectedOption(null);
+    setResolutionOutcome(outcome);
+    setShowFeedback(true);
+    setShowComment(true);
+
+    const res = await onAnswer(
+      question.id,
+      isCorrectManual ? "Manual (Acerto)" : "Manual (Erro)",
+      isCorrectManual,
+      {
+        outcome,
+        classificacao: attemptClassification || null,
+      }
+    );
+    applySaveResultBanner(res);
+
+    if (isCorrectManual) {
+      playSuccessSound();
+      requestAnimationFrame(() => {
+        try {
+          confetti({
+            particleCount: 42,
+            spread: 62,
+            ticks: 120,
+            origin: { y: 0.6 },
+            colors: ["#10B981", "#3B82F6", "#6366F1", "#F59E0B"],
             disableForReducedMotion: true,
           });
         } catch {
@@ -997,8 +1055,8 @@ const QuestionResolver = memo(function QuestionResolver({
   const isCorrect =
     showFeedback &&
     resolutionOutcome !== "nao_sei" &&
-    selectedOption !== null &&
-    selectedOption === gabarito;
+    (resolutionOutcome === "acerto" ||
+      (resolutionOutcome !== "erro" && selectedOption !== null && selectedOption === gabarito));
   const isDontKnow = showFeedback && resolutionOutcome === "nao_sei";
 
   const progressPct =
@@ -1014,7 +1072,7 @@ const QuestionResolver = memo(function QuestionResolver({
     <div
       className={
         isModal
-          ? "flex flex-col w-full min-w-0 bg-[#191919] relative"
+          ? "flex flex-col flex-1 min-h-0 w-full min-w-0 bg-[#191919] relative overflow-hidden"
           : "flex flex-col w-full min-w-0 overflow-x-clip bg-[#202020] rounded-2xl border border-white/[0.08] shadow-xl overflow-hidden relative"
       }
     >
@@ -1026,101 +1084,130 @@ const QuestionResolver = memo(function QuestionResolver({
         />
       </div>
 
-      {/* ── Header limpo e objetivo ── */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-white/[0.07] bg-[#1D1E20] shrink-0">
-        {/* Esquerda: voltar/fechar + número + título da prova + trilha limpa */}
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onBackToBank}
-            aria-label={isModal ? "Fechar questão" : "Voltar"}
-            title={isModal ? "Fechar" : "Voltar"}
-            className="w-9 h-9 rounded-lg border border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 hover:text-white transition-colors flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            {isModal ? <X size={16} /> : <ArrowLeft size={16} />}
-          </button>
+      {/* ── Header limpo e alinhado em todas as larguras ── */}
+      <header className="px-4 sm:px-6 py-3 border-b border-white/[0.07] bg-[#1D1E20] shrink-0 relative z-20">
+        {/* Linha 1: Fechar/Voltar + número + título à esquerda | Paginação à direita */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={onBackToBank}
+              aria-label={isModal ? "Fechar questão" : "Voltar"}
+              title={isModal ? "Fechar (Esc)" : "Voltar"}
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg border border-white/[0.09] bg-white/[0.03] hover:bg-white/[0.09] text-slate-300 hover:text-white transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              {isModal ? <X size={16} /> : <ArrowLeft size={16} />}
+            </button>
 
-          <div className="w-9 h-9 rounded-lg bg-blue-500/12 border border-blue-400/25 flex items-center justify-center text-[13px] font-normal text-blue-300 tabular-nums shrink-0">
-            {questionIndex + 1}
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-blue-500/12 border border-blue-400/25 flex items-center justify-center text-[13px] font-normal text-blue-300 tabular-nums shrink-0">
+              {questionIndex + 1}
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="text-[13.5px] font-normal text-[#D1D6E0] truncate">
+                  {provaLabel || "Simulado Padrão"}
+                  {anoLabel ? ` · ${anoLabel}` : ""}
+                </h2>
+                {isAnulada && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-normal text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-md whitespace-nowrap shrink-0">
+                    <Ban size={10} />
+                    Anulada
+                  </span>
+                )}
+                {isAdmin && isAjuste && (
+                  <span
+                    title="Marcada como Ajuste (Desenvolvedor)"
+                    className="inline-flex items-center gap-1 text-[11px] font-normal text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-md whitespace-nowrap shrink-0"
+                  >
+                    <Wrench size={10} />
+                    Ajuste
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[12px] font-normal text-[#8E95A2] tabular-nums mt-0.5">
+                <span className="truncate max-w-[200px] sm:max-w-none">{disciplinaLabel}</span>
+                {bancaLabel && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-600">·</span>
+                    <span className="text-[#AEB5C2]">{bancaLabel}</span>
+                  </>
+                )}
+                {ordemValue !== undefined && ordemValue !== null && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-600">·</span>
+                    <span>Ordem #{ordemValue}</span>
+                  </>
+                )}
+                <span aria-hidden="true" className="text-slate-600">·</span>
+                <span className="font-mono text-[11px] text-[#787F8C]">ID {question.id}</span>
+              </div>
+            </div>
           </div>
 
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 min-w-0">
-              <h2 className="text-[13.5px] font-normal text-[#C8CDD6] truncate">
-                {provaLabel || "Simulado Padrão"}
-                {anoLabel ? ` · ${anoLabel}` : ""}
-              </h2>
-              {isAnulada && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-normal text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-md whitespace-nowrap shrink-0">
-                  <Ban size={10} />
-                  Anulada
-                </span>
-              )}
-              {isAdmin && isAjuste && (
-                <span
-                  title="Marcada como Ajuste (Desenvolvedor)"
-                  className="inline-flex items-center gap-1 text-[11px] font-normal text-amber-300 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-md whitespace-nowrap shrink-0"
-                >
-                  <Wrench size={10} />
-                  Ajuste
-                </span>
-              )}
-            </div>
-            <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[12px] font-normal text-[#8E95A2] tabular-nums mt-0.5">
-              <span>{disciplinaLabel}</span>
-              {bancaLabel && (
-                <>
-                  <span aria-hidden="true" className="text-slate-600">·</span>
-                  <span className="text-[#AEB5C2]">{bancaLabel}</span>
-                </>
-              )}
-              {ordemValue !== undefined && ordemValue !== null && (
-                <>
-                  <span aria-hidden="true" className="text-slate-600">·</span>
-                  <span>Ordem #{ordemValue}</span>
-                </>
-              )}
-              <span aria-hidden="true" className="text-slate-600">·</span>
-              <span className="font-mono text-[11px] text-[#787F8C]">ID {question.id}</span>
-            </div>
+          {/* Navegação Anterior / Contador / Próxima */}
+          <div className="flex items-center gap-0.5 h-8 sm:h-9 bg-[#242629] border border-white/[0.09] rounded-lg p-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={handlePrev}
+              disabled={questionIndex === 0}
+              aria-label="Questão anterior"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-md flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] disabled:opacity-25 disabled:pointer-events-none transition-colors cursor-pointer"
+            >
+              <ChevronLeft size={15} />
+            </button>
+            <span className="text-xs font-normal text-[#C5CAD4] tabular-nums px-2 select-none whitespace-nowrap">
+              {questionIndex + 1} <span className="text-[#787F8C]">/ {totalQuestions}</span>
+            </span>
+            <button
+              type="button"
+              onClick={handleNext}
+              disabled={questionIndex >= totalQuestions - 1}
+              aria-label="Próxima questão"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-md flex items-center justify-center text-[#B0B7C3] hover:text-[#E2E6EE] hover:bg-white/[0.06] disabled:opacity-25 disabled:pointer-events-none transition-colors cursor-pointer"
+            >
+              <ChevronRight size={15} />
+            </button>
           </div>
         </div>
 
-        {/* Direita: utilitários + paginação */}
-        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
-          <div className="flex items-center gap-1.5">
+        {/* Linha 2: Barra de ferramentas alinhada */}
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5 pt-2.5 border-t border-white/[0.06]">
+          <div className="flex flex-wrap items-center gap-1.5">
             {targetQconcursosUrl && (
               <>
                 <button
                   type="button"
                   onClick={() => openExternalQuestionWindow(targetQconcursosUrl)}
                   title="Abrir questão original em nova janela ao lado"
-                  className="min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3] text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3] text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Columns2 size={13} />
-                  <span className="hidden md:inline">Abrir ao lado</span>
+                  <span>Abrir ao lado</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setInAppSplit((v) => !v)}
                   title="Abrir questão pelo aplicativo (painel integrado)"
-                  className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`h-8 px-2.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                     inAppSplit
                       ? "border-blue-400/40 bg-blue-500/15 text-blue-200"
                       : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3]"
                   }`}
                 >
                   <PanelRight size={13} />
-                  <span className="hidden md:inline">No app</span>
+                  <span>No app</span>
                 </button>
               </>
             )}
+          </div>
 
+          <div className="flex flex-wrap items-center gap-1.5 ml-auto">
             <button
               type="button"
               onClick={() => setShowPrintModal(true)}
               title="Imprimir / gerar PDF"
-              className="min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3] text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-8 px-2.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3] text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Printer size={13} />
               <span className="hidden sm:inline">Imprimir</span>
@@ -1131,7 +1218,7 @@ const QuestionResolver = memo(function QuestionResolver({
               <button
                 type="button"
                 onClick={() => setShowHistory(!showHistory)}
-                className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`h-8 px-2.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                   showHistory
                     ? "border-blue-400/40 bg-blue-500/15 text-blue-200"
                     : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3]"
@@ -1254,7 +1341,7 @@ const QuestionResolver = memo(function QuestionResolver({
                 type="button"
                 onClick={() => void handleToggleAjusteClick()}
                 disabled={savingAjuste}
-                className={`min-h-[36px] sm:min-h-[34px] px-2.5 py-1.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                className={`h-8 px-2.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
                   isAjuste
                     ? "border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/20"
                     : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-slate-400 hover:text-amber-200"
@@ -1271,7 +1358,7 @@ const QuestionResolver = memo(function QuestionResolver({
                 ) : (
                   <Wrench size={13} />
                 )}
-                <span className="hidden sm:inline">{isAjuste ? "Em ajuste" : "Ajuste"}</span>
+                <span>{isAjuste ? "Em ajuste" : "Ajuste"}</span>
               </button>
             )}
 
@@ -1279,7 +1366,7 @@ const QuestionResolver = memo(function QuestionResolver({
               <button
                 type="button"
                 onClick={() => onEditQuestion(question)}
-                className="w-9 h-9 sm:w-[34px] sm:h-[34px] rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-slate-400 hover:text-white transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+                className="w-8 h-8 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-slate-400 hover:text-white transition-colors flex items-center justify-center shrink-0 cursor-pointer"
                 title="Editar esta questão (Admin)"
                 aria-label="Editar questão"
               >
@@ -1287,69 +1374,45 @@ const QuestionResolver = memo(function QuestionResolver({
               </button>
             )}
           </div>
-
-          {/* Navegação Anterior / Contador / Próxima */}
-          <div className="flex items-center gap-0.5 bg-[#242629] border border-white/[0.09] rounded-lg p-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={handlePrev}
-              disabled={questionIndex === 0}
-              aria-label="Questão anterior"
-              className="w-8 h-8 rounded-md flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/[0.06] disabled:opacity-25 disabled:pointer-events-none transition-colors cursor-pointer"
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <span className="text-xs font-normal text-[#C5CAD4] tabular-nums px-2.5 select-none whitespace-nowrap">
-              {questionIndex + 1} <span className="text-[#787F8C]">/ {totalQuestions}</span>
-            </span>
-            <button
-              type="button"
-              onClick={handleNext}
-              disabled={questionIndex >= totalQuestions - 1}
-              aria-label="Próxima questão"
-              className="w-8 h-8 rounded-md flex items-center justify-center text-[#B0B7C3] hover:text-[#E2E6EE] hover:bg-white/[0.06] disabled:opacity-25 disabled:pointer-events-none transition-colors cursor-pointer"
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
         </div>
       </header>
 
-      {isAdmin && ajusteFeedback && (
-        <div className="mx-4 sm:mx-6 mt-3 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-start gap-2 min-w-0">
-            <AlertCircle size={14} className="text-amber-300 shrink-0 mt-0.5" />
-            <span className="leading-relaxed">{ajusteFeedback.text}</span>
+      <div className={isModal ? "flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar" : ""}>
+        {isAdmin && ajusteFeedback && (
+          <div className="mx-4 sm:mx-6 mt-3 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertCircle size={14} className="text-amber-300 shrink-0 mt-0.5" />
+              <span className="leading-relaxed">{ajusteFeedback.text}</span>
+            </div>
+            {ajusteFeedback.needsSql && (
+              <button
+                type="button"
+                onClick={() => void handleCopyAjusteSql()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-100 text-[11px] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {copiedAjusteSql ? <Check size={12} /> : <Copy size={12} />}
+                <span>{copiedAjusteSql ? "SQL copiado" : "Copiar SQL"}</span>
+              </button>
+            )}
           </div>
-          {ajusteFeedback.needsSql && (
-            <button
-              type="button"
-              onClick={() => void handleCopyAjusteSql()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-100 text-[11px] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {copiedAjusteSql ? <Check size={12} /> : <Copy size={12} />}
-              <span>{copiedAjusteSql ? "SQL copiado" : "Copiar SQL"}</span>
-            </button>
-          )}
-        </div>
-      )}
+        )}
 
-      {/* ── Área Principal ── */}
-      <div
-        className={`flex flex-col ${
-          inAppSplit && targetQconcursosUrl ? "lg:flex-row" : ""
-        } gap-5 w-full min-w-0 px-4 sm:px-6 py-4 sm:py-5`}
-      >
-        {/* Coluna de Leitura da Questão */}
+        {/* ── Área Principal ── */}
         <div
-          className={`w-full min-w-0 ${
-            inAppSplit && targetQconcursosUrl
-              ? "lg:w-1/2"
-              : isModal
-              ? "w-full"
-              : "max-w-[880px] mx-auto"
-          }`}
+          className={`flex flex-col ${
+            inAppSplit && targetQconcursosUrl ? "lg:flex-row" : ""
+          } gap-5 w-full min-w-0 px-4 sm:px-6 py-4 sm:py-5`}
         >
+          {/* Coluna de Leitura da Questão */}
+          <div
+            className={`w-full min-w-0 ${
+              inAppSplit && targetQconcursosUrl
+                ? "lg:w-1/2"
+                : isModal
+                ? "w-full"
+                : "max-w-[880px] mx-auto"
+            }`}
+          >
           {/* Linha de contexto editorial sem repetir disciplina */}
           {(temaLabel || platformIds.length > 0 || question.link || textoApoio || onChangeDifficulty || question.dificuldade) && (
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-white/[0.06]">
@@ -1466,7 +1529,9 @@ const QuestionResolver = memo(function QuestionResolver({
           )}
 
           {/* Banner de Feedback */}
-          {showFeedback && !isAnulada && (selectedOption || isDontKnow) && (
+          {showFeedback &&
+            !isAnulada &&
+            (selectedOption || isDontKnow || resolutionOutcome === "acerto" || resolutionOutcome === "erro") && (
             <div
               className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border mb-5 text-[13px] font-normal ${
                 isDontKnow
@@ -1489,6 +1554,12 @@ const QuestionResolver = memo(function QuestionResolver({
                     ? `Marcado como "Não sei resolver".${
                         gabarito ? ` Gabarito: alternativa ${gabarito}.` : ""
                       }`
+                    : !selectedOption
+                    ? isCorrect
+                      ? "Registro manual: você marcou como Acertou!"
+                      : `Registro manual: marcado como Errei.${
+                          gabarito ? ` Gabarito: ${gabarito}.` : ""
+                        }`
                     : isCorrect
                     ? "Resposta correta!"
                     : `Incorreto. O gabarito é a alternativa ${gabarito}.`}
@@ -1508,9 +1579,9 @@ const QuestionResolver = memo(function QuestionResolver({
             </div>
           )}
 
-          {/* ── Alternativas com superfícies e bordas suaves no estilo das árvores do caderno ── */}
-          {hasAlternativas && (
-            <div className="space-y-1.5 pt-1">
+          {/* ── Alternativas ou Registro Manual (para questões sem alternativas / resolvidas fora) ── */}
+          {hasAlternativas ? (
+            <div className="flex flex-col gap-2 mt-4">
               {LETTERS.filter((l) => alternativas[l]).map((letter) => (
                 <SwipeableOptionRow
                   key={letter}
@@ -1526,10 +1597,47 @@ const QuestionResolver = memo(function QuestionResolver({
                 />
               ))}
             </div>
+          ) : (
+            !isAnulada && (
+              <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#212226] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-medium text-slate-200">
+                      Questão sem alternativas cadastradas
+                    </p>
+                    <p className="text-[11.5px] text-slate-400">
+                      Responda pelo QConcursos/banca original e registre manualmente seu resultado aqui:
+                    </p>
+                  </div>
+                </div>
+                {!showFeedback && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => void handleManualOutcome("acerto")}
+                      className="min-h-[42px] px-4 py-2 rounded-xl border border-emerald-500/35 bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-200 text-xs font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />
+                      <span>Acertei</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => void handleManualOutcome("erro")}
+                      className="min-h-[42px] px-4 py-2 rounded-xl border border-rose-500/35 bg-rose-500/12 hover:bg-rose-500/20 text-rose-200 text-xs font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <XCircle size={15} className="text-rose-400 shrink-0" />
+                      <span>Errei</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
           )}
 
           {/* ── Barra de Ações ── */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-5 mt-6 border-t border-white/[0.08]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 mt-5 border-t border-white/[0.08]">
             <label
               onClick={() => onToggleDuvida?.(question.id)}
               className="flex items-center gap-2.5 cursor-pointer group select-none min-h-[40px] sm:min-h-0"
@@ -1561,18 +1669,20 @@ const QuestionResolver = memo(function QuestionResolver({
               ) : (
                 !showFeedback && (
                   <>
-                    <button
-                      type="button"
-                      onClick={handleConfirm}
-                      disabled={isSaving || !selectedOption}
-                      className={`min-h-[42px] sm:min-h-[38px] px-5 py-2 rounded-lg text-[13px] font-normal transition-colors flex-1 sm:flex-initial justify-center flex items-center whitespace-nowrap ${
-                        selectedOption
-                          ? "bg-blue-600 hover:bg-blue-500 text-white shadow-sm cursor-pointer"
-                          : "bg-white/[0.06] text-[#8E95A2] border border-white/[0.08] cursor-not-allowed"
-                      }`}
-                    >
-                      {isSaving ? "Salvando..." : "Responder"}
-                    </button>
+                    {hasAlternativas && (
+                      <button
+                        type="button"
+                        onClick={handleConfirm}
+                        disabled={isSaving || !selectedOption}
+                        className={`min-h-[42px] sm:min-h-[38px] px-5 py-2 rounded-lg text-[13px] font-normal transition-colors flex-1 sm:flex-initial justify-center flex items-center whitespace-nowrap ${
+                          selectedOption
+                            ? "bg-blue-600 hover:bg-blue-500 text-white shadow-sm cursor-pointer"
+                            : "bg-white/[0.06] text-[#8E95A2] border border-white/[0.08] cursor-not-allowed"
+                        }`}
+                      >
+                        {isSaving ? "Salvando..." : "Responder"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={handleDontKnow}
@@ -1765,6 +1875,7 @@ const QuestionResolver = memo(function QuestionResolver({
             </div>
           </div>
         )}
+        </div>
       </div>
 
       {showPrintModal && (

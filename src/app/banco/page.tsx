@@ -2,6 +2,7 @@
 
 import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
   GraduationCap,
@@ -33,6 +34,7 @@ import {
   Check,
   Home,
   CalendarClock,
+  ShieldCheck,
 } from "lucide-react";
 import {
   isMissingSupabaseColumnError,
@@ -115,6 +117,8 @@ import {
 import { fetchAllSupabaseRows, normalizarQuestao, sortQuestoesByOrdem, isQuestaoAnulada } from "../../lib/questionService";
 import { safeUpdateQuestoesByIds } from "../../lib/questoesMutation";
 import { PWAInstallButton } from "../../components/PWAInstallButton";
+import { getClientAuthHeaders } from "../../lib/clientAuth";
+import { openLgpdPrivacyPortal } from "../../components/LgpdPrivacyCenter";
 
 const QuestionsTable = dynamic(() => import("../../components/banco/QuestionsTable"), { ssr: false });
 const QuestionResolver = dynamic(() => import("../../components/banco/QuestionResolver"), { ssr: false });
@@ -413,9 +417,10 @@ export default function BancoPage() {
       // ignore
     }
     try {
+      const headers = await getClientAuthHeaders({ "Content-Type": "application/json" });
       await fetch("/api/simulados-config", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(normalized),
       });
     } catch (err) {
@@ -2919,6 +2924,18 @@ export default function BancoPage() {
 
                     <button
                       type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        openLgpdPrivacyPortal();
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-lg text-xs text-slate-300 hover:text-white hover:bg-white/[0.05] flex items-center gap-2 transition-colors"
+                    >
+                      <ShieldCheck size={13} className="text-blue-400" />
+                      <span>Privacidade e Dados (LGPD)</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => void handleSignOut()}
                       className="w-full text-left px-2.5 py-2 rounded-lg text-xs text-rose-300 hover:text-rose-200 hover:bg-rose-500/10 flex items-center gap-2 transition-colors"
                     >
@@ -3478,6 +3495,26 @@ export default function BancoPage() {
               />
             </div>
           )}
+          {/* ── RODAPÉ DISCRETO DE CONFORMIDADE LGPD ── */}
+          <footer className="mt-10 pt-4 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-500">
+            <span>SimuladosBB · Plataforma de Estudos</span>
+            <div className="flex flex-wrap items-center gap-4">
+              <Link href="/privacidade" className="hover:text-slate-300 transition-colors">
+                Política de Privacidade
+              </Link>
+              <Link href="/termos" className="hover:text-slate-300 transition-colors">
+                Termos de Uso
+              </Link>
+              <button
+                type="button"
+                onClick={() => openLgpdPrivacyPortal()}
+                className="inline-flex items-center gap-1.5 text-blue-400 hover:text-blue-300 transition-colors"
+              >
+                <ShieldCheck size={12} />
+                <span>Direitos LGPD</span>
+              </button>
+            </div>
+          </footer>
       </main>
       </div>
 

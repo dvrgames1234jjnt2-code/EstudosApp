@@ -3,6 +3,7 @@ import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { verifyRequestSupabaseUser } from '@/lib/serverAuth';
 import {
   addDaysToDateKey,
   advancePlanCycleState,
@@ -927,9 +928,66 @@ function sortEntries(entries: StudyPlanEntry[]): StudyPlanEntry[] {
   });
 }
 
+async function resolveAuthorizedPlannerUserId(
+  req: NextRequest,
+  requestedUserId?: string | null
+): Promise<{ ok: true; userId: string } | { ok: false; response: NextResponse }> {
+  const cleanRequested = sanitizeUserId(requestedUserId);
+  const { configured, token, user } = await verifyRequestSupabaseUser(req);
+
+  // Se foi enviado um token explícito, ele deve ser válido
+  if (token && configured && !user) {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: 'Sessão inválida ou expirada.' }, { status: 401 }),
+    };
+  }
+
+  // Modo visitante local/preview: permitido apenas quando não há um userId real solicitado
+  if (cleanRequested === 'guest' && !user) {
+    return { ok: true, userId: 'guest' };
+  }
+
+  if (!configured) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: 'Autenticação indisponível no servidor para acessar contas de usuário.' },
+        { status: 503 }
+      ),
+    };
+  }
+
+  if (!user) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: 'Autenticação necessária para acessar dados deste usuário.' },
+        { status: 401 }
+      ),
+    };
+  }
+  if (cleanRequested !== 'guest' && cleanRequested !== user.id) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: 'Acesso negado aos dados de outro usuário.' },
+        { status: 403 }
+      ),
+    };
+  }
+  return { ok: true, userId: user.id };
+}
+
 export async function GET(req: NextRequest) {
   try {
-    const userId = sanitizeUserId(req.nextUrl.searchParams.get('userId'));
+    const authResult = await resolveAuthorizedPlannerUserId(
+      req,
+      req.nextUrl.searchParams.get('userId')
+    );
+    if (!authResult.ok) return authResult.response;
+    const userId = authResult.userId;
+
     const store = await readStore(userId);
     const currentDiscs = store.disciplinesByUser?.[userId];
     if (Array.isArray(currentDiscs) && currentDiscs.length > 1) {
@@ -950,7 +1008,13 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action ?? '');
-    const userId = sanitizeUserId(typeof body.userId === 'string' ? body.userId : undefined);
+    const authResult = await resolveAuthorizedPlannerUserId(
+      req,
+      typeof body.userId === 'string' ? body.userId : undefined
+    );
+    if (!authResult.ok) return authResult.response;
+    const userId = authResult.userId;
+
     const clientTodayKey =
       sanitizeDateKey(typeof body.todayKey === 'string' ? body.todayKey : undefined) ||
       getTodayDateKey();

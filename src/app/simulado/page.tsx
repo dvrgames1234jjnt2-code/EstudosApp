@@ -10,6 +10,7 @@ import { DialogOverlay, initDialog, showConfirm } from "../../components/Dialog"
 import { Rascunho } from "../../components/Rascunho";
 import { DrawOverlay } from "../../components/DrawOverlay";
 import confetti from "canvas-confetti";
+import { sanitizeRichHtml } from "../../lib/securitySanitizers";
 
 // --- Components ---
 const AlternativeItem = ({ id, text, isSelected, onClick, isStrikethrough, onToggleStrikethrough, showFeedback, isCorrectAnswer }: any) => {
@@ -704,7 +705,7 @@ function SimuladoContent() {
                         </div>
                         <div className="space-y-4">
                           {q.texto_apoio.split('\n\n').map((part: string, idx: number) => (
-                            <p key={idx} className="text-sm sm:text-base leading-relaxed text-slate-400 italic font-medium selection:bg-blue-500/30" dangerouslySetInnerHTML={{ __html: formatMarkdown(part) }} />
+                            <p key={idx} className="text-sm sm:text-base leading-relaxed text-slate-400 italic font-medium selection:bg-blue-500/30" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(formatMarkdown(part)) }} />
                           ))}
                         </div>
                       </div>
@@ -726,7 +727,7 @@ function SimuladoContent() {
                               <p 
                                 key={idx} 
                                 className="text-[16px] leading-[1.7] font-normal text-slate-300 selection:bg-blue-500/30"
-                                dangerouslySetInnerHTML={{ __html: part }}
+                                dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(part) }}
                               />
                             );
                           });
@@ -819,7 +820,7 @@ function SimuladoContent() {
                           </h4>
                           <p 
                             className="text-xs sm:text-sm leading-relaxed text-slate-300 font-medium selection:bg-blue-500/30"
-                            dangerouslySetInnerHTML={{ __html: formatMarkdown(q.explicacao || q.explicação || q.explicacão) }}
+                            dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(formatMarkdown(q.explicacao || q.explicação || q.explicacão)) }}
                           />
                         </div>
                       )}

@@ -1,42 +1,65 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { GoogleGenAI } from '@google/genai';
+import { requireAuthenticatedUser } from '@/lib/serverAuth';
+
+const VALID_GABARITOS = new Set(['A', 'B', 'C', 'D', 'E']);
 
 /**
  * POST /api/gerador/gerar-questao
  * Chama a Gemini API no servidor para gerar uma questão de concurso.
- * Mantém a GEMINI_API_KEY segura no servidor.
+ * Mantém a GEMINI_API_KEY segura no servidor via SDK oficial e exige sessão autenticada.
  */
 export async function POST(request: NextRequest) {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.ok) return auth.response;
 
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
-      { error: 'GEMINI_API_KEY não configurada no servidor.' },
-      { status: 500 }
+      { error: 'Serviço de geração não configurado no servidor.' },
+      { status: 503 }
     );
   }
 
-  let body: any;
+  let body: Record<string, unknown>;
   try {
-    body = await request.json();
+    const parsed = await request.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json({ error: 'Corpo da requisição inválido.' }, { status: 400 });
+    }
+    body = parsed as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ error: 'Body inválido' }, { status: 400 });
+    return NextResponse.json({ error: 'Corpo da requisição inválido.' }, { status: 400 });
   }
 
-  const { conteudo, materia, topico, gabarito, estrategia } = body;
-
-  if (!conteudo || conteudo.trim().length < 50) {
-    return NextResponse.json({ error: 'Conteúdo muito curto para gerar questão.' }, { status: 400 });
+  const conteudoRaw = typeof body.conteudo === 'string' ? body.conteudo.trim() : '';
+  if (conteudoRaw.length < 50 || conteudoRaw.length > 15000) {
+    return NextResponse.json(
+      { error: 'O conteúdo base deve ter entre 50 e 15.000 caracteres.' },
+      { status: 400 }
+    );
   }
 
-  const gabaritoAlvo = gabarito || 'A';
-  const materiaStr = materia || 'Conhecimentos Gerais';
-  const topicoStr = topico || 'Geral';
-  const estrategiaStr = estrategia || 'CONCEITUAL CLÁSSICA';
+  const requestedGabarito =
+    typeof body.gabarito === 'string' ? body.gabarito.trim().toUpperCase() : 'A';
+  const gabaritoAlvo = VALID_GABARITOS.has(requestedGabarito) ? requestedGabarito : 'A';
+  const materiaStr =
+    typeof body.materia === 'string' && body.materia.trim()
+      ? body.materia.trim().slice(0, 120)
+      : 'Conhecimentos Gerais';
+  const topicoStr =
+    typeof body.topico === 'string' && body.topico.trim()
+      ? body.topico.trim().slice(0, 120)
+      : 'Geral';
+  const estrategiaStr =
+    typeof body.estrategia === 'string' && body.estrategia.trim()
+      ? body.estrategia.trim().slice(0, 80)
+      : 'CONCEITUAL CLÁSSICA';
 
   const prompt = `Você é um especialista em criar questões de concurso público de altíssima qualidade, estilo CESPE/CEBRASPE ou FCC.
 
 CONTEÚDO BASE:
-${conteudo.slice(0, 4000)}
+${conteudoRaw.slice(0, 4000)}
 
 INSTRUÇÕES OBRIGATÓRIAS:
 1. Crie UMA questão de múltipla escolha (A, B, C, D, E) sobre "${topicoStr}" da disciplina "${materiaStr}".
@@ -65,48 +88,45 @@ Responda APENAS com JSON válido neste formato exato:
 }`;
 
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.7,
-            maxOutputTokens: 2048,
-            responseMimeType: 'application/json',
-          },
-        }),
-      }
-    );
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: prompt,
+      config: {
+        temperature: 0.7,
+        maxOutputTokens: 2048,
+        responseMimeType: 'application/json',
+      },
+    });
 
-    const data = await res.json();
+    const text = response.text || '{}';
 
-    if (!res.ok) {
-      return NextResponse.json(
-        { error: data.error?.message || 'Erro na Gemini API' },
-        { status: res.status }
-      );
-    }
-
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-
-    let questao: any;
+    let questao: unknown = null;
     try {
       questao = JSON.parse(text);
     } catch {
-      // Tenta extrair JSON do texto
       const match = text.match(/\{[\s\S]*\}/);
-      questao = match ? JSON.parse(match[0]) : null;
+      if (match) {
+        try {
+          questao = JSON.parse(match[0]);
+        } catch {
+          questao = null;
+        }
+      }
     }
 
-    if (!questao) {
-      return NextResponse.json({ error: 'Gemini retornou resposta inválida.' }, { status: 500 });
+    if (!questao || typeof questao !== 'object') {
+      return NextResponse.json(
+        { error: 'Não foi possível interpretar a questão gerada. Tente novamente.' },
+        { status: 502 }
+      );
     }
 
     return NextResponse.json({ questao });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json(
+      { error: 'Falha ao gerar questão no momento. Tente novamente em instantes.' },
+      { status: 502 }
+    );
   }
 }

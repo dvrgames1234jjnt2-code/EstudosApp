@@ -3,16 +3,17 @@
  * Responsável por conectar a interface de estudo (Flashcards) ao banco real do Notion.
  */
 
+import { getClientAuthHeaders } from '@/lib/clientAuth';
+
 const NOTION_DATABASE_ID = process.env.NEXT_PUBLIC_NOTION_DATABASE_ID || '332885d5-a0e3-8083-bacb-d7298cedf9fb';
 const CONFIG_DATABASE_ID = process.env.NEXT_PUBLIC_CONFIG_DATABASE_ID || '332885d5-a0e3-809f-a459-ea05d36a3c5e';
 
 const BASE_URL = '/api/notion';
 
-// Retorna os headers padrão necessários para a API do Notion
-function getHeaders() {
-  return {
-    'Content-Type': 'application/json'
-  };
+async function getHeaders() {
+  return getClientAuthHeaders({
+    'Content-Type': 'application/json',
+  });
 }
 
 // -----------------------------------------------------
@@ -79,9 +80,10 @@ export function parseNotionCard(page: any) {
 
 export async function fetchFlashcards() {
   try {
+    const headers = await getHeaders();
     const response = await fetch(`${BASE_URL}/databases/${NOTION_DATABASE_ID}/query`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers,
       body: JSON.stringify({
         page_size: 100,
         sorts: [{ property: 'Proxima_Revisao', direction: 'ascending' }]
@@ -98,9 +100,10 @@ export async function fetchFlashcards() {
 
 export async function updateCardSRS(cardId: string, feedback: string) {
   try {
+    const headers = await getHeaders();
     const response = await fetch(`${BASE_URL}/pages/${cardId}`, {
       method: 'PATCH',
-      headers: getHeaders(),
+      headers,
       body: JSON.stringify({
         properties: {
           'Feedback': { select: { name: feedback } },
@@ -117,9 +120,10 @@ export async function updateCardSRS(cardId: string, feedback: string) {
 
 export async function fetchSRSConfig() {
   try {
+    const headers = await getHeaders();
     const response = await fetch(`${BASE_URL}/databases/${CONFIG_DATABASE_ID}/query`, {
       method: 'POST',
-      headers: getHeaders(),
+      headers,
     });
     const data = await response.json();
     if (!data.results) return [];

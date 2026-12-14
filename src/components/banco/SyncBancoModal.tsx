@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from "react";
 import { RefreshCw, CheckCircle2, XCircle, Loader2, Database, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
+import { getClientAuthHeaders } from "../../lib/clientAuth";
 
 export interface NotionIdChangeAlert {
   id: string;
@@ -80,9 +81,10 @@ export function SyncBancoModal({ blocos, onClose }: SyncBancoModalProps) {
         setProgressPct(Math.round((i / selectedBlocos.length) * 100));
 
         try {
+          const authHeaders = await getClientAuthHeaders({ "Content-Type": "application/json" });
           const res = await fetch("/api/notion/sync-banco", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: authHeaders,
             body: JSON.stringify({ blocoIds: [bloco.block_id], notionToken: notionToken.trim() || undefined }),
           });
           const data = await res.json();

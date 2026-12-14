@@ -9,6 +9,7 @@ import {
   Zap, FileText, X, Settings2, ChevronRight,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
+import { getClientAuthHeaders } from "../../lib/clientAuth";
 import { useRouter } from "next/navigation";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -320,10 +321,11 @@ export default function GeradorPage() {
   const fetchPages = useCallback(async () => {
     setLoadingPages(true);
     try {
+      const headers = await getClientAuthHeaders();
       const res = await axios.post("/api/notion/search", {
         filter: { value: "page", property: "object" },
         page_size: 50,
-      });
+      }, { headers });
       const pages: NotionPage[] = (res.data?.results || [])
         .filter((p: any) => p.object === "page")
         .map((p: any) => ({
@@ -351,7 +353,8 @@ export default function GeradorPage() {
     setSelectedUnit(null);
     setQuestion(null);
     try {
-      const res = await axios.get(`/api/blocks/${page.id}/subtree-data`);
+      const headers = await getClientAuthHeaders();
+      const res = await axios.get(`/api/blocks/${page.id}/subtree-data`, { headers });
       const blocks: FlatBlock[] = res.data?.blocks || [];
       const built = buildStudyUnits(blocks, page.id, page.title);
       setUnits(built);
@@ -382,13 +385,14 @@ export default function GeradorPage() {
     const gabarito = pickGabarito(recentGabaritos);
 
     try {
+      const headers = await getClientAuthHeaders();
       const res = await axios.post("/api/gerador/gerar-questao", {
         conteudo: selectedUnit.content,
         materia: materia || selectedUnit.pageTitle,
         topico: topico || selectedUnit.label,
         gabarito,
         estrategia: "CONCEITUAL CLÁSSICA",
-      });
+      }, { headers });
 
       const q: GeneratedQuestion = res.data?.questao;
       if (!q) throw new Error("Questão inválida retornada.");

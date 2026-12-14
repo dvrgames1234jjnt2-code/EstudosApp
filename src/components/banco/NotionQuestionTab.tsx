@@ -17,6 +17,7 @@ import {
   isMissingSupabaseTableError,
   isMissingSupabaseColumnError,
 } from "../../lib/supabase";
+import { getClientAuthHeaders } from "../../lib/clientAuth";
 import { SyncBancoModal, type NotionIdChangeAlert } from "./SyncBancoModal";
 import { PrintNotionModal, type PrintableNotionQuestion } from "./PrintNotionModal";
 import {
@@ -832,8 +833,8 @@ function getClientNotionToken(): string {
   }
 }
 
-function getNotionHeaders(extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = { ...(extra ?? {}) };
+async function getNotionHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
+  const headers = await getClientAuthHeaders(extra ?? {});
   const token = getClientNotionToken();
   if (token) headers["x-notion-token"] = token;
   return headers;
@@ -884,7 +885,8 @@ async function isNotionEnabled(): Promise<boolean> {
   if (getClientNotionToken()) return true;
   if (serverNotionConfigured === true) return true;
   if (!notionEnabledPromise) {
-    notionEnabledPromise = fetch("/api/notion/builder", { headers: getNotionHeaders() })
+    notionEnabledPromise = getNotionHeaders()
+      .then((headers) => fetch("/api/notion/builder", { headers }))
       .then(async res => {
         if (!res.ok) return false;
         const data = await res.json();
@@ -1089,7 +1091,7 @@ async function revalidateChildrenInBackground(clean: string, force = false): Pro
         const forceParam = force ? `&force=true&t=${Date.now()}` : "";
         const url = `/api/notion/blocks/${clean}/children?page_size=100${cursorParam}${forceParam}`;
         const res = await fetch(url, {
-          headers: getNotionHeaders({
+          headers: await getNotionHeaders({
             'Cache-Control': 'no-cache, no-store, must-revalidate',
             'Pragma': 'no-cache',
           }),
@@ -1427,7 +1429,7 @@ const questaoInfoCache = new Map<string, QuestaoInfo>();
 
 async function fetchNotionBlock(id: string): Promise<NotionAPIBlock> {
   const clean = extractNotionBlockId(id);
-  const res = await fetch(`/api/notion/blocks/${clean}`, { headers: getNotionHeaders() });
+  const res = await fetch(`/api/notion/blocks/${clean}`, { headers: await getNotionHeaders() });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 404 || data?.code === "object_not_found") {
@@ -3182,7 +3184,7 @@ const QuestaoRow = memo(function QuestaoRow({
       if (targetToggleId) {
         const res = await fetch(`/api/notion/blocks/${targetToggleId}/children`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: await getNotionHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ children: newBlocks })
         });
         if (!res.ok) {
@@ -3193,7 +3195,7 @@ const QuestaoRow = memo(function QuestaoRow({
       } else {
         const res = await fetch(`/api/notion/blocks/${questaoClean}/children`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: await getNotionHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             children: [
               {
@@ -7391,7 +7393,7 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
       try {
         const res = await fetch("/api/notion/builder", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: await getNotionHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             action: "update_caderno",
             id: data.id,

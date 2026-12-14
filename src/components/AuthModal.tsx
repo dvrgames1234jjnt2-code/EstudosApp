@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
@@ -147,6 +148,7 @@ function AuthModalContent({
   const [cooldown, setCooldown] = useState(0);
   const [doneTitle, setDoneTitle] = useState("Acesso liberado!");
   const [doneSubtitle, setDoneSubtitle] = useState("Redirecionando...");
+  const [acceptedLgpd, setAcceptedLgpd] = useState(false);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -275,6 +277,10 @@ function AuthModalContent({
       setError("As senhas não conferem.");
       return;
     }
+    if (!acceptedLgpd) {
+      setError("Para criar sua conta, leia e aceite os Termos de Uso e a Política de Privacidade.");
+      return;
+    }
 
     setLoading(true);
     setError("");
@@ -288,6 +294,8 @@ function AuthModalContent({
           data: {
             display_name: cleanName,
             full_name: cleanName,
+            lgpd_consent_at: new Date().toISOString(),
+            lgpd_consent_version: "2026-03",
           },
           emailRedirectTo: getSafeRedirectUrl(),
         },
@@ -334,6 +342,10 @@ function AuthModalContent({
         email: trimmedEmail,
         options: {
           shouldCreateUser: true,
+          data: {
+            lgpd_consent_at: new Date().toISOString(),
+            lgpd_consent_version: "2026-03",
+          },
         },
       });
 
@@ -851,9 +863,39 @@ function AuthModalContent({
                   </div>
                 </div>
 
+                <label className="flex items-start gap-2.5 text-[11px] text-slate-300 leading-relaxed cursor-pointer pt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={acceptedLgpd}
+                    onChange={(e) => setAcceptedLgpd(e.target.checked)}
+                    className="mt-0.5 w-3.5 h-3.5 accent-blue-600 rounded shrink-0"
+                  />
+                  <span>
+                    Li e concordo com os{" "}
+                    <Link
+                      href="/termos"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-400 hover:underline"
+                    >
+                      Termos de Uso
+                    </Link>{" "}
+                    e a{" "}
+                    <Link
+                      href="/privacidade"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-400 hover:underline"
+                    >
+                      Política de Privacidade (LGPD)
+                    </Link>
+                    .
+                  </span>
+                </label>
+
                 <button
                   type="submit"
-                  disabled={loading || !email.trim() || !password || !confirmPassword}
+                  disabled={loading || !email.trim() || !password || !confirmPassword || !acceptedLgpd}
                   className="w-full min-h-[42px] py-2.5 px-4 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-45 disabled:pointer-events-none mt-1"
                 >
                   {loading ? (
@@ -907,7 +949,26 @@ function AuthModalContent({
                 </button>
 
                 <p className="text-[11px] text-slate-500 text-center leading-relaxed">
-                  Se você ainda não tiver conta, ela será criada automaticamente após confirmar o código.
+                  Se você ainda não tiver conta, ela será criada automaticamente após confirmar o código,
+                  sujeita aos{" "}
+                  <Link
+                    href="/termos"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-400 hover:underline"
+                  >
+                    Termos de Uso
+                  </Link>{" "}
+                  e à{" "}
+                  <Link
+                    href="/privacidade"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-400 hover:underline"
+                  >
+                    Política de Privacidade (LGPD)
+                  </Link>
+                  .
                 </p>
               </form>
             )}

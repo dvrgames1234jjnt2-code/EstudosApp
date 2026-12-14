@@ -8,6 +8,7 @@ import {
   CheckCircle2, ArrowRight,
 } from 'lucide-react';
 import { ChoiceType, FixationItem } from '@/types/fixation';
+import { sanitizeRichHtml } from '@/lib/securitySanitizers';
 
 // ─── Props ───────────────────────────────────────────────────────────────────
 
@@ -475,7 +476,7 @@ export default function FixationGame({
                         isCurrent ? 'text-white' : isPast ? 'text-emerald-400' : 'text-zinc-700'
                       }`}
                       dangerouslySetInnerHTML={{
-                        __html: isInverted ? (isCurrent || isPast ? item.description : '???') : item.term,
+                        __html: sanitizeRichHtml(isInverted ? (isCurrent || isPast ? item.description : '???') : item.term),
                       }}
                     />
 
@@ -484,7 +485,7 @@ export default function FixationGame({
                         {/* Prompt da descrição no modo invertido (antes de revelar) */}
                         {isInverted && !revealed && (
                           <div className="text-zinc-300 text-xs font-medium leading-relaxed bg-white/5 p-3 rounded-xl border border-white/5 italic">
-                            <div dangerouslySetInnerHTML={{ __html: item.description }} />
+                            <div dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(item.description) }} />
                             <span className="block mt-2 text-indigo-400 font-black uppercase text-[8px] tracking-widest text-center">
                               {isTypingMode ? 'Digite o termo' : 'Qual é o termo?'}
                             </span>
@@ -535,12 +536,12 @@ export default function FixationGame({
                             <div className="p-3 md:p-5 bg-[#141414] border border-indigo-500/20 rounded-xl text-center space-y-2">
                               <span
                                 className="text-xs md:text-lg font-black text-indigo-100 leading-relaxed block"
-                                dangerouslySetInnerHTML={{ __html: isInverted ? item.term : item.description }}
+                                dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(isInverted ? item.term : item.description) }}
                               />
                               {item.explanation && (
                                 <div className="p-2.5 bg-blue-500/10 border border-blue-500/20 rounded-lg text-left text-xs text-blue-200">
                                   <span className="text-[9px] font-black uppercase tracking-widest text-blue-400 block mb-1">Explicação:</span>
-                                  <span dangerouslySetInnerHTML={{ __html: item.explanation }} />
+                                  <span dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(item.explanation) }} />
                                 </div>
                               )}
                             </div>
@@ -589,7 +590,7 @@ export default function FixationGame({
                     {isPast && (
                       <div
                         className="text-zinc-500 text-[10px] md:text-sm mt-1 line-clamp-2 italic opacity-60"
-                        dangerouslySetInnerHTML={{ __html: isInverted ? item.term : item.description }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(isInverted ? item.term : item.description) }}
                       />
                     )}
                   </div>

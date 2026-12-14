@@ -18,19 +18,14 @@ import {
   updateDeck,
 } from '@/lib/flashcardTreeStore';
 import { exportSubtreeToJson } from '@/lib/flashcardTreeEngine';
-
-function extractAccessToken(req: NextRequest): string | undefined {
-  const auth = req.headers.get('authorization');
-  if (!auth) return undefined;
-  const match = auth.match(/^Bearer\s+(.+)$/i);
-  const token = match?.[1]?.trim();
-  return token || undefined;
-}
+import { requireAdminUser } from '@/lib/serverAuth';
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAdminUser(req);
+  if (!auth.ok) return auth.response;
+
   try {
-    const accessToken = extractAccessToken(req);
-    const snapshot = await getTreeSnapshot(accessToken);
+    const snapshot = await getTreeSnapshot(auth.token);
     const exportDeckId = req.nextUrl.searchParams.get('exportDeckId');
     const exportAll = req.nextUrl.searchParams.get('export') === '1';
 
@@ -44,83 +39,83 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json(snapshot);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Erro ao carregar árvore de flashcards';
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Erro ao carregar árvore de flashcards.' }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAdminUser(req);
+  if (!auth.ok) return auth.response;
+
   try {
-    const accessToken = extractAccessToken(req);
     const body = await req.json();
     const { action } = body as { action: string };
 
     switch (action) {
       case 'createDeck': {
-        const res = await createDeck(body, accessToken);
+        const res = await createDeck(body, auth.token);
         return NextResponse.json(res);
       }
       case 'updateDeck': {
-        const snapshot = await updateDeck(body, accessToken);
+        const snapshot = await updateDeck(body, auth.token);
         return NextResponse.json({ snapshot });
       }
       case 'moveDeck': {
-        const snapshot = await moveDeck(body, accessToken);
+        const snapshot = await moveDeck(body, auth.token);
         return NextResponse.json({ snapshot });
       }
       case 'reorderDecks': {
-        const snapshot = await reorderDecks(body, accessToken);
+        const snapshot = await reorderDecks(body, auth.token);
         return NextResponse.json({ snapshot });
       }
       case 'duplicateDeck': {
-        const res = await duplicateDeckSubtree(body, accessToken);
+        const res = await duplicateDeckSubtree(body, auth.token);
         return NextResponse.json(res);
       }
       case 'deleteDeck': {
-        const snapshot = await deleteDeck(body, accessToken);
+        const snapshot = await deleteDeck(body, auth.token);
         return NextResponse.json({ snapshot });
       }
       case 'createCard': {
-        const res = await createCard(body, accessToken);
+        const res = await createCard(body, auth.token);
         return NextResponse.json(res);
       }
       case 'updateCard': {
-        const snapshot = await updateCard(body, accessToken);
+        const snapshot = await updateCard(body, auth.token);
         return NextResponse.json({ snapshot });
       }
       case 'updateCardClassifications': {
-        const snapshot = await updateCardClassifications(body, accessToken);
+        const snapshot = await updateCardClassifications(body, auth.token);
         return NextResponse.json({ snapshot });
       }
       case 'moveCards': {
-        const snapshot = await moveCards(body, accessToken);
+        const snapshot = await moveCards(body, auth.token);
         return NextResponse.json({ snapshot });
       }
       case 'deleteCards': {
-        const snapshot = await deleteCards(body, accessToken);
+        const snapshot = await deleteCards(body, auth.token);
         return NextResponse.json({ snapshot });
       }
       case 'recordReview': {
-        const snapshot = await recordCardReview(body, accessToken);
+        const snapshot = await recordCardReview(body, auth.token);
         return NextResponse.json({ snapshot });
       }
       case 'importTree': {
-        const snapshot = await importTreeStructure(body, accessToken);
+        const snapshot = await importTreeStructure(body, auth.token);
         return NextResponse.json({ snapshot });
       }
       case 'syncSnapshot': {
-        const snapshot = await syncLocalSnapshot(body, accessToken);
+        const snapshot = await syncLocalSnapshot(body, auth.token);
         return NextResponse.json({ snapshot });
       }
       default:
-        return NextResponse.json({ error: `Ação desconhecida: ${action}` }, { status: 400 });
+        return NextResponse.json({ error: 'Ação desconhecida.' }, { status: 400 });
     }
   } catch (err) {
     if (err instanceof StoreValidationError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    const message = err instanceof Error ? err.message : 'Erro interno no servidor';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: 'Erro interno no servidor.' }, { status: 500 });
   }
 }

@@ -1,28 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseServiceClient } from '@/lib/supabaseServer';
+import { requireAdminUser } from '@/lib/serverAuth';
+import { extractValidNotionUuid, sanitizeExternalUrl } from '@/lib/securitySanitizers';
 
 const NOTION_VERSION = '2022-06-28';
 
 function extractCleanId(rawInput: string): string {
-  const trimmed = String(rawInput || '').trim();
-  if (!trimmed) return '';
-  const hashMatch = trimmed.match(/#([0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/);
-  const candidate = hashMatch ? hashMatch[1] : trimmed;
-  const uuidMatches = candidate.match(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g);
-  if (uuidMatches && uuidMatches.length > 0) {
-    return uuidMatches[uuidMatches.length - 1].replace(/-/g, '').toLowerCase();
-  }
-  const hexMatches = candidate.match(/[0-9a-fA-F]{32}/g);
-  if (hexMatches && hexMatches.length > 0) {
-    return hexMatches[hexMatches.length - 1].toLowerCase();
-  }
-  return trimmed.replace(/-/g, '').toLowerCase();
+  const valid = extractValidNotionUuid(rawInput);
+  return valid ? valid.replace(/-/g, '') : '';
 }
 
 function normalizeNotionId(id: string): string {
-  const clean = extractCleanId(id);
-  if (!/^[0-9a-f]{32}$/.test(clean)) return String(id || '').trim();
-  return `${clean.slice(0, 8)}-${clean.slice(8, 12)}-${clean.slice(12, 16)}-${clean.slice(16, 20)}-${clean.slice(20)}`;
+  const valid = extractValidNotionUuid(id);
+  return valid || '';
 }
 
 function isServerSupabaseConfigured(): boolean {
@@ -33,6 +23,9 @@ function isServerSupabaseConfigured(): boolean {
 
 async function appendNotionChildren(parentBlockId: string, children: unknown[], token: string) {
   const clean = normalizeNotionId(parentBlockId);
+  if (!clean) {
+    return { ok: false, status: 400, data: { message: 'Identificador de bloco inválido.' } };
+  }
   const res = await fetch(`https://api.notion.com/v1/blocks/${clean}/children`, {
     method: 'PATCH',
     headers: {
@@ -47,10 +40,9 @@ async function appendNotionChildren(parentBlockId: string, children: unknown[], 
   return { ok: res.ok, status: res.status, data };
 }
 
-export async function GET(request: NextRequest) {
-  const token = request.headers.get('x-notion-token') || process.env.NOTION_TOKEN;
+export async function GET() {
   return NextResponse.json(
-    { notionConfigured: Boolean(token) },
+    { notionConfigured: Boolean(process.env.NOTION_TOKEN) },
     {
       headers: {
         'Cache-Control': 'no-store, no-cache, must-revalidate',
@@ -60,6 +52,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const auth = await requireAdminUser(request);
+  if (!auth.ok) return auth.response;
+
   const token = request.headers.get('x-notion-token') || process.env.NOTION_TOKEN;
   const body = await request.json().catch(() => ({}));
   const { action } = body as { action?: string };
@@ -86,9 +81,9 @@ export async function POST(request: NextRequest) {
     const canonicalTarget = normalizeNotionId(cleanTarget || block_id || '');
     const sb = createSupabaseServiceClient();
     const payload = {
-      nome: trimmedNome,
-      materia: materia ? String(materia).trim() : null,
-      descricao: descricao ? String(descricao).trim() : null,
+      nome: trimmedNome.slice(0, 200),
+      materia: materia ? String(materia).trim().slice(0, 120) : null,
+      descricao: descricao ? String(descricao).trim().slice(0, 600) : null,
     };
 
     try {
@@ -286,11 +281,12 @@ export async function POST(request: NextRequest) {
       }
 
       for (const imgUrl of imagensUrls ?? []) {
-        if (imgUrl?.startsWith('http')) {
+        const safeImg = sanitizeExternalUrl(imgUrl);
+        if (safeImg) {
           questaoChildren.push({
             object: 'block',
             type: 'image',
-            image: { type: 'external', external: { url: imgUrl } },
+            image: { type: 'external', external: { url: safeImg } },
           });
         }
       }
@@ -309,11 +305,12 @@ export async function POST(request: NextRequest) {
         }
       }
       for (const imgUrl of gabaritoImagensUrls ?? []) {
-        if (imgUrl?.startsWith('http')) {
+        const safeImg = sanitizeExternalUrl(imgUrl);
+        if (safeImg) {
           respostaChildren.push({
             object: 'block',
             type: 'image',
-            image: { type: 'external', external: { url: imgUrl } },
+            image: { type: 'external', external: { url: safeImg } },
           });
         }
       }

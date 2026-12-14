@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuthenticatedUser } from '@/lib/serverAuth';
+import { extractValidNotionUuid } from '@/lib/securitySanitizers';
 
 /**
  * GET /api/blocks/[blockId]/subtree-data
@@ -8,18 +10,25 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ blockId: string }> }
 ) {
-  const { blockId } = await params;
-  const token = process.env.NOTION_TOKEN;
+  const auth = await requireAuthenticatedUser(request);
+  if (!auth.ok) return auth.response;
 
+  const { blockId } = await params;
+  const cleanId = extractValidNotionUuid(blockId);
+  if (!cleanId) {
+    return NextResponse.json({ error: 'Identificador de bloco inválido.' }, { status: 400 });
+  }
+
+  const token = process.env.NOTION_TOKEN;
   if (!token) {
-    return NextResponse.json({ error: 'NOTION_TOKEN não configurado' }, { status: 500 });
+    return NextResponse.json({ error: 'Integração Notion não configurada no servidor.' }, { status: 503 });
   }
 
   try {
-    const blocks = await fetchAllChildren(blockId, token, []);
+    const blocks = await fetchAllChildren(cleanId, token, [], 0);
     return NextResponse.json({ blocks });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Não foi possível carregar os blocos solicitados.' }, { status: 500 });
   }
 }
 
@@ -37,13 +46,18 @@ function extractText(block: any): string {
 async function fetchAllChildren(
   blockId: string,
   token: string,
-  parentPath: string[]
+  parentPath: string[],
+  depth: number
 ): Promise<any[]> {
+  if (depth > 6) return [];
+  const validId = extractValidNotionUuid(blockId);
+  if (!validId) return [];
+
   const results: any[] = [];
   let cursor: string | undefined;
 
   do {
-    const url = new URL(`https://api.notion.com/v1/blocks/${blockId}/children`);
+    const url = new URL(`https://api.notion.com/v1/blocks/${validId}/children`);
     url.searchParams.set('page_size', '100');
     if (cursor) url.searchParams.set('start_cursor', cursor);
 
@@ -52,6 +66,7 @@ async function fetchAllChildren(
         Authorization: `Bearer ${token}`,
         'Notion-Version': '2022-06-28',
       },
+      cache: 'no-store',
     });
 
     if (!res.ok) break;
@@ -70,9 +85,8 @@ async function fetchAllChildren(
         });
       }
 
-      // Recursão em filhos se tiver
-      if (block.has_children) {
-        const children = await fetchAllChildren(block.id, token, blockPath);
+      if (block.has_children && typeof block.id === 'string') {
+        const children = await fetchAllChildren(block.id, token, blockPath, depth + 1);
         results.push(...children);
       }
     }

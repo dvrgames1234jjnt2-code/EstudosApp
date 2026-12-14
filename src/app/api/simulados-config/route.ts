@@ -8,6 +8,7 @@ import {
   normalizeSimuladosConfig,
   type SimuladosConfig,
 } from "@/lib/simuladosConfig";
+import { requireAdminUser } from "@/lib/serverAuth";
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 const CONFIG_FILE = path.join(DATA_DIR, "simulados-config.json");
@@ -121,6 +122,9 @@ export async function GET() {
 }
 
 export async function PUT(req: NextRequest) {
+  const auth = await requireAdminUser(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = (await req.json()) as { config?: Partial<SimuladosConfig> } | Partial<SimuladosConfig>;
     const rawConfig =

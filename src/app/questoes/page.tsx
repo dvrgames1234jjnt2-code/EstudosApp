@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ArrowLeft, Sparkles, Loader2, CheckCircle, AlertCircle, FileText } from "lucide-react";
 import Link from "next/link";
+import { getClientAuthHeaders } from "@/lib/clientAuth";
 
 interface GeneratedQuestion {
   enunciado: string;
@@ -43,11 +44,12 @@ export default function QuestoesPage() {
     setIsAnswered(false);
 
     try {
+      const headers = await getClientAuthHeaders({
+        "Content-Type": "application/json",
+      });
       const response = await fetch("/api/gerador/gerar-questao", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers,
         body: JSON.stringify({
           conteudo: trimmedContent,
           materia: materia.trim() || undefined,

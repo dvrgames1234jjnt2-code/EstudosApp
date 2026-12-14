@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseServiceClient } from '../../../../lib/supabaseServer';
 import { cleanCadernoId, mergeCadernoSources } from '../../../../lib/notionCadernoCatalog';
+import { requireAdminUser } from '../../../../lib/serverAuth';
+import { assertSafeRemoteFetchUrl } from '../../../../lib/serverSsrfGuard';
 
 interface NotionRichText { plain_text: string }
 interface NotionBlock {
@@ -148,11 +150,21 @@ async function uploadImageToStorage(
   fileName: string
 ): Promise<string | null> {
   try {
-    const res = await fetch(imageUrl, { cache: 'no-store' });
+    const safeUrl = await assertSafeRemoteFetchUrl(imageUrl);
+    const res = await fetch(safeUrl.toString(), { cache: 'no-store' });
     if (!res.ok) return null;
+
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.startsWith('image/')) {
+      return null;
+    }
+
     const buffer = await res.arrayBuffer();
+    if (buffer.byteLength === 0 || buffer.byteLength > 10 * 1024 * 1024) {
+      return null;
+    }
+
     const uint8 = new Uint8Array(buffer);
-    const contentType = res.headers.get('content-type') || 'image/jpeg';
     const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
     const path = `${fileName}.${ext}`;
 
@@ -651,6 +663,9 @@ async function syncBlocoFromSupabaseCache(
 }
 
 export async function POST(request: NextRequest) {
+  const auth = await requireAdminUser(request);
+  if (!auth.ok) return auth.response;
+
   const supabaseClient = createSupabaseServiceClient();
   const body = await request.json().catch(() => ({}));
   const token = body.notionToken || request.headers.get('x-notion-token') || process.env.NOTION_TOKEN;
@@ -746,7 +761,10 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ success: true, mode: 'supabase-cache', total: totalGeral, logs, idChanges });
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const auth = await requireAdminUser(request);
+  if (!auth.ok) return auth.response;
+
   const supabaseClient = createSupabaseServiceClient();
   const { count } = await supabaseClient
     .from('notion_questoes_banco')

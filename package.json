@@ -23,8 +23,7 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "three": "^0.187.0",
-    "tldraw": "^4.5.12",
-    "xlsx": "^0.18.5"
+    "tldraw": "^4.5.12"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

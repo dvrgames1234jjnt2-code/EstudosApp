@@ -45,7 +45,7 @@ import {
 } from "lucide-react";
 import type { BancoQuestion } from "./QuestionsTable";
 import QuestionResolver from "./QuestionResolver";
-import { supabase, supabasePublic } from "../../lib/supabase";
+import { isSupabaseConfigured, supabase, supabasePublic } from "../../lib/supabase";
 import { safeUpdateQuestoesByIds } from "../../lib/questoesMutation";
 import {
   compareQuestoesByOrdem,
@@ -315,6 +315,67 @@ function CadernoTreeBranchItem({
   );
 }
 
+function QuickManualResultButtons({
+  questao,
+  isAcerto,
+  isErro,
+  isAnulada,
+  savingId,
+  onQuickManualAnswer,
+}: {
+  questao: BancoQuestion;
+  isAcerto: boolean;
+  isErro: boolean;
+  isAnulada: boolean;
+  savingId?: string | null;
+  onQuickManualAnswer?: (q: BancoQuestion, isCorrect: boolean) => void;
+}) {
+  if (isAnulada || !onQuickManualAnswer) return null;
+  const isBusy = savingId === String(questao.id);
+
+  return (
+    <div
+      className="inline-flex items-center gap-0.5 rounded-lg bg-white/[0.03] border border-white/[0.07] p-0.5 shrink-0"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        disabled={isBusy}
+        onClick={(e) => {
+          e.stopPropagation();
+          onQuickManualAnswer(questao, true);
+        }}
+        title="Registrar manualmente: Acertei (ex.: resolvida no QConcursos)"
+        aria-label="Registrar manualmente como Acertei"
+        className={`w-5 h-5 rounded flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer ${
+          isAcerto
+            ? "bg-emerald-500/25 text-emerald-300 border border-emerald-500/40"
+            : "text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/15"
+        }`}
+      >
+        <Check size={11} className="stroke-[2.2]" />
+      </button>
+      <button
+        type="button"
+        disabled={isBusy}
+        onClick={(e) => {
+          e.stopPropagation();
+          onQuickManualAnswer(questao, false);
+        }}
+        title="Registrar manualmente: Errei (ex.: resolvida no QConcursos)"
+        aria-label="Registrar manualmente como Errei"
+        className={`w-5 h-5 rounded flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer ${
+          isErro
+            ? "bg-rose-500/25 text-rose-300 border border-rose-500/40"
+            : "text-slate-400 hover:text-rose-300 hover:bg-rose-500/15"
+        }`}
+      >
+        <X size={11} className="stroke-[2.2]" />
+      </button>
+    </div>
+  );
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Componente: QuestaoRowItem — Colunas completas do Caderno de Erros
 // Ordem | Plataforma / IDs | Prova / Ano | Banca | Dificuldade | Erros / Status | Ações
@@ -332,6 +393,8 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
   onEdit,
   onMove,
   onDelete,
+  onQuickManualAnswer,
+  savingManualId,
 }: {
   questao: BancoQuestion;
   numero: number;
@@ -346,6 +409,8 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
   onMove?: (q: BancoQuestion) => void;
   onDelete?: (q: BancoQuestion) => void;
   onChangeDifficulty?: (q: BancoQuestion, difficulty: string | null) => Promise<void> | void;
+  onQuickManualAnswer?: (q: BancoQuestion, isCorrect: boolean) => void;
+  savingManualId?: string | null;
 }) {
   const { difficultyOverrides: personalClassifications, onChangeDifficulty: savePersonalClassification } = useContext(QuestionClassificationContext);
   const questionClassification =
@@ -401,9 +466,17 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
           </span>
         </div>
 
-        {/* No mobile, Status + Ações ficam alinhados no topo direito do card */}
+        {/* No mobile, Status + Registro manual ficam alinhados no topo direito do card */}
         <div className="flex md:hidden items-center gap-1.5 shrink-0">
           {isDuvida && <Flag size={11} className="fill-amber-400/90 text-amber-400/90 shrink-0" />}
+          <QuickManualResultButtons
+            questao={questao}
+            isAcerto={isAcerto}
+            isErro={isErro}
+            isAnulada={isAnulada}
+            savingId={savingManualId}
+            onQuickManualAnswer={onQuickManualAnswer}
+          />
           {isAnulada ? (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold text-amber-300 bg-amber-500/15 border border-amber-500/35 shrink-0">
               <Ban size={10} className="text-amber-400 shrink-0" />
@@ -499,11 +572,19 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
         )}
       </div>
 
-      {/* Coluna 6 (Desktop): Erros / Status */}
+      {/* Coluna 6 (Desktop): Registro manual rápido + Status */}
       <div className="hidden md:flex items-center gap-1.5 justify-end tabular-nums">
         {isDuvida && (
           <Flag size={10} className="fill-amber-400/90 text-amber-400/90 shrink-0" />
         )}
+        <QuickManualResultButtons
+          questao={questao}
+          isAcerto={isAcerto}
+          isErro={isErro}
+          isAnulada={isAnulada}
+          savingId={savingManualId}
+          onQuickManualAnswer={onQuickManualAnswer}
+        />
         {isAnulada ? (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-semibold text-amber-300 bg-amber-500/15 border border-amber-500/35 shrink-0">
             <Ban size={10} className="text-amber-400 shrink-0" />
@@ -598,6 +679,8 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
   isAdmin,
   onChangeDifficulty,
   getQuestionWithCurrentDifficulty,
+  onQuickManualAnswer,
+  savingManualId,
 }: {
   node: HierarchyTreeNode;
   depth?: number;
@@ -618,6 +701,8 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
   isAdmin?: boolean;
   onChangeDifficulty?: (q: BancoQuestion, difficulty: string | null) => Promise<void> | void;
   getQuestionWithCurrentDifficulty: (q: BancoQuestion) => BancoQuestion;
+  onQuickManualAnswer?: (q: BancoQuestion, isCorrect: boolean) => void;
+  savingManualId?: string | null;
 }) {
   const { difficultyOverrides: personalClassifications, onChangeDifficulty: savePersonalClassification } = useContext(QuestionClassificationContext);
   const [isOpen, setIsOpen] = useState(false);
@@ -832,6 +917,8 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                 isAdmin={isAdmin}
                 onChangeDifficulty={onChangeDifficulty}
                 getQuestionWithCurrentDifficulty={getQuestionWithCurrentDifficulty}
+                onQuickManualAnswer={onQuickManualAnswer}
+                savingManualId={savingManualId}
               />
             </CadernoTreeBranchItem>
           ))}
@@ -913,6 +1000,14 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                           {isDuvida && (
                             <Flag size={10} className="fill-amber-400/90 text-amber-400/90 shrink-0" />
                           )}
+                          <QuickManualResultButtons
+                            questao={q}
+                            isAcerto={isAcerto}
+                            isErro={isErro}
+                            isAnulada={isAnulada}
+                            savingId={savingManualId}
+                            onQuickManualAnswer={onQuickManualAnswer}
+                          />
                           <UserDifficultyPicker
                             question={rawQ}
                             userDifficulty={personalClassifications.get(String(rawQ.id))}
@@ -966,7 +1061,7 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                                   className="fixed inset-0 z-40"
                                   onClick={() => setOpenQuestionMenuId(null)}
                                 />
-                                <div className="absolute right-0 top-full mt-1.5 w-44 z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
+                                <div className="absolute right-0 top-full mt-1.5 w-48 z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -978,6 +1073,33 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                                     <Play size={11.5} className="text-indigo-300 shrink-0" />
                                     <span>Abrir questão</span>
                                   </button>
+
+                                  {!isAnulada && onQuickManualAnswer && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenQuestionMenuId(null);
+                                          onQuickManualAnswer(q, true);
+                                        }}
+                                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-emerald-300 hover:bg-emerald-500/15 text-left transition-colors"
+                                      >
+                                        <Check size={11.5} className="shrink-0" />
+                                        <span>Marcar: Acertei (manual)</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenQuestionMenuId(null);
+                                          onQuickManualAnswer(q, false);
+                                        }}
+                                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
+                                      >
+                                        <X size={11.5} className="shrink-0" />
+                                        <span>Marcar: Errei (manual)</span>
+                                      </button>
+                                    </>
+                                  )}
 
                                   {isAdmin && onEditQuestao && (
                                     <button
@@ -1087,6 +1209,8 @@ const CasoAccordion = React.memo(function CasoAccordion({
   onDeleteCaso,
   onPrintCaso,
   onOpenMoverCaso,
+  onQuickManualAnswer,
+  savingManualId,
 }: {
   caso: CasoGroup;
   caderno?: CadernoItem;
@@ -1106,6 +1230,8 @@ const CasoAccordion = React.memo(function CasoAccordion({
   onDeleteCaso?: (casoId: string, casoNome: string, questoes?: BancoQuestion[]) => void;
   onPrintCaso?: (caso: CasoGroup) => void;
   onOpenMoverCaso?: (caso: CasoGroup, caderno?: CadernoItem) => void;
+  onQuickManualAnswer?: (q: BancoQuestion, isCorrect: boolean) => void;
+  savingManualId?: string | null;
 }) {
   const [isOpen, setIsOpen] = useState(index === 0);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -1365,6 +1491,8 @@ const CasoAccordion = React.memo(function CasoAccordion({
                         onMove={onMoveQuestao}
                         onDelete={onDeleteQuestao}
                         onChangeDifficulty={onChangeDifficulty}
+                        onQuickManualAnswer={onQuickManualAnswer}
+                        savingManualId={savingManualId}
                       />
                     </CadernoTreeBranchItem>
                   );
@@ -1425,6 +1553,8 @@ const CadernoDedicatedView = memo(function CadernoDedicatedView({
   onOpenMoverCaso,
   plataformaFiltro,
   onChangePlataformaFiltro,
+  onQuickManualAnswer,
+  savingManualId,
 }: {
   caderno: CadernoItem;
   onBack: () => void;
@@ -1448,6 +1578,8 @@ const CadernoDedicatedView = memo(function CadernoDedicatedView({
   onOpenMoverCaso?: (caso: CasoGroup, caderno?: CadernoItem) => void;
   plataformaFiltro: PlataformaFiltro;
   onChangePlataformaFiltro: (plat: PlataformaFiltro) => void;
+  onQuickManualAnswer?: (q: BancoQuestion, isCorrect: boolean) => void;
+  savingManualId?: string | null;
 }) {
   const [filtroStatus, setFiltroStatus] = useState<"todas" | "erros" | "mais_erros" | "nao_feitas" | "duvidas">("todas");
   const [isActionsOpen, setIsActionsOpen] = useState(false);
@@ -1712,6 +1844,8 @@ const CadernoDedicatedView = memo(function CadernoDedicatedView({
                 onDeleteCaso={onDeleteCaso}
                 onPrintCaso={onPrintCaso}
                 onOpenMoverCaso={onOpenMoverCaso}
+                onQuickManualAnswer={onQuickManualAnswer}
+                savingManualId={savingManualId}
               />
             ))}
           </div>
@@ -2039,11 +2173,45 @@ export default function CadernosTab({
   const unfilteredMateriasRef = useRef<MateriaGroup[]>([]);
   const unfilteredTreeRootsRef = useRef<HierarchyTreeNode[]>([]);
   const [toastMsg, setToastMsg] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const [savingManualId, setSavingManualId] = useState<string | null>(null);
 
   const showToast = (text: string, type: "success" | "error" = "success") => {
     setToastMsg({ text, type });
     setTimeout(() => setToastMsg(null), 3500);
   };
+
+  const handleQuickManualAnswer = useCallback(
+    async (q: BancoQuestion, isCorrect: boolean) => {
+      if (!user && isSupabaseConfigured) {
+        onShowAuth();
+        return;
+      }
+      if (isQuestaoAnulada(q) || !onAnswer) return;
+      const qKey = String(q.id);
+      if (savingManualId === qKey) return;
+      setSavingManualId(qKey);
+      try {
+        const res = await onAnswer(
+          q.id,
+          isCorrect ? "Manual (Acerto)" : "Manual (Erro)",
+          isCorrect,
+          { outcome: isCorrect ? "acerto" : "erro" }
+        );
+        if (!res || res.ok !== false) {
+          showToast(
+            isCorrect
+              ? `Questão #${q.id} registrada manualmente como Acertei.`
+              : `Questão #${q.id} registrada manualmente como Errei.`
+          );
+        }
+      } catch {
+        showToast("Não foi possível registrar o resultado manual.", "error");
+      } finally {
+        setSavingManualId(null);
+      }
+    },
+    [user, onShowAuth, onAnswer, savingManualId]
+  );
 
   // Estado do Modal de Resolução (exatamente igual à Questão Ativa)
   const [modalQuestion, setModalQuestion] = useState<BancoQuestion | null>(null);
@@ -3365,6 +3533,8 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
 
   const handleCloseModal = useCallback(() => {
     setModalQuestion(null);
+    setModalQueue([]);
+    setModalIndex(0);
   }, []);
 
   const handleModalSelectQuestion = useCallback(
@@ -3501,7 +3671,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
     if (onRefreshQuestions) onRefreshQuestions();
   }, [carregarNos, onRefreshQuestions]);
 
-  const activeModalQuestion = modalQueue[modalIndex] || modalQuestion;
+  const activeModalQuestion = modalQuestion ? modalQueue[modalIndex] || modalQuestion : null;
   const activeModalQuestionId = activeModalQuestion ? String(activeModalQuestion.id) : "";
 
   // ── Se estiver na visão dedicada de um Caderno Selecionado ──
@@ -3533,6 +3703,8 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
           onOpenMoverCaso={handleOpenMoverCasoFromDedicated}
           plataformaFiltro={plataformaFiltro}
           onChangePlataformaFiltro={setPlataformaFiltro}
+          onQuickManualAnswer={handleQuickManualAnswer}
+          savingManualId={savingManualId}
         />
           </QuestionClassificationContext.Provider>
 
@@ -3548,12 +3720,12 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
         {/* Modal QuestionResolver */}
         {activeModalQuestion && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-4 overflow-y-auto overscroll-contain"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-4 overscroll-contain"
             onClick={(e) => {
               if (e.target === e.currentTarget) handleCloseModal();
             }}
           >
-            <div className="relative w-full max-w-[900px] max-h-[94dvh] sm:max-h-[92vh] bg-[#191919] border border-white/[0.11] rounded-2xl overflow-y-auto overscroll-contain custom-scrollbar flex flex-col my-auto">
+            <div className="relative w-full max-w-[960px] max-h-[94dvh] sm:max-h-[90vh] bg-[#191919] border border-white/[0.11] rounded-2xl overflow-hidden flex flex-col shadow-2xl">
               <QuestionResolver
                 isModal
                 question={activeModalQuestion}
@@ -4088,6 +4260,8 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                 isAdmin={isAdminState}
                 onChangeDifficulty={handleChangeDifficulty}
                 getQuestionWithCurrentDifficulty={getQuestionWithCurrentDifficulty}
+                onQuickManualAnswer={handleQuickManualAnswer}
+                savingManualId={savingManualId}
               />
             ))}
           </div>
@@ -4106,12 +4280,12 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
       {/* ── MODAL DE RESOLUÇÃO FOCADA (IGUAL ABA QUESTÃO ATIVA) ── */}
       {activeModalQuestion && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-4 overscroll-contain"
           onClick={(e) => {
             if (e.target === e.currentTarget) handleCloseModal();
           }}
         >
-          <div className="relative w-full max-w-[900px] max-h-[94dvh] sm:max-h-[92vh] bg-[#191919] border border-white/[0.11] rounded-2xl overflow-y-auto overscroll-contain custom-scrollbar flex flex-col my-auto">
+          <div className="relative w-full max-w-[960px] max-h-[94dvh] sm:max-h-[90vh] bg-[#191919] border border-white/[0.11] rounded-2xl overflow-hidden flex flex-col shadow-2xl">
             <QuestionResolver
               isModal
               question={activeModalQuestion}
