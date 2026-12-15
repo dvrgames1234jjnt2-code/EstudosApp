@@ -31,7 +31,19 @@ import {
   Check,
   AlertTriangle,
   ArrowUpDown,
+  Brain,
+  ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
+import {
+  FlashcardMemorySummary,
+  FlashcardSessionType,
+  SESSION_TYPE_OPTIONS,
+} from '@/types/flashcardMemory';
+import {
+  buildMemorySummary,
+  createInitialMemoryState,
+} from '@/lib/flashcardMemoryEngine';
 import {
   CardHistoryMetrics,
   DeckRecord,
@@ -96,6 +108,11 @@ interface DeckContentPanelProps {
     title: string,
     cards: FlashcardRecord[],
     initialMode?: StudyGameMode
+  ) => void;
+  memorySummaries?: Record<string, FlashcardMemorySummary>;
+  onStartV2Session?: (
+    tipoSessao: FlashcardSessionType,
+    deckId: string | null
   ) => void;
   setDraggingCardIds: (ids: string[]) => void;
 }
@@ -349,6 +366,8 @@ export default function DeckContentPanel({
   onDeleteCards,
   onUpdateCardClassifications,
   onStudyCards,
+  memorySummaries,
+  onStartV2Session,
   setDraggingCardIds,
 }: DeckContentPanelProps) {
   const [cardViewMode, setCardViewMode] = useState<CardViewMode>('decks');
@@ -682,6 +701,92 @@ export default function DeckContentPanel({
     onContextualQueryChange('');
   };
 
+  const renderV2MemoryStrip = (
+    cardsScope: FlashcardRecord[],
+    scopeDeckId: string | null
+  ) => {
+    if (cardsScope.length === 0) return null;
+    const counts = {
+      critico: 0,
+      fraco: 0,
+      estavel: 0,
+      dominado: 0,
+      sem_avaliacao: 0,
+      graves: 0,
+    };
+    for (const c of cardsScope) {
+      const sum =
+        memorySummaries?.[c.id] ??
+        buildMemorySummary(createInitialMemoryState(c.id));
+      if (!sum.ativo) continue;
+      if (sum.estado_memoria === 'CRITICO') counts.critico += 1;
+      else if (sum.estado_memoria === 'FRACO') counts.fraco += 1;
+      else if (sum.estado_memoria === 'ESTAVEL') counts.estavel += 1;
+      else if (sum.estado_memoria === 'DOMINADO') counts.dominado += 1;
+      else counts.sem_avaliacao += 1;
+
+      if (sum.estado_grave) counts.graves += 1;
+    }
+
+    return (
+      <div className="rounded-xl bg-[#181818] border border-white/[0.06] p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs text-slate-300 font-light">
+            <Brain size={14} className="text-sky-400" />
+            <span>Espelho de Memória (v2.0)</span>
+            <span className="text-[11px] text-slate-500">
+              · Sem agenda obrigatória
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+            <span className="px-2 py-0.5 rounded-md border border-rose-500/25 bg-rose-500/10 text-rose-300">
+              Críticos: {counts.critico}
+            </span>
+            <span className="px-2 py-0.5 rounded-md border border-amber-500/25 bg-amber-500/10 text-amber-300">
+              Fracos: {counts.fraco}
+            </span>
+            <span className="px-2 py-0.5 rounded-md border border-sky-500/25 bg-sky-500/10 text-sky-300">
+              Estáveis: {counts.estavel}
+            </span>
+            <span className="px-2 py-0.5 rounded-md border border-emerald-500/25 bg-emerald-500/10 text-emerald-300">
+              Dominados: {counts.dominado}
+            </span>
+            <span className="px-2 py-0.5 rounded-md border border-white/[0.08] bg-white/[0.03] text-slate-400">
+              Sem aval.: {counts.sem_avaliacao}
+            </span>
+            {counts.graves > 0 && (
+              <span className="px-2 py-0.5 rounded-md border border-rose-400/45 bg-rose-500/20 text-rose-200 inline-flex items-center gap-1">
+                <ShieldAlert size={11} />
+                Graves: {counts.graves}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {onStartV2Session && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.05]">
+            <span className="text-[10.5px] text-slate-500 inline-flex items-center gap-1 mr-1">
+              <Sparkles size={11} className="text-amber-300" />
+              Sessão dinâmica:
+            </span>
+            {SESSION_TYPE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onStartV2Session(opt.id, scopeDeckId)}
+                title={opt.description}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-light transition-colors ${opt.accentCls}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   /* ──────────────────────────────────────────────────────────
    * MODO VISÃO GERAL (nenhum deck selecionado)
    * ────────────────────────────────────────────────────────── */
@@ -820,6 +925,7 @@ export default function DeckContentPanel({
               </div>
             </div>
           )}
+
         </div>
 
         {tree.roots.length === 0 ? (
@@ -1383,105 +1489,118 @@ export default function DeckContentPanel({
           </div>
         </div>
 
-        {/* Linha 2 de Filtros: Tempo Sem Ver + Desempenho (Erros / Acertos) */}
-        <div className="rounded-xl border border-white/[0.06] bg-[#18191f] p-3 space-y-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10.5px] uppercase tracking-[0.1em] text-slate-500 flex items-center gap-1 mr-1">
-              <Clock size={11} />
-              <span>Tempo sem ver:</span>
-            </span>
-            {(
-              [
-                { id: 'all', label: 'Todos', count: filterCounts.unseen.all },
-                { id: 'unseen', label: 'Nunca vistos', count: filterCounts.unseen.unseen },
-                { id: 'stale_7d', label: '+7d sem ver', count: filterCounts.unseen.stale_7d },
-                { id: 'days_2_6', label: '2–6 dias', count: filterCounts.unseen.days_2_6 },
-                { id: 'recent', label: 'Recentes (<48h)', count: filterCounts.unseen.recent },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setUnseenFilter(item.id)}
-                className={`px-2 py-1 rounded-md text-[11px] tabular-nums transition-colors ${
-                  unseenFilter === item.id
-                    ? 'bg-blue-600 text-white font-medium'
-                    : 'bg-[#121318] border border-white/[0.06] text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {item.label} ({item.count})
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10.5px] uppercase tracking-[0.1em] text-slate-500 flex items-center gap-1 mr-1">
-              <AlertTriangle size={11} />
-              <span>Desempenho:</span>
-            </span>
-            {(
-              [
-                { id: 'all', label: 'Todos', count: filterCounts.perf.all },
-                { id: 'critico', label: 'Críticos', count: filterCounts.perf.critico },
-                { id: 'with_errors', label: 'Com erros', count: filterCounts.perf.with_errors },
-                { id: 'last_wrong', label: 'Errou por último', count: filterCounts.perf.last_wrong },
-                { id: 'atencao', label: 'Em atenção', count: filterCounts.perf.atencao },
-                { id: 'consolidado', label: 'Consolidados', count: filterCounts.perf.consolidado },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setPerformanceFilter(item.id)}
-                className={`px-2 py-1 rounded-md text-[11px] tabular-nums transition-colors ${
-                  performanceFilter === item.id
-                    ? 'bg-slate-100 text-slate-950 font-medium'
-                    : 'bg-[#121318] border border-white/[0.06] text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {item.label} ({item.count})
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.05]">
-            <span className="text-[10.5px] uppercase tracking-[0.1em] text-slate-500 flex items-center gap-1 mr-1">
-              <Tag size={11} />
-              <span>Classificações extras:</span>
-            </span>
-            {availableExtraTags.map((tag) => {
-              const active = extraTagFilter === tag.id;
+        {/* Indicadores v2.0 limpos por estado de memória (substitui filtros antigos) */}
+        <div className="rounded-xl border border-white/[0.06] bg-[#18191f] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+            {(() => {
+              let critico = 0;
+              let fraco = 0;
+              let estavel = 0;
+              let dominado = 0;
+              let semAval = 0;
+              let graves = 0;
+              for (const c of scopedBaseCards) {
+                const sum =
+                  memorySummaries?.[c.id] ??
+                  buildMemorySummary(createInitialMemoryState(c.id));
+                if (!sum.ativo) continue;
+                if (sum.estado_memoria === 'CRITICO') critico += 1;
+                else if (sum.estado_memoria === 'FRACO') fraco += 1;
+                else if (sum.estado_memoria === 'ESTAVEL') estavel += 1;
+                else if (sum.estado_memoria === 'DOMINADO') dominado += 1;
+                else semAval += 1;
+                if (sum.estado_grave) graves += 1;
+              }
               return (
-                <button
-                  key={tag.id}
-                  type="button"
-                  onClick={() =>
-                    setExtraTagFilter(active ? null : tag.id)
-                  }
-                  className={`px-2 py-0.5 rounded-md border text-[10.5px] tabular-nums transition-all ${
-                    active
-                      ? tag.chipCls
-                      : tag.count > 0
-                      ? 'border-white/[0.1] bg-[#121318] text-slate-300 hover:border-white/25'
-                      : 'border-white/[0.05] bg-[#121318]/60 text-slate-500 hover:text-slate-300'
-                  }`}
-                >
-                  {tag.shortLabel}
-                  {tag.count > 0 ? ` (${tag.count})` : ''}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      !hasActiveFilters
+                        ? 'bg-blue-600 text-white font-medium'
+                        : 'bg-[#121318] border border-white/[0.06] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Todos ({scopedBaseCards.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPerformanceFilter(performanceFilter === 'critico' ? 'all' : 'critico')
+                    }
+                    className={`px-2.5 py-1 rounded-md border transition-colors ${
+                      performanceFilter === 'critico'
+                        ? 'border-rose-400 bg-rose-500/20 text-rose-100'
+                        : 'border-rose-500/25 bg-rose-500/10 text-rose-300'
+                    }`}
+                  >
+                    Críticos: {critico}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPerformanceFilter(performanceFilter === 'atencao' ? 'all' : 'atencao')
+                    }
+                    className={`px-2.5 py-1 rounded-md border transition-colors ${
+                      performanceFilter === 'atencao'
+                        ? 'border-amber-400 bg-amber-500/20 text-amber-100'
+                        : 'border-amber-500/25 bg-amber-500/10 text-amber-300'
+                    }`}
+                  >
+                    Fracos: {fraco}
+                  </button>
+                  <span className="px-2.5 py-1 rounded-md border border-sky-500/25 bg-sky-500/10 text-sky-300">
+                    Estáveis: {estavel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPerformanceFilter(
+                        performanceFilter === 'consolidado' ? 'all' : 'consolidado'
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-md border transition-colors ${
+                      performanceFilter === 'consolidado'
+                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                        : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
+                    }`}
+                  >
+                    Dominados: {dominado}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setUnseenFilter(unseenFilter === 'unseen' ? 'all' : 'unseen')
+                    }
+                    className={`px-2.5 py-1 rounded-md border transition-colors ${
+                      unseenFilter === 'unseen'
+                        ? 'border-white/30 bg-white/[0.12] text-white'
+                        : 'border-white/[0.08] bg-[#121318] text-slate-400'
+                    }`}
+                  >
+                    Sem aval.: {semAval}
+                  </button>
+                  {graves > 0 && (
+                    <span className="px-2.5 py-1 rounded-md border border-rose-400/45 bg-rose-500/20 text-rose-200 inline-flex items-center gap-1">
+                      <ShieldAlert size={11} />
+                      Graves: {graves}
+                    </span>
+                  )}
+                </>
               );
-            })}
-
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={clearAllFilters}
-                className="ml-auto px-2 py-0.5 rounded-md text-[10.5px] text-blue-300 hover:text-white underline-offset-2 hover:underline"
-              >
-                Limpar filtros
-              </button>
-            )}
+            })()}
           </div>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="text-[11px] text-blue-300 hover:text-white underline-offset-2 hover:underline"
+            >
+              Limpar filtro
+            </button>
+          )}
         </div>
 
         {/* Subdecks correspondentes na busca contextual */}
@@ -1667,7 +1786,28 @@ export default function DeckContentPanel({
 
             {cardViewMode === 'decks' ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 p-4 sm:p-5 bg-[radial-gradient(rgba(59,130,246,0.05)_1px,transparent_1px)] [background-size:20px_20px]">
-                {deckPacks.map((pack, idx) => (
+                {deckPacks.map((pack, idx) => {
+                  const packV2 = {
+                    critico: 0,
+                    fraco: 0,
+                    estavel: 0,
+                    dominado: 0,
+                    semAvaliacao: 0,
+                    graves: 0,
+                  };
+                  for (const c of pack.cards) {
+                    const sum =
+                      memorySummaries?.[c.id] ??
+                      buildMemorySummary(createInitialMemoryState(c.id));
+                    if (!sum.ativo) continue;
+                    if (sum.estado_memoria === 'CRITICO') packV2.critico += 1;
+                    else if (sum.estado_memoria === 'FRACO') packV2.fraco += 1;
+                    else if (sum.estado_memoria === 'ESTAVEL') packV2.estavel += 1;
+                    else if (sum.estado_memoria === 'DOMINADO') packV2.dominado += 1;
+                    else packV2.semAvaliacao += 1;
+                    if (sum.estado_grave) packV2.graves += 1;
+                  }
+                  return (
                   <div
                     key={pack.key}
                     className="rounded-2xl border border-white/[0.06] bg-[#14161b]/90 hover:border-blue-500/35 p-3 flex flex-col justify-between gap-2 transition-colors"
@@ -1676,14 +1816,15 @@ export default function DeckContentPanel({
                       deckName={pack.deck.name}
                       description={pack.deck.description}
                       cardCount={pack.cards.length}
-                      masteredCount={pack.masteredCount}
-                      unseenCount={pack.unseenCount}
+                      masteredCount={packV2.dominado + packV2.estavel}
+                      unseenCount={packV2.semAvaliacao}
                       staleCount={pack.staleCount}
-                      errorCardsCount={pack.errorCardsCount}
+                      errorCardsCount={packV2.critico}
                       subdeckCount={pack.subdeckCount}
                       previewFront={pack.cards[0]?.front}
                       isOwnGroup={pack.isOwnGroup}
                       index={idx}
+                      v2Counts={packV2}
                       onOpen={() => {
                         playCardFlipSound(true);
                         if (pack.isSubdeckBranch) {
@@ -1770,7 +1911,8 @@ export default function DeckContentPanel({
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             ) : cardViewMode === 'cards' ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3.5 sm:p-4">

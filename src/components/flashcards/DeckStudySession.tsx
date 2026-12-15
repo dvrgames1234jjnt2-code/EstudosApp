@@ -21,7 +21,22 @@ import {
   Clock,
   Tag,
   Check,
+  AlertTriangle,
+  ShieldAlert,
 } from 'lucide-react';
+import {
+  DOMINIO_OPTIONS,
+  type FlashcardDominio,
+  type FlashcardMemoryState,
+  type LiveSessionState,
+} from '@/types/flashcardMemory';
+import {
+  applyAppearanceResponse,
+  buildMemorySummary,
+  buildSessionFinalSummary,
+  createInitialMemoryState,
+  createLiveSessionState,
+} from '@/lib/flashcardMemoryEngine';
 import {
   CardHistoryMetrics,
   DeckRecord,
@@ -78,47 +93,49 @@ interface MatchTile {
   text: string;
 }
 
-const CONFIDENCE_OPTIONS: {
-  confidence: number;
-  status: ReviewStatus;
-  label: string;
-  xp: number;
-  shortcut: string;
-  btnCls: string;
-}[] = [
-  {
-    confidence: 1,
-    status: 'learning',
-    label: 'Errei',
-    xp: 5,
-    shortcut: '1',
-    btnCls: 'border-rose-500/35 bg-rose-500/[0.1] hover:bg-rose-500/[0.18] text-rose-200',
-  },
-  {
-    confidence: 2,
-    status: 'reviewing',
-    label: 'Acertei c/ dúvida',
-    xp: 12,
-    shortcut: '2',
-    btnCls: 'border-amber-500/30 bg-amber-500/[0.08] hover:bg-amber-500/[0.16] text-amber-200',
-  },
-  {
-    confidence: 3,
-    status: 'reviewing',
-    label: 'Acertei',
-    xp: 18,
-    shortcut: '3',
-    btnCls: 'border-blue-500/35 bg-blue-500/[0.12] hover:bg-blue-500/[0.2] text-blue-200',
-  },
-  {
-    confidence: 4,
-    status: 'mastered',
-    label: 'Dominei (Fácil)',
-    xp: 25,
-    shortcut: '4',
-    btnCls: 'border-emerald-500/35 bg-emerald-500/[0.12] hover:bg-emerald-500/[0.2] text-emerald-200',
-  },
-];
+const DOMINIO_TO_LEGACY: Record<
+  FlashcardDominio,
+  { status: ReviewStatus; confidence: number; xp: number; isPositive: boolean }
+> = {
+  ERREI: { status: 'learning', confidence: 1, xp: 5, isPositive: false },
+  BRANCO: { status: 'learning', confidence: 1, xp: 5, isPositive: false },
+  ESFORCO: { status: 'reviewing', confidence: 2, xp: 12, isPositive: true },
+  TRANQUILO: { status: 'reviewing', confidence: 3, xp: 18, isPositive: true },
+  DOMINADO: { status: 'mastered', confidence: 4, xp: 25, isPositive: true },
+};
+
+function makeSessionUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `v2_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function buildInitialV2Session(sourceItems: StudyQueueItem[]): {
+  live: LiveSessionState;
+  cardStates: Record<string, FlashcardMemoryState>;
+} {
+  const cardStates: Record<string, FlashcardMemoryState> = {};
+  const summaries = sourceItems.map((it) => {
+    const st = createInitialMemoryState(it.card.id);
+    cardStates[it.card.id] = st;
+    return buildMemorySummary(st);
+  });
+  const live = createLiveSessionState({
+    sessionId: makeSessionUuid(),
+    userId: 'local-session',
+    tipoSessao: 'mistura',
+    selectedCards: summaries,
+    config: {
+      deckId: null,
+      includeSubdecks: true,
+      includeUnassessed: true,
+      limit: null,
+    },
+    makeUuid: makeSessionUuid,
+  });
+  return { live, cardStates };
+}
 
 function shuffleArray<T>(list: T[]): T[] {
   const copy = [...list];
@@ -232,6 +249,18 @@ export default function DeckStudySession({
   const [ratedCounts, setRatedCounts] = useState<Record<number, number>>({});
   const [hardCardIds, setHardCardIds] = useState<string[]>([]);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  // Motor v2.0 (Baralho Vivo + Gravidade + Feedbacks)
+  const [v2Session, setV2Session] = useState<{
+    live: LiveSessionState;
+    cardStates: Record<string, FlashcardMemoryState>;
+  }>(() => buildInitialV2Session(items));
+  const [v2Feedback, setV2Feedback] = useState<{
+    message: string;
+    isOfficial: boolean;
+    graveTriggered: boolean;
+    graveReason: string | null;
+  } | null>(null);
 
   // Estado local instantâneo de Vistos Passados / Acertos / Erros / Tags Extras
   const [metricsDeltaMap, setMetricsDeltaMap] = useState<
@@ -516,25 +545,54 @@ export default function DeckStudySession({
     playCardFlipSound(soundEnabled);
   }, [isSaving, matchBatchStart, mode, queue, resetMatchBatch, soundEnabled, swapped]);
 
-  const handleRate = useCallback(
-    async (status: ReviewStatus, confidence: number) => {
+  const handleRateDominio = useCallback(
+    async (dominio: FlashcardDominio) => {
       if (isSaving || !currentItem) return;
       setIsSaving(true);
-      const opt = CONFIDENCE_OPTIONS.find((o) => o.confidence === confidence);
+      const legacy = DOMINIO_TO_LEGACY[dominio];
 
       setRatedCounts((prev) => ({
         ...prev,
-        [confidence]: (prev[confidence] ?? 0) + 1,
+        [legacy.confidence]: (prev[legacy.confidence] ?? 0) + 1,
       }));
 
-      if (confidence === 1) {
+      // Executa transição no motor v2.0 (Baralho Vivo + Gravidade)
+      const pendingApp = v2Session.live.appearances
+        .filter((a) => a.status === 'PENDENTE' && a.card_id === currentItem.card.id)
+        .sort((a, b) => a.ordem_fila - b.ordem_fila)[0];
+
+      let nextV2 = v2Session;
+      let isOfficialAnswer = true;
+
+      if (pendingApp) {
+        const res = applyAppearanceResponse({
+          live: v2Session.live,
+          cardStates: v2Session.cardStates,
+          appearanceId: pendingApp.id,
+          resposta: dominio,
+          makeUuid: makeSessionUuid,
+        });
+        nextV2 = { live: res.live, cardStates: res.cardStates };
+        setV2Session(nextV2);
+        if (res.live.lastFeedback) {
+          isOfficialAnswer = res.live.lastFeedback.isOfficial;
+          setV2Feedback({
+            message: res.live.lastFeedback.message,
+            isOfficial: res.live.lastFeedback.isOfficial,
+            graveTriggered: res.live.lastFeedback.graveTriggered,
+            graveReason: res.live.lastFeedback.graveReason,
+          });
+        }
+      }
+
+      if (!legacy.isPositive) {
         setCombo(0);
         setExitFly('wrong');
         setHardCardIds((prev) =>
           prev.includes(currentItem.card.id) ? prev : [...prev, currentItem.card.id]
         );
         recordBucketOutcome(currentItem.card.id, 'wrong');
-        awardXp(opt?.xp ?? 5, 0);
+        awardXp(legacy.xp, 0);
         playCardRetrySound(soundEnabled);
       } else {
         const nextCombo = combo + 1;
@@ -542,32 +600,50 @@ export default function DeckStudySession({
         setBestCombo((b) => Math.max(b, nextCombo));
         setExitFly('right');
         recordBucketOutcome(currentItem.card.id, 'right');
-        awardXp(opt?.xp ?? 12, nextCombo);
+        awardXp(legacy.xp, nextCombo);
         playCardSuccessSound(nextCombo, soundEnabled);
       }
 
-      try {
-        await onRecordReview(currentItem.card.id, status, confidence);
-      } catch (err) {
-        console.error('Erro ao registrar revisão:', err);
-      } finally {
-        setTimeout(() => {
-          setExitFly(null);
-          setIsFlipped(false);
-          setShowClue(false);
-          setSelectedQuizIdx(null);
-          if (currentIndex < queue.length - 1) {
-            setDealDir('next');
-            setCurrentIndex((prev) => prev + 1);
-            triggerDeckPulse('pending');
-            fireSynapse('draw');
-          } else {
-            playCardVictorySound(soundEnabled);
-            setIsCompleted(true);
-          }
-          setIsSaving(false);
-        }, 280);
+      // Somente a primeira resposta oficial atualiza estatísticas oficiais no backend
+      if (isOfficialAnswer) {
+        try {
+          await onRecordReview(currentItem.card.id, legacy.status, legacy.confidence);
+        } catch (err) {
+          console.error('Erro ao registrar revisão:', err);
+        }
       }
+
+      // Atualiza fila dinâmica com eventuais reaparições (DUPLICADA / REVISITA / GRAVE_REFORCO)
+      const pendingQueueItems = nextV2.live.appearances
+        .filter((a) => a.status === 'PENDENTE')
+        .sort((a, b) => a.ordem_fila - b.ordem_fila)
+        .map((a) => queueById.get(a.card_id))
+        .filter((it): it is StudyQueueItem => Boolean(it));
+
+      setTimeout(() => {
+        setExitFly(null);
+        setIsFlipped(false);
+        setShowClue(false);
+        setSelectedQuizIdx(null);
+
+        if (pendingQueueItems.length > 0) {
+          const donePrefix = queue.slice(0, currentIndex + 1);
+          setQueue([...donePrefix, ...pendingQueueItems]);
+          setDealDir('next');
+          setCurrentIndex(currentIndex + 1);
+          triggerDeckPulse('pending');
+          fireSynapse('draw');
+        } else if (currentIndex < queue.length - 1) {
+          setDealDir('next');
+          setCurrentIndex((prev) => prev + 1);
+          triggerDeckPulse('pending');
+          fireSynapse('draw');
+        } else {
+          playCardVictorySound(soundEnabled);
+          setIsCompleted(true);
+        }
+        setIsSaving(false);
+      }, 280);
     },
     [
       awardXp,
@@ -577,10 +653,12 @@ export default function DeckStudySession({
       fireSynapse,
       isSaving,
       onRecordReview,
-      queue.length,
+      queue,
+      queueById,
       recordBucketOutcome,
       soundEnabled,
       triggerDeckPulse,
+      v2Session,
     ]
   );
 
@@ -768,9 +846,9 @@ export default function DeckStudySession({
           goToNext();
         } else if (e.key.toLowerCase() === 'h' && !isFlipped) {
           setShowClue(true);
-        } else if (isFlipped && ['1', '2', '3', '4'].includes(e.key)) {
-          const opt = CONFIDENCE_OPTIONS.find((o) => o.shortcut === e.key);
-          if (opt) void handleRate(opt.status, opt.confidence);
+        } else if (isFlipped && ['1', '2', '3', '4', '5'].includes(e.key)) {
+          const opt = DOMINIO_OPTIONS.find((o) => o.shortcut === e.key);
+          if (opt) void handleRateDominio(opt.id);
         }
       } else if (mode === 'quiz') {
         if (selectedQuizIdx !== null && (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight')) {
@@ -795,7 +873,7 @@ export default function DeckStudySession({
     goToNext,
     goToPrev,
     handleFlip,
-    handleRate,
+    handleRateDominio,
     handleSelectQuizOption,
     isCompleted,
     isFlipped,
@@ -828,6 +906,8 @@ export default function DeckStudySession({
       setSynapseEvent(null);
       setExitFly(null);
       setElapsedSeconds(0);
+      setV2Session(buildInitialV2Session(nextQueue));
+      setV2Feedback(null);
       setSelectedQuizIdx(null);
       setQuizSeed((s) => s + 1);
       setMatchMistakes(0);
@@ -880,16 +960,24 @@ export default function DeckStudySession({
         ? wrongItems
         : items.filter((it) => hardCardIds.includes(it.card.id));
 
+    const v2Summary = mode === 'classic' ? buildSessionFinalSummary(v2Session.live) : null;
+
     return (
       <div className="fixed inset-0 z-[110] bg-[#191919] text-slate-100 flex flex-col items-center justify-center p-5 text-center overflow-y-auto">
-        <div className="w-full max-w-lg rounded-2xl bg-[#202020] border border-white/[0.08] p-6 sm:p-8 space-y-6 shadow-2xl">
+        <div className="w-full max-w-xl rounded-2xl bg-[#202020] border border-white/[0.08] p-6 sm:p-8 space-y-6 shadow-2xl">
           <div className="space-y-2">
             <div className="w-12 h-12 rounded-2xl bg-blue-600/15 border border-blue-500/30 flex items-center justify-center mx-auto text-blue-400">
               <Trophy className="w-6 h-6" />
             </div>
             <h2 className="text-lg sm:text-xl font-medium text-white">Rodada concluída</h2>
             <p className="text-xs sm:text-sm text-slate-400 font-light">
-              {queue.length} {queue.length === 1 ? 'flashcard estudado' : 'flashcards estudados'} em{' '}
+              {v2Summary
+                ? `${v2Summary.originalCardsTotal} ${
+                    v2Summary.originalCardsTotal === 1 ? 'card original' : 'cards originais'
+                  } · ${v2Summary.reinforcementAnsweredCount} reaparições de reforço em `
+                : `${queue.length} ${
+                    queue.length === 1 ? 'flashcard estudado' : 'flashcards estudados'
+                  } em `}
               <span className="text-slate-200">{title}</span>
             </p>
           </div>
@@ -903,9 +991,12 @@ export default function DeckStudySession({
               </div>
             </div>
             <div className="rounded-xl bg-[#181818] border border-white/[0.06] px-3 py-2.5">
-              <div className="text-[10.5px] text-slate-400">Aproveitamento</div>
+              <div className="text-[10.5px] text-slate-400">Recuperação oficial</div>
               <div className="text-base font-medium text-emerald-400 tabular-nums mt-0.5">
-                {accuracy}%
+                {v2Summary?.officialRecoveryRatePct !== null &&
+                v2Summary?.officialRecoveryRatePct !== undefined
+                  ? `${v2Summary.officialRecoveryRatePct}%`
+                  : `${accuracy}%`}
               </div>
             </div>
             <div className="rounded-xl bg-[#181818] border border-white/[0.06] px-3 py-2.5">
@@ -921,6 +1012,36 @@ export default function DeckStudySession({
               </div>
             </div>
           </div>
+
+          {/* Resumo v2.0: Desempenho Oficial separado de Reforço na Sessão */}
+          {v2Summary && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left text-xs">
+              <div className="rounded-xl bg-[#181818] border border-white/[0.06] p-3 space-y-1.5">
+                <div className="text-[10.5px] uppercase tracking-wider text-emerald-300/90 font-medium">
+                  Desempenho Oficial (1ª resposta)
+                </div>
+                <div className="grid grid-cols-2 gap-1 text-[11px] text-slate-300">
+                  <span>Errei: {v2Summary.officialCounts.ERREI}</span>
+                  <span>Branco: {v2Summary.officialCounts.BRANCO}</span>
+                  <span>Esforço: {v2Summary.officialCounts.ESFORCO}</span>
+                  <span>Tranquilo: {v2Summary.officialCounts.TRANQUILO}</span>
+                  <span>Dominado: {v2Summary.officialCounts.DOMINADO}</span>
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#181818] border border-white/[0.06] p-3 space-y-1.5">
+                <div className="text-[10.5px] uppercase tracking-wider text-amber-300/90 font-medium">
+                  Reforço na Sessão (Reaparições)
+                </div>
+                <div className="space-y-0.5 text-[11px] text-slate-300">
+                  <div>Reaparições respondidas: {v2Summary.reinforcementAnsweredCount}</div>
+                  <div>Cards com retorno: {v2Summary.cardsNeedingReinforcementCount}</div>
+                  <div className={v2Summary.cardsTriggeringGravityCount > 0 ? 'text-rose-300' : ''}>
+                    Atingiram gravidade: {v2Summary.cardsTriggeringGravityCount}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Ações pós-rodada */}
           <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
@@ -1185,7 +1306,7 @@ export default function DeckStudySession({
                       : 'fc-deal-next'
                   }`}
                 >
-                  {/* Faixa de histórico do cartão (Vistos Passados + Acertos/Erros) */}
+                  {/* Faixa de histórico do cartão + Feedback e Estado v2.0 */}
                   {(() => {
                     const delta = metricsDeltaMap[currentItem.card.id] ?? {
                       right: 0,
@@ -1200,24 +1321,61 @@ export default function DeckStudySession({
                         ? 'Visto agora'
                         : currentItem.metrics?.unseenLabel ?? 'Nunca visto';
 
+                    const activePendingApp = v2Session.live.appearances
+                      .filter((a) => a.status === 'PENDENTE' && a.card_id === currentItem.card.id)
+                      .sort((a, b) => a.ordem_fila - b.ordem_fila)[0];
+                    const currentSessionCard = v2Session.live.sessionCards.find(
+                      (sc) => sc.card_id === currentItem.card.id
+                    );
+                    const isReinforcement =
+                      Boolean(activePendingApp && activePendingApp.tipo !== 'ORIGINAL');
+                    const isGraveNow = Boolean(currentSessionCard?.grave_detectado_na_sessao);
+                    const pendingReinforcementsCount = v2Session.live.appearances.filter(
+                      (a) => a.status === 'PENDENTE' && a.tipo !== 'ORIGINAL'
+                    ).length;
+
                     return (
-                      <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10.5px] tabular-nums">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-white/[0.08] bg-[#16181f] text-slate-300">
-                          <Clock size={10} className="text-blue-400" />
-                          <span>{seenLabel}</span>
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md border border-emerald-500/25 bg-emerald-500/10 text-emerald-300 font-medium">
-                          ✓ {liveRight} {liveRight === 1 ? 'acerto' : 'acertos'}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md border border-rose-500/25 bg-rose-500/10 text-rose-300 font-medium">
-                          ✕ {liveWrong} {liveWrong === 1 ? 'erro' : 'erros'}
-                        </span>
-                        {currentItem.metrics && (
-                          <span
-                            className={`px-2 py-0.5 rounded-md border font-medium ${currentItem.metrics.autoClassCls}`}
-                          >
-                            {currentItem.metrics.autoClassLabel}
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10.5px] tabular-nums">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-white/[0.08] bg-[#16181f] text-slate-300">
+                            <Clock size={10} className="text-blue-400" />
+                            <span>{seenLabel}</span>
                           </span>
+                          <span className="px-2 py-0.5 rounded-md border border-emerald-500/25 bg-emerald-500/10 text-emerald-300 font-medium">
+                            ✓ {liveRight} {liveRight === 1 ? 'acerto' : 'acertos'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md border border-rose-500/25 bg-rose-500/10 text-rose-300 font-medium">
+                            ✕ {liveWrong} {liveWrong === 1 ? 'erro' : 'erros'}
+                          </span>
+                          {pendingReinforcementsCount > 0 && (
+                            <span className="px-2 py-0.5 rounded-md border border-amber-400/35 bg-amber-500/12 text-amber-200 font-medium">
+                              ↻ +{pendingReinforcementsCount} reforço{pendingReinforcementsCount > 1 ? 's' : ''}
+                            </span>
+                          )}
+                          {isReinforcement && activePendingApp && (
+                            <span className="px-2 py-0.5 rounded-md border border-amber-400/45 bg-amber-500/20 text-amber-100 font-medium">
+                              Reforço ({activePendingApp.tipo}) · não altera domínio
+                            </span>
+                          )}
+                          {isGraveNow && (
+                            <span className="px-2 py-0.5 rounded-md border border-rose-400/50 bg-rose-500/20 text-rose-200 font-medium inline-flex items-center gap-1">
+                              <ShieldAlert size={10} />
+                              Grave
+                            </span>
+                          )}
+                        </div>
+
+                        {v2Feedback && (
+                          <div
+                            className={`text-center text-[11px] px-3 py-1 rounded-lg border ${
+                              v2Feedback.graveTriggered
+                                ? 'border-rose-400/45 bg-rose-950/50 text-rose-200'
+                                : 'border-white/[0.07] bg-[#141720] text-slate-300'
+                            }`}
+                          >
+                            {v2Feedback.message}
+                            {v2Feedback.graveTriggered && ' · +2 reforços graves agendados'}
+                          </div>
                         )}
                       </div>
                     );
@@ -1528,18 +1686,19 @@ export default function DeckStudySession({
 
             {mode === 'classic' && (
               <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 md:pb-0">
-                {CONFIDENCE_OPTIONS.map((opt) => (
+                {DOMINIO_OPTIONS.map((opt) => (
                   <button
-                    key={opt.confidence}
+                    key={opt.id}
                     type="button"
-                    onClick={() => void handleRate(opt.status, opt.confidence)}
+                    onClick={() => void handleRateDominio(opt.id)}
                     disabled={!isFlipped || isSaving}
-                    className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-medium whitespace-nowrap shrink-0 transition-all disabled:opacity-25 disabled:grayscale flex items-center gap-1.5 ${opt.btnCls}`}
+                    title={opt.label}
+                    className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-medium whitespace-nowrap shrink-0 transition-all disabled:opacity-25 disabled:grayscale flex items-center gap-1.5 ${opt.btnCls}`}
                   >
                     <span className="text-[10px] opacity-65 font-mono tabular-nums">
                       {opt.shortcut}
                     </span>
-                    <span>{opt.label}</span>
+                    <span>{opt.shortLabel}</span>
                   </button>
                 ))}
               </div>

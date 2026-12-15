@@ -1140,7 +1140,7 @@ const QuestionResolver = memo(function QuestionResolver({
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-[13.5px] font-normal text-[#D1D6E0] truncate">
+                <h2 className="text-[13.5px] font-normal text-[#A7AFBD] truncate">
                   {provaLabel || "Simulado Padrão"}
                   {anoLabel ? ` · ${anoLabel}` : ""}
                 </h2>
@@ -1206,16 +1206,21 @@ const QuestionResolver = memo(function QuestionResolver({
           </div>
         </div>
 
-        {/* Linha 2: Barra de ferramentas alinhada */}
+        {/* Linha 2: Contexto/Links à esquerda + Dificuldade e Ferramentas alinhadas à direita */}
         <div className="flex flex-wrap items-center justify-between gap-2 mt-2.5 pt-2.5 border-t border-white/[0.06]">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            {temaLabel && (
+              <span className="text-[12px] font-normal text-[#8E95A2] truncate max-w-[260px] mr-1">
+                {temaLabel}
+              </span>
+            )}
             {targetQconcursosUrl && (
               <>
                 <button
                   type="button"
                   onClick={() => openExternalQuestionWindow(targetQconcursosUrl)}
                   title="Abrir questão no navegador (nova janela ao lado ou aba)"
-                  className="h-8 px-2.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3] text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg border border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#A7AFBD] hover:text-[#D5DAE3] text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Columns2 size={13} />
                   <span>Navegador</span>
@@ -1238,7 +1243,7 @@ const QuestionResolver = memo(function QuestionResolver({
                   className={`h-8 px-2.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                     inAppSplit
                       ? "border-blue-400/40 bg-blue-500/15 text-blue-200"
-                      : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#B0B7C3] hover:text-[#D5DAE3]"
+                      : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.06] text-[#A7AFBD] hover:text-[#D5DAE3]"
                   }`}
                 >
                   <PanelRight size={13} />
@@ -1246,9 +1251,36 @@ const QuestionResolver = memo(function QuestionResolver({
                 </button>
               </>
             )}
+            {textoApoio && (
+              <button
+                type="button"
+                onClick={() => setShowTextoApoio(!showTextoApoio)}
+                className={`h-8 px-2.5 rounded-lg border text-xs font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                  showTextoApoio
+                    ? "bg-blue-500/15 border-blue-400/40 text-blue-200"
+                    : "bg-white/[0.02] border-white/[0.08] text-[#A7AFBD] hover:text-[#D5DAE3] hover:bg-white/[0.06]"
+                }`}
+              >
+                <FileText size={12} />
+                <span>{showTextoApoio ? "Ocultar apoio" : "Texto de apoio"}</span>
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+            {onChangeDifficulty ? (
+              <UserDifficultyPicker
+                question={question}
+                userDifficulty={userDifficulty}
+                onChangeDifficulty={onChangeDifficulty}
+                variant="resolver"
+                align="right"
+              />
+            ) : question.dificuldade ? (
+              <span className="h-8 px-2.5 rounded-lg border border-white/[0.08] bg-white/[0.02] text-xs font-normal text-[#A7AFBD] inline-flex items-center">
+                {question.dificuldade}
+              </span>
+            ) : null}
             <button
               type="button"
               onClick={() => setShowPrintModal(true)}
@@ -1459,91 +1491,6 @@ const QuestionResolver = memo(function QuestionResolver({
                 : "max-w-[880px] mx-auto"
             }`}
           >
-          {/* Linha de contexto editorial sem repetir disciplina */}
-          {(temaLabel || platformIds.length > 0 || question.link || textoApoio || onChangeDifficulty || question.dificuldade) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-white/[0.06]">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] font-normal text-[#8E95A2] min-w-0">
-                {temaLabel && <span className="text-[#B8BECA]">{temaLabel}</span>}
-                {temaLabel && platformIds.length > 0 && (
-                  <span aria-hidden="true" className="text-slate-600">·</span>
-                )}
-                {platformIds.length > 0 && (
-                  <span className="font-mono text-[11.5px] text-[#7D8491]">
-                    {platformIds.join(" · ")}
-                  </span>
-                )}
-                {(question.link || qconcursosAppUrl) && (
-                  <>
-                    {(temaLabel || platformIds.length > 0) && (
-                      <span aria-hidden="true" className="text-slate-600">·</span>
-                    )}
-                    {targetQconcursosUrl && (
-                      <a
-                        href={targetQconcursosUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          openExternalQuestionWindow(targetQconcursosUrl);
-                        }}
-                        className="inline-flex items-center gap-1 text-[12px] font-normal text-blue-300/90 hover:text-blue-300 transition-colors whitespace-nowrap"
-                        title="Abrir questão no navegador"
-                      >
-                        <span>Ver no navegador</span>
-                        <ExternalLink size={11} />
-                      </a>
-                    )}
-                    {qconcursosAppUrl && (
-                      <>
-                        {targetQconcursosUrl && (
-                          <span aria-hidden="true" className="text-slate-600">·</span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => openInQconcursosApp(qconcursosAppUrl)}
-                          className="inline-flex items-center gap-1 text-[12px] font-normal text-amber-300/90 hover:text-amber-200 transition-colors whitespace-nowrap cursor-pointer"
-                          title="Abrir diretamente no aplicativo do QConcursos"
-                        >
-                          <Smartphone size={11} />
-                          <span>App QConcursos</span>
-                        </button>
-                      </>
-                    )}
-                  </>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                {textoApoio && (
-                  <button
-                    type="button"
-                    onClick={() => setShowTextoApoio(!showTextoApoio)}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[12px] font-normal transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                      showTextoApoio
-                        ? "bg-blue-500/15 border-blue-400/40 text-blue-200"
-                        : "bg-white/[0.03] border-white/[0.08] text-[#B0B7C3] hover:text-[#D5DAE3] hover:bg-white/[0.06]"
-                    }`}
-                  >
-                    <FileText size={12} />
-                    <span>{showTextoApoio ? "Ocultar texto de apoio" : "Texto de apoio"}</span>
-                  </button>
-                )}
-
-                {onChangeDifficulty ? (
-                  <UserDifficultyPicker
-                    question={question}
-                    userDifficulty={userDifficulty}
-                    onChangeDifficulty={onChangeDifficulty}
-                    variant="resolver"
-                    align="right"
-                  />
-                ) : question.dificuldade ? (
-                  <span className="text-xs font-normal text-[#8E95A2]">{question.dificuldade}</span>
-                ) : null}
-              </div>
-            </div>
-          )}
-
           {/* Texto de Apoio colapsável */}
           {formattedTextoApoio && showTextoApoio && (
             <div className="mb-5 p-4 sm:p-5 rounded-xl bg-[#222326] border border-white/[0.08]">
@@ -1551,22 +1498,22 @@ const QuestionResolver = memo(function QuestionResolver({
                 <FileText size={13} />
                 <span>Texto de apoio</span>
               </div>
-              <div className="question-rich-text text-[14px] text-[#BFC5D0] font-normal leading-[1.65] break-words [overflow-wrap:anywhere]">
+              <div className="question-rich-text text-[14px] text-[#A7AFBD] font-normal leading-[1.65] break-words [overflow-wrap:anywhere]">
                 {formattedTextoApoio}
               </div>
             </div>
           )}
 
-          {/* ── Enunciado com destaque principal de leitura ── */}
+          {/* ── Enunciado com cinza confortável idêntico ao das alternativas ── */}
           {formattedTitle && (
-            <div className="question-rich-text text-[15px] font-normal text-[#D4D9E2] leading-[1.72] mb-4 break-words [overflow-wrap:anywhere]">
+            <div className="question-rich-text text-[15px] font-normal text-[#A7AFBD] leading-[1.72] mb-4 break-words [overflow-wrap:anywhere]">
               {formattedTitle}
             </div>
           )}
 
           {/* Pergunta-Problema */}
           {formattedPergunta && (
-            <div className="question-rich-text text-[15px] font-normal text-[#DCE1EA] leading-[1.7] mb-5 break-words [overflow-wrap:anywhere]">
+            <div className="question-rich-text text-[15px] font-normal text-[#A7AFBD] leading-[1.7] mb-5 break-words [overflow-wrap:anywhere]">
               {formattedPergunta}
             </div>
           )}

@@ -15,6 +15,14 @@ export interface DeckBox3DProps {
   previewFront?: string;
   isOwnGroup?: boolean;
   index?: number;
+  v2Counts?: {
+    critico: number;
+    fraco: number;
+    estavel: number;
+    dominado: number;
+    semAvaliacao: number;
+    graves: number;
+  };
   onOpen: () => void;
 }
 
@@ -60,6 +68,7 @@ const DeckBox3D = memo(function DeckBox3D({
   previewFront,
   isOwnGroup = false,
   index = 0,
+  v2Counts,
   onOpen,
 }: DeckBox3DProps) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -305,33 +314,57 @@ const DeckBox3D = memo(function DeckBox3D({
             </div>
           </div>
 
-          {/* Rótulo inferior da caixinha: Cartas + Vistos Passados / Consolidado */}
+          {/* Rótulo inferior da caixinha: Cartas + Indicadores v2.0 */}
           <div className="relative z-10 px-3.5 pb-3 pt-2 border-t border-white/[0.06] bg-black/25 space-y-1.5">
             <div className="flex items-center justify-between text-[11px] tabular-nums">
               <span className="text-slate-200 font-medium">
                 {cardCount} {cardCount === 1 ? 'carta' : 'cartas'}
               </span>
-              <span
-                className={
-                  isCompleted
-                    ? 'text-emerald-300 font-medium'
+              {v2Counts ? (
+                <div className="flex items-center gap-1.5 text-[10px]">
+                  {v2Counts.graves > 0 && (
+                    <span className="text-rose-300 font-medium">{v2Counts.graves} grave</span>
+                  )}
+                  {v2Counts.critico > 0 && (
+                    <span className="text-rose-300/90">{v2Counts.critico} crít</span>
+                  )}
+                  {v2Counts.fraco > 0 && (
+                    <span className="text-amber-300/90">{v2Counts.fraco} frac</span>
+                  )}
+                  {v2Counts.estavel + v2Counts.dominado > 0 && (
+                    <span className="text-emerald-300/90">
+                      {v2Counts.estavel + v2Counts.dominado} ok
+                    </span>
+                  )}
+                  {v2Counts.critico === 0 &&
+                    v2Counts.fraco === 0 &&
+                    v2Counts.estavel + v2Counts.dominado === 0 && (
+                      <span className="text-slate-400">{v2Counts.semAvaliacao} s/ aval</span>
+                    )}
+                </div>
+              ) : (
+                <span
+                  className={
+                    isCompleted
+                      ? 'text-emerald-300 font-medium'
+                      : errorCardsCount > 0
+                      ? 'text-rose-300/90'
+                      : staleCount > 0 || unseenCount > 0
+                      ? 'text-amber-300/90'
+                      : 'text-blue-300/90'
+                  }
+                >
+                  {isCompleted
+                    ? '100% consolidado'
                     : errorCardsCount > 0
-                    ? 'text-rose-300/90'
-                    : staleCount > 0 || unseenCount > 0
-                    ? 'text-amber-300/90'
-                    : 'text-blue-300/90'
-                }
-              >
-                {isCompleted
-                  ? '100% consolidado'
-                  : errorCardsCount > 0
-                  ? `${errorCardsCount} c/ erros`
-                  : staleCount > 0
-                  ? `${staleCount} +7d sem ver`
-                  : unseenCount > 0
-                  ? `${unseenCount} nunca vistos`
-                  : `${masteryPct}% consolidado`}
-              </span>
+                    ? `${errorCardsCount} c/ erros`
+                    : staleCount > 0
+                    ? `${staleCount} +7d sem ver`
+                    : unseenCount > 0
+                    ? `${unseenCount} nunca vistos`
+                    : `${masteryPct}% consolidado`}
+                </span>
+              )}
             </div>
 
             <div className="h-1 bg-white/[0.08] rounded-full overflow-hidden">

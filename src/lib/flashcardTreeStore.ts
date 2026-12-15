@@ -80,13 +80,12 @@ async function isSupabaseHierarchicalReady(accessToken?: string): Promise<boolea
   }
 
   try {
-    const [dRes, fRes, rRes] = await Promise.all([
+    const [dRes, fRes] = await Promise.all([
       sb.from('decks').select('id, name, parent_id, description, position').limit(1),
       sb.from('flashcards').select('id, deck_id, front, back').limit(1),
-      sb.from('card_reviews').select('id, card_id, review_status, confidence').limit(1),
     ]);
 
-    const ok = !dRes.error && !fRes.error && !rRes.error;
+    const ok = !dRes.error && !fRes.error;
     cachedHierarchicalReady = ok;
     lastHierarchicalCheck = now;
     return ok;
@@ -762,22 +761,64 @@ export async function getTreeSnapshot(accessToken?: string): Promise<FlashcardTr
   const useHierarchical = await isSupabaseHierarchicalReady(accessToken);
   if (useHierarchical) {
     const sb = getServerSupabase(accessToken)!;
-    const [dRes, fRes, rRes] = await Promise.all([
+    const [dRes, fRes] = await Promise.all([
       fetchAllRows<DeckRecord>(sb, 'decks', '*', [
         { col: 'position', ascending: true },
         { col: 'created_at', ascending: true },
       ]),
-      fetchAllRows<FlashcardRecord>(sb, 'flashcards', '*', [{ col: 'created_at', ascending: true }]),
-      fetchAllRows<CardReviewRecord>(sb, 'card_reviews', '*', [
-        { col: 'reviewed_at', ascending: false },
-      ]),
+      fetchAllRows<
+        FlashcardRecord & {
+          dominio_atual?: string | null;
+          estado_memoria?: string | null;
+          ultima_revisao_valida?: string | null;
+          total_revisoes_validas?: number;
+          total_erros?: number;
+          total_brancos?: number;
+          total_esforco?: number;
+          total_tranquilo?: number;
+          total_dominado?: number;
+        }
+      >(sb, 'flashcards', '*', [{ col: 'created_at', ascending: true }]),
     ]);
 
-    if (!dRes.error && !fRes.error && !rRes.error) {
+    if (!dRes.error && !fRes.error) {
+      const reviews: CardReviewRecord[] = [];
+      for (const f of fRes.data) {
+        const total = Number(f.total_revisoes_validas || 0);
+        if (total > 0 || f.ultima_revisao_valida) {
+          const errors = Number(f.total_erros || 0) + Number(f.total_brancos || 0);
+          const correct =
+            Number(f.total_esforco || 0) +
+            Number(f.total_tranquilo || 0) +
+            Number(f.total_dominado || 0);
+          const dom = f.dominio_atual;
+          const reviewStatus: ReviewStatus =
+            dom === 'DOMINADO'
+              ? 'mastered'
+              : dom === 'TRANQUILO' || dom === 'ESFORCO'
+              ? 'reviewing'
+              : dom === 'ERREI' || dom === 'BRANCO'
+              ? 'learning'
+              : 'new';
+          const confidence =
+            dom === 'DOMINADO' ? 4 : dom === 'TRANQUILO' ? 3 : dom === 'ESFORCO' ? 2 : 1;
+          reviews.push({
+            id: `v2_${f.id}`,
+            card_id: f.id,
+            review_status: reviewStatus,
+            confidence,
+            views_count: total,
+            correct_count: correct,
+            error_count: errors,
+            reviewed_at: f.ultima_revisao_valida || f.updated_at,
+            response_history: [],
+          });
+        }
+      }
       return {
         decks: dRes.data,
         flashcards: fRes.data,
-        reviews: rRes.data,
+        reviews,
         storageBackend: 'supabase',
       };
     }
@@ -1783,77 +1824,46 @@ export async function recordCardReview(
 
   if (await isSupabaseHierarchicalReady(accessToken)) {
     const sb = getServerSupabase(accessToken)!;
-    const { data: existing } = await sb
-      .from('card_reviews')
-      .select('*')
-      .eq('card_id', input.card_id)
+    const { data: cardRow } = await sb
+      .from('flashcards')
+      .select(
+        'total_revisoes_validas, total_erros, total_esforco, total_tranquilo, total_dominado'
+      )
+      .eq('id', input.card_id)
       .maybeSingle();
 
-    if (existing) {
-      const prevHistory = Array.isArray(existing.response_history)
-        ? (existing.response_history as ReviewResponseEntry[])
-        : [];
-      const nextViews =
-        (typeof existing.views_count === 'number'
-          ? existing.views_count
-          : prevHistory.length) + 1;
-      const nextCorrect =
-        (typeof existing.correct_count === 'number'
-          ? existing.correct_count
-          : prevHistory.filter((h) => h.outcome !== 'wrong' && h.confidence > 1).length) +
-        (isWrong ? 0 : 1);
-      const nextError =
-        (typeof existing.error_count === 'number'
-          ? existing.error_count
-          : prevHistory.filter((h) => h.outcome === 'wrong' || h.confidence <= 1).length) +
-        (isWrong ? 1 : 0);
+    if (cardRow) {
+      const dom =
+        confidence >= 4
+          ? 'DOMINADO'
+          : confidence === 3
+          ? 'TRANQUILO'
+          : confidence === 2
+          ? 'ESFORCO'
+          : 'ERREI';
+      const estado =
+        dom === 'DOMINADO'
+          ? 'DOMINADO'
+          : dom === 'TRANQUILO'
+          ? 'ESTAVEL'
+          : dom === 'ESFORCO'
+          ? 'FRACO'
+          : 'CRITICO';
 
-      const { error } = await sb
-        .from('card_reviews')
+      await sb
+        .from('flashcards')
         .update({
-          review_status: input.review_status,
-          confidence,
-          views_count: nextViews,
-          correct_count: nextCorrect,
-          error_count: nextError,
-          reviewed_at: now,
-          response_history: [...prevHistory.slice(-199), entry],
+          dominio_atual: dom,
+          estado_memoria: estado,
+          ultima_revisao_valida: now,
+          total_revisoes_validas: Number(cardRow.total_revisoes_validas || 0) + 1,
+          total_erros: Number(cardRow.total_erros || 0) + (dom === 'ERREI' ? 1 : 0),
+          total_esforco: Number(cardRow.total_esforco || 0) + (dom === 'ESFORCO' ? 1 : 0),
+          total_tranquilo: Number(cardRow.total_tranquilo || 0) + (dom === 'TRANQUILO' ? 1 : 0),
+          total_dominado: Number(cardRow.total_dominado || 0) + (dom === 'DOMINADO' ? 1 : 0),
+          updated_at: now,
         })
-        .eq('id', existing.id);
-
-      if (error && /views_count|correct_count|error_count/i.test(error.message)) {
-        await sb
-          .from('card_reviews')
-          .update({
-            review_status: input.review_status,
-            confidence,
-            reviewed_at: now,
-            response_history: [...prevHistory.slice(-199), entry],
-          })
-          .eq('id', existing.id);
-      }
-    } else {
-      const { error } = await sb.from('card_reviews').insert({
-        id: crypto.randomUUID(),
-        card_id: input.card_id,
-        review_status: input.review_status,
-        confidence,
-        views_count: 1,
-        correct_count: isWrong ? 0 : 1,
-        error_count: isWrong ? 1 : 0,
-        reviewed_at: now,
-        response_history: [entry],
-      });
-      if (error && /views_count|correct_count|error_count/i.test(error.message)) {
-        await sb.from('card_reviews').insert({
-          id: crypto.randomUUID(),
-          card_id: input.card_id,
-          review_status: input.review_status,
-          confidence,
-          reviewed_at: now,
-          response_history: [entry],
-        });
-      }
+        .eq('id', input.card_id);
     }
     return getTreeSnapshot(accessToken);
   }

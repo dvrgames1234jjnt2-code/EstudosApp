@@ -7,6 +7,12 @@ import {
   Loader2,
   AlertCircle,
   RefreshCw,
+  Brain,
+  FolderTree,
+  Play,
+  ShieldAlert,
+  Layers,
+  Sparkles,
 } from 'lucide-react';
 import {
   DeckRecord,
@@ -44,7 +50,23 @@ import {
 } from '@/services/flashcardTreeClient';
 import DeckTreeSidebar from './DeckTreeSidebar';
 import DeckContentPanel from './DeckContentPanel';
+import DeckBox3D from './DeckBox3D';
+import DeckHierarchyTreeMap from './DeckHierarchyTreeMap';
 import DeckStudySession, { StudyGameMode, StudyQueueItem } from './DeckStudySession';
+import {
+  apiFetchMemoryBundle,
+  MemoryDashboardBundle,
+} from '@/services/flashcardMemoryClient';
+import {
+  buildMemorySummary,
+  createInitialMemoryState,
+  selectCardsForSession,
+} from '@/lib/flashcardMemoryEngine';
+import {
+  FlashcardMemorySummary,
+  FlashcardSessionType,
+  SESSION_TYPE_OPTIONS,
+} from '@/types/flashcardMemory';
 import {
   CardFormModal,
   CardQuickPreviewModal,
@@ -111,6 +133,12 @@ export default function FlashcardsView() {
   );
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [workspaceMode, setWorkspaceMode] = useState<'overview' | 'play' | 'manage'>('overview');
+  const [overviewDeckFilter, setOverviewDeckFilter] = useState<string>('all');
+  const [overviewLayout, setOverviewLayout] = useState<'tree' | 'list'>('tree');
+  const [selectedPlaySessionType, setSelectedPlaySessionType] =
+    useState<FlashcardSessionType>('esquecendo');
+  const [memoryBundle, setMemoryBundle] = useState<MemoryDashboardBundle | null>(null);
   const [draggingDeckId, setDraggingDeckId] = useState<string | null>(null);
   const [draggingCardIds, setDraggingCardIds] = useState<string[]>([]);
   const [modal, setModal] = useState<ModalState>({ type: 'none' });
@@ -173,6 +201,12 @@ export default function FlashcardsView() {
     return () => {
       active = false;
     };
+  }, []);
+
+  useEffect(() => {
+    apiFetchMemoryBundle()
+      .then((data) => setMemoryBundle(data))
+      .catch(() => {});
   }, []);
 
   const decks = useMemo(() => snapshot?.decks ?? [], [snapshot]);
@@ -489,6 +523,101 @@ export default function FlashcardsView() {
     [decks, flashcards, startStudy, tree.nodeMap]
   );
 
+  const handleStartV2SessionIn3D = useCallback(
+    (tipoSessao: FlashcardSessionType, scopeDeckId: string | null) => {
+      const allowedIds = scopeDeckId
+        ? new Set(collectSubtreeDeckIds(decks, scopeDeckId))
+        : null;
+      const scopedCards = flashcards.filter(
+        (c) => !allowedIds || allowedIds.has(c.deck_id)
+      );
+      const summaries = scopedCards.map((c) => {
+        const existing = memoryBundle?.summaries?.[c.id];
+        return existing ?? buildMemorySummary(createInitialMemoryState(c.id));
+      });
+      const selected = selectCardsForSession(summaries, tipoSessao, {
+        limit: null,
+        includeUnassessed: true,
+      });
+      if (selected.length === 0) {
+        setErrorBanner(
+          'Nenhum card elegível para este tipo de sessão neste deck.'
+        );
+        return;
+      }
+      const cardMap = new Map(scopedCards.map((c) => [c.id, c]));
+      const orderedCards = selected
+        .map((s) => cardMap.get(s.card_id))
+        .filter((c): c is FlashcardRecord => Boolean(c));
+      const sessionMeta = SESSION_TYPE_OPTIONS.find((o) => o.id === tipoSessao);
+      const scopeLabel = scopeDeckId
+        ? tree.deckMap.get(scopeDeckId)?.name ?? 'Deck'
+        : 'Todos os Decks';
+      startStudy(
+        `${sessionMeta?.label ?? 'Sessão'} · ${scopeLabel}`,
+        orderedCards,
+        'classic'
+      );
+    },
+    [decks, flashcards, memoryBundle?.summaries, startStudy, tree.deckMap]
+  );
+
+  const summarizeDeckCards = useCallback(
+    (cardsToCount: FlashcardRecord[]) => {
+      const counts = {
+        total: 0,
+        critico: 0,
+        fraco: 0,
+        estavel: 0,
+        dominado: 0,
+        sem_avaliacao: 0,
+        graves: 0,
+      };
+      for (const c of cardsToCount) {
+        const sum: FlashcardMemorySummary =
+          memoryBundle?.summaries?.[c.id] ??
+          buildMemorySummary(createInitialMemoryState(c.id));
+        if (!sum.ativo) continue;
+        counts.total += 1;
+        if (sum.estado_memoria === 'CRITICO') counts.critico += 1;
+        else if (sum.estado_memoria === 'FRACO') counts.fraco += 1;
+        else if (sum.estado_memoria === 'ESTAVEL') counts.estavel += 1;
+        else if (sum.estado_memoria === 'DOMINADO') counts.dominado += 1;
+        else counts.sem_avaliacao += 1;
+        if (sum.estado_grave) counts.graves += 1;
+      }
+      return counts;
+    },
+    [memoryBundle?.summaries]
+  );
+
+  const overviewScopedCards = useMemo(() => {
+    if (overviewDeckFilter === 'all') return flashcards;
+    const ids = new Set(collectSubtreeDeckIds(decks, overviewDeckFilter));
+    return flashcards.filter((c) => ids.has(c.deck_id));
+  }, [decks, flashcards, overviewDeckFilter]);
+
+  const overviewCounts = useMemo(
+    () => summarizeDeckCards(overviewScopedCards),
+    [overviewScopedCards, summarizeDeckCards]
+  );
+
+  const deckListRows = useMemo(() => {
+    return sortDecks(decks).map((deck) => {
+      const branchIds = new Set(collectSubtreeDeckIds(decks, deck.id));
+      const branchCards = flashcards.filter((c) => branchIds.has(c.deck_id));
+      const node = tree.nodeMap.get(deck.id);
+      return {
+        deck,
+        fullPath: node?.fullPath ?? deck.name,
+        depth: node?.depth ?? 0,
+        counts: summarizeDeckCards(branchCards),
+        previewFront: branchCards[0]?.front,
+        subdeckCount: node?.children.length ?? 0,
+      };
+    });
+  }, [decks, flashcards, summarizeDeckCards, tree.nodeMap]);
+
   const handleRecordReview = useCallback(
     async (
       cardId: string,
@@ -565,21 +694,61 @@ export default function FlashcardsView() {
   }
 
   return (
-    <div className="space-y-3 text-slate-200">
-      {/* Barra superior no mobile para abrir a árvore de decks */}
-      <div className="lg:hidden flex items-center justify-between gap-2 bg-[#202020] border border-white/[0.06] rounded-xl px-3.5 py-2.5">
-        <button
-          type="button"
-          onClick={() => setMobileDrawerOpen(true)}
-          className="flex items-center gap-2 text-xs text-slate-200 hover:text-white min-w-0"
-        >
-          <PanelLeft size={15} className="text-slate-400 shrink-0" />
-          <span className="truncate font-normal">
-            {selectedNode ? selectedNode.deck.name : 'Árvore de decks'}
-          </span>
-        </button>
+    <div className="space-y-4 text-slate-200">
+      {/* Navegação por sessão (Visão Geral · Jogar · Gerenciar) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#202020] border border-white/[0.06] rounded-xl px-4 py-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          {workspaceMode === 'manage' && (
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(true)}
+              className="lg:hidden flex items-center gap-1.5 text-xs text-slate-300 hover:text-white pr-2 border-r border-white/[0.08]"
+            >
+              <PanelLeft size={14} />
+              <span>Árvore</span>
+            </button>
+          )}
+          <div className="inline-flex items-center rounded-xl bg-[#16181f] border border-white/[0.1] border-b-2 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('overview')}
+              className={`px-3 py-1.5 rounded-lg font-light inline-flex items-center gap-1.5 transition-colors ${
+                workspaceMode === 'overview'
+                  ? 'bg-sky-600/85 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Brain size={13} />
+              <span>Visão Geral</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('play')}
+              className={`px-3 py-1.5 rounded-lg font-light inline-flex items-center gap-1.5 transition-colors ${
+                workspaceMode === 'play'
+                  ? 'bg-blue-600/90 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Play size={13} />
+              <span>Jogar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('manage')}
+              className={`px-3 py-1.5 rounded-lg font-light inline-flex items-center gap-1.5 transition-colors ${
+                workspaceMode === 'manage'
+                  ? 'bg-white/[0.12] text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <FolderTree size={13} />
+              <span>Gerenciar</span>
+            </button>
+          </div>
+        </div>
 
-        <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
+        <span className="text-[11px] font-light text-slate-400 tabular-nums">
           {tree.globalStats.totalDecks} decks · {tree.globalStats.totalCards} cards
         </span>
       </div>
@@ -612,7 +781,308 @@ export default function FlashcardsView() {
         </div>
       )}
 
-      {/* Workspace principal: Sidebar hierárquica + Painel de conteúdo */}
+      {/* ── SESSÃO 1: VISÃO GERAL (Indicadores Centrais + Decks em Lista) ── */}
+      {workspaceMode === 'overview' && (
+        <div className="space-y-4">
+          {/* Indicadores centrais por feedback com filtro de deck */}
+          <section className="card-editorial p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-light tracking-tight text-white">
+                  Indicadores de Memória
+                </h2>
+                <p className="text-[11px] font-light text-slate-400">
+                  Quantos cards existem em cada nível de resposta, filtrável por deck.
+                </p>
+              </div>
+              <select
+                value={overviewDeckFilter}
+                onChange={(e) => setOverviewDeckFilter(e.target.value)}
+                className="rounded-lg bg-[#141822] border border-white/[0.1] px-3 py-1.5 text-xs font-light text-slate-200 focus:outline-none"
+              >
+                <option value="all">Todos os decks ({tree.globalStats.totalCards})</option>
+                {sortDecks(decks).map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {tree.nodeMap.get(d.id)?.fullPath ?? d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              <div className="card-carton bg-[#141822] p-3.5 text-center">
+                <span className="block text-2xl font-extralight text-rose-300 tabular-nums">
+                  {overviewCounts.critico}
+                </span>
+                <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">
+                  Críticos (Errei/Branco)
+                </span>
+              </div>
+              <div className="card-carton bg-[#141822] p-3.5 text-center">
+                <span className="block text-2xl font-extralight text-amber-300 tabular-nums">
+                  {overviewCounts.fraco}
+                </span>
+                <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">
+                  Fracos (Esforço)
+                </span>
+              </div>
+              <div className="card-carton bg-[#141822] p-3.5 text-center">
+                <span className="block text-2xl font-extralight text-sky-300 tabular-nums">
+                  {overviewCounts.estavel}
+                </span>
+                <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">
+                  Estáveis (Tranquilo)
+                </span>
+              </div>
+              <div className="card-carton bg-[#141822] p-3.5 text-center">
+                <span className="block text-2xl font-extralight text-emerald-300 tabular-nums">
+                  {overviewCounts.dominado}
+                </span>
+                <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">
+                  Dominados
+                </span>
+              </div>
+              <div className="card-carton bg-[#141822] p-3.5 text-center">
+                <span className="block text-2xl font-extralight text-slate-300 tabular-nums">
+                  {overviewCounts.sem_avaliacao}
+                </span>
+                <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">
+                  Sem avaliação
+                </span>
+              </div>
+              <div className="card-carton bg-rose-950/30 border-rose-400/40 p-3.5 text-center">
+                <span className="block text-2xl font-extralight text-rose-200 tabular-nums">
+                  {overviewCounts.graves}
+                </span>
+                <span className="text-[10px] uppercase tracking-[0.12em] text-rose-300/90 font-light inline-flex items-center gap-1 justify-center">
+                  <ShieldAlert size={11} />
+                  Graves
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {/* Decks em Estrutura Hierárquica (Árvore) ou Lista */}
+          <section className="card-editorial p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Layers size={15} className="text-sky-400" />
+                <h3 className="text-sm font-light text-white">
+                  Decks ({deckListRows.length})
+                </h3>
+                <div className="inline-flex rounded-lg bg-[#141822] border border-white/[0.08] p-0.5 text-[11px] ml-2">
+                  <button
+                    type="button"
+                    onClick={() => setOverviewLayout('tree')}
+                    className={`px-2 py-0.5 rounded font-light transition-colors ${
+                      overviewLayout === 'tree'
+                        ? 'bg-sky-600/85 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Árvore
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOverviewLayout('list')}
+                    className={`px-2 py-0.5 rounded font-light transition-colors ${
+                      overviewLayout === 'list'
+                        ? 'bg-sky-600/85 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Lista
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWorkspaceMode('play')}
+                className="btn-carton px-3 py-1 bg-blue-600/85 hover:bg-blue-500 border-blue-400/50 text-xs font-light text-white inline-flex items-center gap-1.5"
+              >
+                <Play size={12} />
+                Ir para sessão de jogar
+              </button>
+            </div>
+
+            {deckListRows.length === 0 ? (
+              <div className="py-8 text-center text-xs font-light text-slate-400">
+                Nenhum deck criado ainda. Acesse <strong className="text-white font-normal">Gerenciar</strong> para criar seu primeiro deck.
+              </div>
+            ) : overviewLayout === 'tree' ? (
+              <DeckHierarchyTreeMap
+                roots={
+                  overviewDeckFilter === 'all'
+                    ? tree.roots
+                    : tree.nodeMap.get(overviewDeckFilter)
+                    ? [tree.nodeMap.get(overviewDeckFilter)!]
+                    : tree.roots
+                }
+                allFlashcards={flashcards}
+                memorySummaries={memoryBundle?.summaries}
+                onOpenDeck={(deckId) => {
+                  setSelectedDeckId(deckId);
+                  setWorkspaceMode('manage');
+                }}
+                onPlayDeck={(deckId) =>
+                  handleStartV2SessionIn3D(selectedPlaySessionType, deckId)
+                }
+                onCreateSubdeck={(parentId) =>
+                  setModal({ type: 'create-deck', parentId })
+                }
+              />
+            ) : (
+              <div className="divide-y divide-white/[0.05]">
+                {deckListRows.map(({ deck, fullPath, depth, counts }) => (
+                  <div
+                    key={deck.id}
+                    className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-white/[0.02] px-2 rounded-lg transition-colors"
+                  >
+                    <div className="min-w-0" style={{ paddingLeft: `${Math.min(depth, 4) * 12}px` }}>
+                      <div className="text-sm font-normal text-white truncate">{deck.name}</div>
+                      {depth > 0 && (
+                        <div className="text-[11px] font-light text-slate-500 truncate">{fullPath}</div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums shrink-0">
+                      <span className="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.07] text-slate-300">
+                        {counts.total} cards
+                      </span>
+                      {counts.critico > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-rose-500/10 border border-rose-500/25 text-rose-300">
+                          {counts.critico} crít.
+                        </span>
+                      )}
+                      {counts.fraco > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-300">
+                          {counts.fraco} frac.
+                        </span>
+                      )}
+                      {counts.estavel > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/25 text-sky-300">
+                          {counts.estavel} estáv.
+                        </span>
+                      )}
+                      {counts.dominado > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
+                          {counts.dominado} dom.
+                        </span>
+                      )}
+                      {counts.graves > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/45 text-rose-200 inline-flex items-center gap-1">
+                          <ShieldAlert size={10} />
+                          {counts.graves}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDeckId(deck.id);
+                          setWorkspaceMode('manage');
+                        }}
+                        className="ml-1 px-2.5 py-0.5 rounded border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 font-light"
+                      >
+                        Abrir
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* ── SESSÃO 2: JOGAR (Escolher objetivo e deck organizadinho) ── */}
+      {workspaceMode === 'play' && (
+        <div className="space-y-4">
+          <section className="card-editorial p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-light tracking-tight text-white flex items-center gap-2">
+                  <Sparkles size={15} className="text-amber-300" />
+                  Escolha o objetivo e o deck para jogar
+                </h2>
+                <p className="text-[11px] font-light text-slate-400">
+                  Selecione o foco da sessão e clique no deck desejado quando quiser iniciar.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={flashcards.length === 0}
+                onClick={() => handleStartV2SessionIn3D(selectedPlaySessionType, null)}
+                className="btn-carton px-4 py-2 bg-blue-600/90 hover:bg-blue-500 border-blue-400/50 text-xs font-light text-white disabled:opacity-40 inline-flex items-center gap-1.5"
+              >
+                <Play size={13} />
+                Jogar todos os decks ({flashcards.length})
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {SESSION_TYPE_OPTIONS.map((opt) => {
+                const active = selectedPlaySessionType === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSelectedPlaySessionType(opt.id)}
+                    className={`rounded-xl border p-3 text-left transition-all ${
+                      active
+                        ? 'border-sky-400/70 bg-sky-500/15 text-white'
+                        : 'border-white/[0.08] bg-[#141822] hover:bg-white/[0.04] text-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-normal">{opt.label}</div>
+                    <div className="text-[11px] font-light text-slate-400 mt-0.5">
+                      {opt.description}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="card-editorial p-5">
+            {deckListRows.length === 0 ? (
+              <p className="py-10 text-center text-xs font-light text-slate-400">
+                Nenhum deck disponível para jogar ainda.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+                {deckListRows
+                  .filter((r) => r.deck.parent_id === null)
+                  .map(({ deck, counts, previewFront, subdeckCount }, idx) => (
+                    <DeckBox3D
+                      key={deck.id}
+                      deckName={deck.name}
+                      description={deck.description}
+                      cardCount={counts.total}
+                      masteredCount={counts.dominado + counts.estavel}
+                      unseenCount={counts.sem_avaliacao}
+                      errorCardsCount={counts.critico}
+                      subdeckCount={subdeckCount}
+                      previewFront={previewFront}
+                      index={idx}
+                      v2Counts={{
+                        critico: counts.critico,
+                        fraco: counts.fraco,
+                        estavel: counts.estavel,
+                        dominado: counts.dominado,
+                        semAvaliacao: counts.sem_avaliacao,
+                        graves: counts.graves,
+                      }}
+                      onOpen={() => handleStartV2SessionIn3D(selectedPlaySessionType, deck.id)}
+                    />
+                  ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* ── SESSÃO 3: GERENCIAR (Árvore completa & edição de cards) ── */}
+      {workspaceMode === 'manage' && (
       <div className="flex flex-col lg:flex-row items-stretch lg:items-start gap-4">
         {/* Sidebar Desktop */}
         <div className="hidden lg:block w-72 xl:w-80 shrink-0 sticky top-20 h-[calc(100dvh-7rem)]">
@@ -744,9 +1214,12 @@ export default function FlashcardsView() {
           onDeleteCards={(cardIds) => void handleDeleteCards(cardIds)}
           onUpdateCardClassifications={handleUpdateCardClassifications}
           onStudyCards={startStudy}
+          memorySummaries={memoryBundle?.summaries}
+          onStartV2Session={handleStartV2SessionIn3D}
           setDraggingCardIds={setDraggingCardIds}
         />
       </div>
+      )}
 
       {/* Modais */}
       {modal.type === 'create-deck' && (
