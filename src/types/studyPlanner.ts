@@ -72,6 +72,7 @@ export interface StudyActivityTopicAllocation {
   name: string;
   durationSeconds: number;
   blockType?: StudyBlockType;
+  parentTopic?: string;
 }
 
 export interface ActiveTimerState {
@@ -717,6 +718,7 @@ export interface StudyDiscipline {
   hideCoverTitle?: boolean;
   archived?: boolean;
   subjects?: string[];
+  subtopicsByTopic?: Record<string, string[]>;
   weakPoints?: string[];
   createdAt: string;
   updatedAt: string;
@@ -909,6 +911,9 @@ export function getActivityTopics(
         name,
         durationSeconds: dur,
         ...(parsedBlock ? { blockType: parsedBlock } : {}),
+        ...(typeof item?.parentTopic === 'string' && item.parentTopic.trim()
+          ? { parentTopic: item.parentTopic.trim() }
+          : {}),
       });
     }
     if (clean.length > 0) return clean;
@@ -916,6 +921,46 @@ export function getActivityTopics(
   const fallback = String(act.subject ?? '').trim();
   if (!fallback) return [];
   return [{ name: fallback, durationSeconds: Math.max(0, Math.round(act.durationSeconds || 0)) }];
+}
+
+export function getDisciplineSubtopics(
+  disc: Pick<StudyDiscipline, 'subtopicsByTopic'> | null | undefined,
+  topicName: string
+): string[] {
+  if (!disc?.subtopicsByTopic) return [];
+  const cleanKey = topicName.trim().toLowerCase();
+  if (!cleanKey) return [];
+  if (Array.isArray(disc.subtopicsByTopic[cleanKey])) {
+    return normalizeTopicNames(disc.subtopicsByTopic[cleanKey]);
+  }
+  for (const [k, list] of Object.entries(disc.subtopicsByTopic)) {
+    if (k.trim().toLowerCase() === cleanKey && Array.isArray(list)) {
+      return normalizeTopicNames(list);
+    }
+  }
+  return [];
+}
+
+export function findParentTopicForSubtopic(
+  disc: Pick<StudyDiscipline, 'subjects' | 'subtopicsByTopic'> | null | undefined,
+  subtopicName: string
+): string | null {
+  if (!disc?.subtopicsByTopic) return null;
+  const subKey = subtopicName.trim().toLowerCase();
+  if (!subKey) return null;
+  const parentNameByLower = new Map<string, string>();
+  for (const s of disc.subjects ?? []) {
+    const clean = s.trim();
+    if (clean) parentNameByLower.set(clean.toLowerCase(), clean);
+  }
+  for (const [rawParentKey, subs] of Object.entries(disc.subtopicsByTopic)) {
+    if (!Array.isArray(subs)) continue;
+    if (subs.some((item) => item.trim().toLowerCase() === subKey)) {
+      const pLower = rawParentKey.trim().toLowerCase();
+      return parentNameByLower.get(pLower) ?? rawParentKey.trim();
+    }
+  }
+  return null;
 }
 
 export function distributeSecondsAcrossTopics(

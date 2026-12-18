@@ -297,6 +297,19 @@ function sanitizeDiscipline(raw: Partial<StudyDiscipline>): StudyDiscipline {
   const subjects = Array.isArray(raw.subjects)
     ? normalizeTopicNames(raw.subjects.map((s) => String(s ?? '').slice(0, 140)))
     : [];
+  const subtopicsByTopic: Record<string, string[]> = {};
+  if (raw.subtopicsByTopic && typeof raw.subtopicsByTopic === 'object') {
+    for (const [rawKey, rawList] of Object.entries(raw.subtopicsByTopic).slice(0, 120)) {
+      const cleanKey = String(rawKey ?? '').trim().toLowerCase().slice(0, 140);
+      if (!cleanKey || !Array.isArray(rawList)) continue;
+      const cleanSubs = normalizeTopicNames(
+        rawList.map((s) => String(s ?? '').slice(0, 140))
+      ).slice(0, 80);
+      if (cleanSubs.length > 0) {
+        subtopicsByTopic[cleanKey] = cleanSubs;
+      }
+    }
+  }
   const weakPoints = Array.isArray(raw.weakPoints)
     ? normalizeTopicNames(raw.weakPoints.map((w) => String(w ?? '').slice(0, 140))).slice(0, 80)
     : [];
@@ -314,6 +327,7 @@ function sanitizeDiscipline(raw: Partial<StudyDiscipline>): StudyDiscipline {
     hideCoverTitle: Boolean(raw.hideCoverTitle),
     archived: Boolean(raw.archived),
     subjects,
+    ...(Object.keys(subtopicsByTopic).length > 0 ? { subtopicsByTopic } : {}),
     weakPoints,
     createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso,
     updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : nowIso,
@@ -450,15 +464,21 @@ function sanitizeActivityRecord(raw: Partial<StudyActivityRecord>): StudyActivit
       const key = name.toLowerCase();
       const dur = Math.max(0, Math.round(Number(item?.durationSeconds) || 0));
       const topicBlock = item?.blockType ? sanitizeBlockType(item.blockType) : undefined;
+      const parentTopic =
+        typeof item?.parentTopic === 'string' && item.parentTopic.trim()
+          ? item.parentTopic.trim().slice(0, 140)
+          : undefined;
       const existing = seen.get(key);
       if (existing) {
         existing.durationSeconds += dur;
         if (!existing.blockType && topicBlock) existing.blockType = topicBlock;
+        if (!existing.parentTopic && parentTopic) existing.parentTopic = parentTopic;
       } else {
         seen.set(key, {
           name,
           durationSeconds: dur,
           ...(topicBlock ? { blockType: topicBlock } : {}),
+          ...(parentTopic ? { parentTopic } : {}),
         });
       }
     }

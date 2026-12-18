@@ -368,11 +368,23 @@ export default function StudyExecutionAndHistoryView({
       const actDateKey = act.actualDate || act.plannedDate || '';
       if (dateFrom && (!actDateKey || actDateKey < dateFrom)) continue;
       if (dateTo && (!actDateKey || actDateKey > dateTo)) continue;
+      const disc = disciplineById.get(act.disciplineId);
       const matchesQuery =
         !q ||
         act.subject.toLowerCase().includes(q) ||
         act.disciplineName.toLowerCase().includes(q) ||
-        getActivityTopics(act).some((t) => t.name.toLowerCase().includes(q)) ||
+        getActivityTopics(act).some(
+          (t) =>
+            t.name.toLowerCase().includes(q) ||
+            (t.parentTopic && t.parentTopic.toLowerCase().includes(q)) ||
+            (disc?.subtopicsByTopic &&
+              Object.entries(disc.subtopicsByTopic).some(
+                ([pKey, subs]) =>
+                  pKey.toLowerCase().includes(q) &&
+                  Array.isArray(subs) &&
+                  subs.some((s) => s.trim().toLowerCase() === t.name.trim().toLowerCase())
+              ))
+        ) ||
         getActivityWeakPoints(act).some((w) => w.toLowerCase().includes(q));
       if (!matchesQuery) {
         continue;
@@ -397,10 +409,20 @@ export default function StudyExecutionAndHistoryView({
       if (dateFrom && (!actDateKey || actDateKey < dateFrom)) return false;
       if (dateTo && (!actDateKey || actDateKey > dateTo)) return false;
       if (q) {
+        const disc = disciplineById.get(act.disciplineId);
         const matchesSubject = act.subject.toLowerCase().includes(q);
         const matchesDisc = act.disciplineName.toLowerCase().includes(q);
-        const matchesTopic = getActivityTopics(act).some((t) =>
-          t.name.toLowerCase().includes(q)
+        const matchesTopic = getActivityTopics(act).some(
+          (t) =>
+            t.name.toLowerCase().includes(q) ||
+            (t.parentTopic && t.parentTopic.toLowerCase().includes(q)) ||
+            (disc?.subtopicsByTopic &&
+              Object.entries(disc.subtopicsByTopic).some(
+                ([pKey, subs]) =>
+                  pKey.toLowerCase().includes(q) &&
+                  Array.isArray(subs) &&
+                  subs.some((s) => s.trim().toLowerCase() === t.name.trim().toLowerCase())
+              ))
         );
         const matchesWeakPoint = getActivityWeakPoints(act).some((w) =>
           w.toLowerCase().includes(q)

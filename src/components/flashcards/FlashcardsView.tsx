@@ -10,9 +10,12 @@ import {
   Brain,
   FolderTree,
   Play,
-  ShieldAlert,
   Layers,
   Sparkles,
+  Grid2X2,
+  HelpCircle,
+  Plus,
+  LayoutGrid,
 } from 'lucide-react';
 import {
   DeckRecord,
@@ -51,7 +54,7 @@ import {
 import DeckTreeSidebar from './DeckTreeSidebar';
 import DeckContentPanel from './DeckContentPanel';
 import DeckBox3D from './DeckBox3D';
-import DeckHierarchyTreeMap from './DeckHierarchyTreeMap';
+import MemoryProgressPanel from './MemoryProgressPanel';
 import DeckStudySession, { StudyGameMode, StudyQueueItem } from './DeckStudySession';
 import {
   apiFetchMemoryBundle,
@@ -135,7 +138,6 @@ export default function FlashcardsView() {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [workspaceMode, setWorkspaceMode] = useState<'overview' | 'play' | 'manage'>('overview');
   const [overviewDeckFilter, setOverviewDeckFilter] = useState<string>('all');
-  const [overviewLayout, setOverviewLayout] = useState<'tree' | 'list'>('tree');
   const [selectedPlaySessionType, setSelectedPlaySessionType] =
     useState<FlashcardSessionType>('esquecendo');
   const [memoryBundle, setMemoryBundle] = useState<MemoryDashboardBundle | null>(null);
@@ -781,216 +783,235 @@ export default function FlashcardsView() {
         </div>
       )}
 
-      {/* ── SESSÃO 1: VISÃO GERAL (Indicadores Centrais + Decks em Lista) ── */}
+      {/* ── SESSÃO 1: VISÃO GERAL (Explorador à esquerda · Fileiras de Decks no meio · Seu Progresso à direita) ── */}
       {workspaceMode === 'overview' && (
-        <div className="space-y-4">
-          {/* Indicadores centrais por feedback com filtro de deck */}
-          <section className="card-editorial p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-light tracking-tight text-white">
-                  Indicadores de Memória
-                </h2>
-                <p className="text-[11px] font-light text-slate-400">
-                  Quantos cards existem em cada nível de resposta, filtrável por deck.
-                </p>
-              </div>
-              <select
-                value={overviewDeckFilter}
-                onChange={(e) => setOverviewDeckFilter(e.target.value)}
-                className="rounded-lg bg-[#141822] border border-white/[0.1] px-3 py-1.5 text-xs font-light text-slate-200 focus:outline-none"
-              >
-                <option value="all">Todos os decks ({tree.globalStats.totalCards})</option>
-                {sortDecks(decks).map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {tree.nodeMap.get(d.id)?.fullPath ?? d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* LADO ESQUERDO (3 COLS): Explorador de Decks */}
+          <div className="hidden lg:block lg:col-span-3 sticky top-20 h-[calc(100dvh-7rem)] min-w-0">
+            <DeckTreeSidebar
+              roots={tree.roots}
+              allDecks={decks}
+              selectedDeckId={overviewDeckFilter === 'all' ? null : overviewDeckFilter}
+              expandedIds={expandedIds}
+              searchQuery={globalSearch}
+              searchResults={globalSearchResults}
+              onSearchChange={setGlobalSearch}
+              onSelectDeck={(deckId) => {
+                setOverviewDeckFilter(deckId ?? 'all');
+                if (deckId) setSelectedDeckId(deckId);
+              }}
+              onSelectSearchResult={(item) => {
+                handleSelectSearchResult(item);
+                setOverviewDeckFilter(item.deckId);
+              }}
+              onToggleExpand={handleToggleExpand}
+              onExpandAll={handleExpandAll}
+              onCollapseAll={handleCollapseAll}
+              onCreateDeck={(parentId) => setModal({ type: 'create-deck', parentId })}
+              onEditDeck={(deck) => setModal({ type: 'edit-deck', deck })}
+              onDuplicateDeck={(deck) => void handleDuplicateDeck(deck)}
+              onMoveDeckModal={(deck) => setModal({ type: 'move-deck', deck })}
+              onDeleteDeckModal={(deck) => {
+                const node = tree.nodeMap.get(deck.id);
+                if (node) setModal({ type: 'delete-deck', node });
+              }}
+              onStudyBranch={handleStudyBranch}
+              onExportBranch={(id) => void handleExportJson(id)}
+              onOpenImportExport={() => setModal({ type: 'import-export' })}
+              onDropDeck={(movingId, targetParentId) =>
+                void handleMoveDeck(movingId, targetParentId)
+              }
+              onDropCardsToDeck={(ids, targetDeckId) =>
+                void handleMoveCards(ids, targetDeckId)
+              }
+              onReorderSibling={(deck, dir) => void handleReorderSibling(deck, dir)}
+              draggingDeckId={draggingDeckId}
+              setDraggingDeckId={setDraggingDeckId}
+              draggingCardIds={draggingCardIds}
+            />
+          </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-              <div className="card-carton bg-[#141822] p-3.5 text-center">
-                <span className="block text-2xl font-extralight text-rose-300 tabular-nums">
-                  {overviewCounts.critico}
-                </span>
-                <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">
-                  Críticos (Errei/Branco)
-                </span>
-              </div>
-              <div className="card-carton bg-[#141822] p-3.5 text-center">
-                <span className="block text-2xl font-extralight text-amber-300 tabular-nums">
-                  {overviewCounts.fraco}
-                </span>
-                <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">
-                  Fracos (Esforço)
-                </span>
-              </div>
-              <div className="card-carton bg-[#141822] p-3.5 text-center">
-                <span className="block text-2xl font-extralight text-sky-300 tabular-nums">
-                  {overviewCounts.estavel}
-                </span>
-                <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">
-                  Estáveis (Tranquilo)
-                </span>
-              </div>
-              <div className="card-carton bg-[#141822] p-3.5 text-center">
-                <span className="block text-2xl font-extralight text-emerald-300 tabular-nums">
-                  {overviewCounts.dominado}
-                </span>
-                <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">
-                  Dominados
-                </span>
-              </div>
-              <div className="card-carton bg-[#141822] p-3.5 text-center">
-                <span className="block text-2xl font-extralight text-slate-300 tabular-nums">
-                  {overviewCounts.sem_avaliacao}
-                </span>
-                <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400 font-light">
-                  Sem avaliação
-                </span>
-              </div>
-              <div className="card-carton bg-rose-950/30 border-rose-400/40 p-3.5 text-center">
-                <span className="block text-2xl font-extralight text-rose-200 tabular-nums">
-                  {overviewCounts.graves}
-                </span>
-                <span className="text-[10px] uppercase tracking-[0.12em] text-rose-300/90 font-light inline-flex items-center gap-1 justify-center">
-                  <ShieldAlert size={11} />
-                  Graves
-                </span>
-              </div>
-            </div>
-          </section>
+          {/* MEIO (5 COLS): Decks sempre em fileiras */}
+          <section className="lg:col-span-5 min-w-0 rounded-xl border border-white/[0.06] bg-[#181a1f] overflow-hidden">
+            {(() => {
+              const activeOverviewNode =
+                overviewDeckFilter !== 'all'
+                  ? tree.nodeMap.get(overviewDeckFilter) ?? null
+                  : null;
+              const visibleOverviewDecks = activeOverviewNode
+                ? activeOverviewNode.children.length > 0
+                  ? [activeOverviewNode.deck, ...activeOverviewNode.children.map((c) => c.deck)]
+                  : [activeOverviewNode.deck]
+                : sortDecks(decks.filter((d) => d.parent_id === null));
 
-          {/* Decks em Estrutura Hierárquica (Árvore) ou Lista */}
-          <section className="card-editorial p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Layers size={15} className="text-sky-400" />
-                <h3 className="text-sm font-light text-white">
-                  Decks ({deckListRows.length})
-                </h3>
-                <div className="inline-flex rounded-lg bg-[#141822] border border-white/[0.08] p-0.5 text-[11px] ml-2">
-                  <button
-                    type="button"
-                    onClick={() => setOverviewLayout('tree')}
-                    className={`px-2 py-0.5 rounded font-light transition-colors ${
-                      overviewLayout === 'tree'
-                        ? 'bg-sky-600/85 text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Árvore
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOverviewLayout('list')}
-                    className={`px-2 py-0.5 rounded font-light transition-colors ${
-                      overviewLayout === 'list'
-                        ? 'bg-sky-600/85 text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Lista
-                  </button>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setWorkspaceMode('play')}
-                className="btn-carton px-3 py-1 bg-blue-600/85 hover:bg-blue-500 border-blue-400/50 text-xs font-light text-white inline-flex items-center gap-1.5"
-              >
-                <Play size={12} />
-                Ir para sessão de jogar
-              </button>
-            </div>
+              return (
+                <>
+                  <div className="px-4 py-2.5 border-b border-white/[0.06] bg-[#1c1c1c] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-300 font-normal tabular-nums">
+                      {visibleOverviewDecks.length}{' '}
+                      {visibleOverviewDecks.length === 1
+                        ? 'baralho disponível'
+                        : 'baralhos disponíveis'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setWorkspaceMode('play')}
+                      className="text-[11px] font-light text-sky-400 hover:text-sky-300 inline-flex items-center gap-1"
+                    >
+                      <Play size={11} />
+                      <span>Sessão de jogar</span>
+                    </button>
+                  </div>
 
-            {deckListRows.length === 0 ? (
-              <div className="py-8 text-center text-xs font-light text-slate-400">
-                Nenhum deck criado ainda. Acesse <strong className="text-white font-normal">Gerenciar</strong> para criar seu primeiro deck.
-              </div>
-            ) : overviewLayout === 'tree' ? (
-              <DeckHierarchyTreeMap
-                roots={
-                  overviewDeckFilter === 'all'
-                    ? tree.roots
-                    : tree.nodeMap.get(overviewDeckFilter)
-                    ? [tree.nodeMap.get(overviewDeckFilter)!]
-                    : tree.roots
-                }
-                allFlashcards={flashcards}
-                memorySummaries={memoryBundle?.summaries}
-                onOpenDeck={(deckId) => {
-                  setSelectedDeckId(deckId);
-                  setWorkspaceMode('manage');
-                }}
-                onPlayDeck={(deckId) =>
-                  handleStartV2SessionIn3D(selectedPlaySessionType, deckId)
-                }
-                onCreateSubdeck={(parentId) =>
-                  setModal({ type: 'create-deck', parentId })
-                }
-              />
-            ) : (
-              <div className="divide-y divide-white/[0.05]">
-                {deckListRows.map(({ deck, fullPath, depth, counts }) => (
-                  <div
-                    key={deck.id}
-                    className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-white/[0.02] px-2 rounded-lg transition-colors"
-                  >
-                    <div className="min-w-0" style={{ paddingLeft: `${Math.min(depth, 4) * 12}px` }}>
-                      <div className="text-sm font-normal text-white truncate">{deck.name}</div>
-                      {depth > 0 && (
-                        <div className="text-[11px] font-light text-slate-500 truncate">{fullPath}</div>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums shrink-0">
-                      <span className="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.07] text-slate-300">
-                        {counts.total} cards
-                      </span>
-                      {counts.critico > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-rose-500/10 border border-rose-500/25 text-rose-300">
-                          {counts.critico} crít.
-                        </span>
-                      )}
-                      {counts.fraco > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-300">
-                          {counts.fraco} frac.
-                        </span>
-                      )}
-                      {counts.estavel > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/25 text-sky-300">
-                          {counts.estavel} estáv.
-                        </span>
-                      )}
-                      {counts.dominado > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
-                          {counts.dominado} dom.
-                        </span>
-                      )}
-                      {counts.graves > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/45 text-rose-200 inline-flex items-center gap-1">
-                          <ShieldAlert size={10} />
-                          {counts.graves}
-                        </span>
-                      )}
+                  {visibleOverviewDecks.length === 0 ? (
+                    <div className="py-14 px-4 text-center space-y-2.5">
+                      <p className="text-xs font-light text-slate-400">
+                        Nenhum deck criado ainda.
+                      </p>
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedDeckId(deck.id);
-                          setWorkspaceMode('manage');
-                        }}
-                        className="ml-1 px-2.5 py-0.5 rounded border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-slate-300 font-light"
+                        onClick={() => setModal({ type: 'create-deck', parentId: null })}
+                        className="btn-carton px-3.5 py-1.5 bg-blue-600/85 hover:bg-blue-500 border-blue-400/50 text-xs font-light text-white inline-flex items-center gap-1.5"
                       >
-                        Abrir
+                        <Plus size={12} />
+                        Criar primeiro deck
                       </button>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-[radial-gradient(rgba(59,130,246,0.05)_1px,transparent_1px)] [background-size:20px_20px]">
+                      {visibleOverviewDecks.map((deck, idx) => {
+                        const isDirectSelected =
+                          activeOverviewNode &&
+                          deck.id === activeOverviewNode.deck.id &&
+                          activeOverviewNode.children.length > 0;
+                        const branchIds = isDirectSelected
+                          ? new Set([deck.id])
+                          : new Set(collectSubtreeDeckIds(decks, deck.id));
+                        const packCards = flashcards.filter((c) => branchIds.has(c.deck_id));
+                        const packCounts = summarizeDeckCards(packCards);
+                        const node = tree.nodeMap.get(deck.id);
+
+                        return (
+                          <div
+                            key={`${deck.id}-${isDirectSelected ? 'own' : 'branch'}`}
+                            className="rounded-2xl border border-white/[0.06] bg-[#14161b]/90 hover:border-blue-500/35 p-3 flex flex-col justify-between gap-2 transition-colors"
+                          >
+                            <DeckBox3D
+                              deckName={deck.name}
+                              description={deck.description}
+                              cardCount={packCards.length}
+                              masteredCount={packCounts.dominado + packCounts.estavel}
+                              unseenCount={packCounts.sem_avaliacao}
+                              errorCardsCount={packCounts.critico}
+                              subdeckCount={isDirectSelected ? 0 : node?.children.length ?? 0}
+                              previewFront={packCards[0]?.front}
+                              isOwnGroup={Boolean(isDirectSelected)}
+                              index={idx}
+                              v2Counts={{
+                                critico: packCounts.critico,
+                                fraco: packCounts.fraco,
+                                estavel: packCounts.estavel,
+                                dominado: packCounts.dominado,
+                                semAvaliacao: packCounts.sem_avaliacao,
+                                graves: packCounts.graves,
+                              }}
+                              onOpen={() => {
+                                if (!isDirectSelected && (node?.children.length ?? 0) > 0) {
+                                  setOverviewDeckFilter(deck.id);
+                                  expandAncestorsOf(deck.id, decks);
+                                } else {
+                                  setSelectedDeckId(deck.id);
+                                  setWorkspaceMode('manage');
+                                }
+                              }}
+                            />
+
+                            <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-white/[0.05]">
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={packCards.length === 0}
+                                  onClick={() => startStudy(deck.name, packCards, 'classic')}
+                                  className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-medium disabled:opacity-35 inline-flex items-center gap-1 transition-colors"
+                                >
+                                  <Play size={11} />
+                                  <span>Jogar</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={packCards.length < 2}
+                                  onClick={() =>
+                                    startStudy(`${deck.name} · Pares`, packCards, 'match')
+                                  }
+                                  title="Combinar Pares"
+                                  className="w-7 h-7 rounded-lg border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.09] text-emerald-300 disabled:opacity-30 flex items-center justify-center transition-colors"
+                                >
+                                  <Grid2X2 size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={packCards.length === 0 || flashcards.length < 2}
+                                  onClick={() =>
+                                    startStudy(`${deck.name} · Quiz`, packCards, 'quiz')
+                                  }
+                                  title="Quiz"
+                                  className="w-7 h-7 rounded-lg border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.09] text-blue-300 disabled:opacity-30 flex items-center justify-center transition-colors"
+                                >
+                                  <HelpCircle size={12} />
+                                </button>
+                              </div>
+
+                              {packCards.length > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedDeckId(deck.id);
+                                    setWorkspaceMode('manage');
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-slate-300 hover:text-white inline-flex items-center gap-1 transition-colors"
+                                >
+                                  <LayoutGrid size={11} />
+                                  <span>Ver cartas</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setModal({ type: 'create-card', deckId: deck.id })}
+                                  className="px-2.5 py-1.5 rounded-lg border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.09] text-[11px] text-blue-300 inline-flex items-center gap-1 transition-colors"
+                                >
+                                  <Plus size={11} />
+                                  <span>Novo card</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </section>
+
+          {/* LADO DIREITO (4 COLS): Seu Progresso */}
+          <div className="lg:col-span-4 min-w-0">
+            <MemoryProgressPanel
+              counts={overviewCounts}
+              decks={sortDecks(decks)}
+              nodeMap={tree.nodeMap}
+              selectedDeckFilter={overviewDeckFilter}
+              onChangeDeckFilter={setOverviewDeckFilter}
+              totalGlobalCards={tree.globalStats.totalCards}
+              onStartSessionType={(tipo) => {
+                setSelectedPlaySessionType(tipo);
+                handleStartV2SessionIn3D(
+                  tipo,
+                  overviewDeckFilter === 'all' ? null : overviewDeckFilter
+                );
+              }}
+            />
+          </div>
         </div>
       )}
 

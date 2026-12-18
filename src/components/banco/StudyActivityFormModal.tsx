@@ -22,11 +22,13 @@ import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
   addDaysToDateKey,
   distributeSecondsAcrossTopics,
+  findParentTopicForSubtopic,
   formatDurationSeconds,
   formatTopicsPackageTitle,
   getActivityTopics,
   getActivityWeakPoints,
   getDisciplineColorMeta,
+  getDisciplineSubtopics,
   getNextAvailableDisciplineColor,
   getStudyBlockMeta,
   normalizeTopicNames,
@@ -406,6 +408,43 @@ function StudyActivityFormContent({
     return out;
   }, [selectedDiscipline, activities]);
 
+  const groupedTopicSuggestions = useMemo(() => {
+    if (!selectedDiscipline) {
+      return {
+        groups: [] as { parent: string; subtopics: string[] }[],
+        loose: subjectSuggestions,
+      };
+    }
+    const subLowerSet = new Set<string>();
+    for (const subs of Object.values(selectedDiscipline.subtopicsByTopic ?? {})) {
+      if (!Array.isArray(subs)) continue;
+      for (const s of subs) {
+        const k = s.trim().toLowerCase();
+        if (k) subLowerSet.add(k);
+      }
+    }
+
+    const groups: { parent: string; subtopics: string[] }[] = [];
+    const groupedNamesLower = new Set<string>();
+    for (const rawParent of selectedDiscipline.subjects ?? []) {
+      const parent = rawParent.trim();
+      if (!parent) continue;
+      const pLower = parent.toLowerCase();
+      if (subLowerSet.has(pLower) || groupedNamesLower.has(pLower)) continue;
+      const subs = getDisciplineSubtopics(selectedDiscipline, parent);
+      if (subs.length > 0) {
+        groups.push({ parent, subtopics: subs });
+        groupedNamesLower.add(pLower);
+        for (const s of subs) groupedNamesLower.add(s.trim().toLowerCase());
+      }
+    }
+
+    const loose = subjectSuggestions.filter(
+      (s) => !groupedNamesLower.has(s.trim().toLowerCase())
+    );
+    return { groups, loose };
+  }, [selectedDiscipline, subjectSuggestions]);
+
   const effectiveTopicList = useMemo(() => {
     const pending = topicInput.trim();
     return pending
@@ -640,11 +679,15 @@ function StudyActivityFormContent({
         : undefined;
 
     const topicAllocations: StudyActivityTopicAllocation[] | undefined =
-      baseTopicAllocations?.map((item) => ({
-        ...item,
-        blockType:
-          topicBlockMap[item.name.trim().toLowerCase()] ?? blockType,
-      }));
+      baseTopicAllocations?.map((item) => {
+        const parentTopic = findParentTopicForSubtopic(targetDisc, item.name);
+        return {
+          ...item,
+          blockType:
+            topicBlockMap[item.name.trim().toLowerCase()] ?? blockType,
+          ...(parentTopic ? { parentTopic } : {}),
+        };
+      });
 
     // Se há apenas 1 tópico ou todos compartilham o mesmo bloco, sincroniza o blockType principal
     const resolvedActivityBlockType: StudyBlockType =
@@ -1151,33 +1194,129 @@ function StudyActivityFormContent({
                 </button>
               </div>
 
-              {subjectSuggestions.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-slate-500 mr-1">
-                    Tópicos da matéria:
-                  </span>
-                  {subjectSuggestions.map((sug) => {
-                    const selected = selectedTopics.some(
-                      (t) => t.trim().toLowerCase() === sug.toLowerCase()
+              {(groupedTopicSuggestions.groups.length > 0 ||
+                groupedTopicSuggestions.loose.length > 0) && (
+                <div className="space-y-2">
+                  {groupedTopicSuggestions.groups.map((grp) => {
+                    const parentSelected = selectedTopics.some(
+                      (t) =>
+                        t.trim().toLowerCase() === grp.parent.toLowerCase()
+                    );
+                    const allSubsSelected = grp.subtopics.every((sub) =>
+                      selectedTopics.some(
+                        (t) => t.trim().toLowerCase() === sub.toLowerCase()
+                      )
                     );
                     return (
-                      <button
-                        key={sug}
-                        type="button"
-                        onClick={() => toggleTopicInPackage(sug)}
-                        className={`px-2.5 py-1 rounded-md border text-[11.5px] inline-flex items-center gap-1 transition-colors ${
-                          selected
-                            ? 'border-sky-500/60 bg-sky-500/18 text-sky-200'
-                            : 'border-white/[0.07] bg-[#121318] text-slate-300 hover:border-white/[0.18] hover:text-white'
-                        }`}
+                      <div
+                        key={grp.parent}
+                        className="rounded-lg border border-white/[0.08] bg-[#121318] p-2.5 space-y-2"
                       >
-                        {selected && (
-                          <Check size={11} className="text-sky-300" />
-                        )}
-                        <span>{sug}</span>
-                      </button>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleTopicInPackage(grp.parent)}
+                            className={`px-2.5 py-1 rounded-md border text-[11.5px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                              parentSelected
+                                ? 'border-sky-500/60 bg-sky-500/18 text-sky-200'
+                                : 'border-white/[0.08] bg-[#181b22] text-slate-200 hover:border-white/[0.2]'
+                            }`}
+                          >
+                            {parentSelected && (
+                              <Check size={11} className="text-sky-300" />
+                            )}
+                            <span>{grp.parent}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (allSubsSelected) {
+                                const subSet = new Set(
+                                  grp.subtopics.map((s) => s.toLowerCase())
+                                );
+                                setSelectedTopics((prev) =>
+                                  prev.filter(
+                                    (t) => !subSet.has(t.trim().toLowerCase())
+                                  )
+                                );
+                              } else {
+                                setSelectedTopics((prev) =>
+                                  normalizeTopicNames([
+                                    ...prev,
+                                    ...grp.subtopics,
+                                  ])
+                                );
+                              }
+                            }}
+                            className="text-[10.5px] text-sky-400 hover:text-sky-300 transition-colors"
+                          >
+                            {allSubsSelected
+                              ? 'Remover subtópicos'
+                              : `+ Todos os subtópicos (${grp.subtopics.length})`}
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5 pl-2 border-l border-white/[0.08]">
+                          {grp.subtopics.map((sub) => {
+                            const selected = selectedTopics.some(
+                              (t) =>
+                                t.trim().toLowerCase() === sub.toLowerCase()
+                            );
+                            return (
+                              <button
+                                key={sub}
+                                type="button"
+                                onClick={() => toggleTopicInPackage(sub)}
+                                className={`px-2 py-0.5 rounded-md border text-[11px] inline-flex items-center gap-1 transition-colors ${
+                                  selected
+                                    ? 'border-sky-500/60 bg-sky-500/18 text-sky-200'
+                                    : 'border-white/[0.07] bg-[#171920] text-slate-300 hover:border-white/[0.18] hover:text-white'
+                                }`}
+                              >
+                                {selected ? (
+                                  <Check size={10} className="text-sky-300" />
+                                ) : (
+                                  <span className="text-slate-600">↳</span>
+                                )}
+                                <span>{sub}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     );
                   })}
+
+                  {groupedTopicSuggestions.loose.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-slate-500 mr-1">
+                        Tópicos da matéria:
+                      </span>
+                      {groupedTopicSuggestions.loose.map((sug) => {
+                        const selected = selectedTopics.some(
+                          (t) => t.trim().toLowerCase() === sug.toLowerCase()
+                        );
+                        return (
+                          <button
+                            key={sug}
+                            type="button"
+                            onClick={() => toggleTopicInPackage(sug)}
+                            className={`px-2.5 py-1 rounded-md border text-[11.5px] inline-flex items-center gap-1 transition-colors ${
+                              selected
+                                ? 'border-sky-500/60 bg-sky-500/18 text-sky-200'
+                                : 'border-white/[0.07] bg-[#121318] text-slate-300 hover:border-white/[0.18] hover:text-white'
+                            }`}
+                          >
+                            {selected && (
+                              <Check size={11} className="text-sky-300" />
+                            )}
+                            <span>{sug}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1210,9 +1349,22 @@ function StudyActivityFormContent({
                           <span className="text-[11px] font-mono text-slate-500 tabular-nums shrink-0">
                             {idx + 1}.
                           </span>
-                          <span className="text-xs font-medium text-white truncate">
-                            {topicName}
-                          </span>
+                          <div className="min-w-0 flex-1">
+                            {(() => {
+                              const parentName = findParentTopicForSubtopic(
+                                selectedDiscipline,
+                                topicName
+                              );
+                              return parentName ? (
+                                <span className="block text-[10px] text-sky-400/80 truncate">
+                                  {parentName} ›
+                                </span>
+                              ) : null;
+                            })()}
+                            <span className="block text-xs font-medium text-white truncate">
+                              {topicName}
+                            </span>
+                          </div>
                         </div>
 
                         <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap shrink-0">

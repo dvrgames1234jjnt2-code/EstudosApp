@@ -19,8 +19,10 @@ import {
   formatDurationSeconds,
   getActivityTopics,
   getDisciplineColorMeta,
+  getDisciplineSubtopics,
   makeTrailSubtopicKey,
   makeTrailTopicKey,
+  normalizeTopicNames,
   type StudyActivityRecord,
   type StudyDiscipline,
   type StudyPlan,
@@ -305,7 +307,11 @@ export default function StudyPlanTrailView({
       const topics = orderedTopicKeys.map((topicLower) => {
         const topicName = topicNamesMap.get(topicLower) ?? topicLower;
         const tKey = makeTrailTopicKey(disc.id, topicName);
-        const subtopicNames = trail.subtopicsByTopic?.[tKey] ?? [];
+        const discSubtopics = getDisciplineSubtopics(disc, topicName);
+        const subtopicNames = normalizeTopicNames([
+          ...discSubtopics,
+          ...(trail.subtopicsByTopic?.[tKey] ?? []),
+        ]);
         const subtopics = subtopicNames.map((subName) => {
           const sKey = makeTrailSubtopicKey(disc.id, topicName, subName);
           const sMetrics = topicMetricsMap.get(subName.trim().toLowerCase()) ?? emptyMetric();

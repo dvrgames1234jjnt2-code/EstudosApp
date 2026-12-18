@@ -8,6 +8,8 @@ import {
   BookOpen,
   Check,
   ChevronDown,
+  ChevronRight,
+  FolderInput,
   ImagePlus,
   Layers,
   Palette,
@@ -23,10 +25,13 @@ import {
   BOOK_COVER_STYLE_OPTIONS,
   DISCIPLINE_COLOR_OPTIONS,
   findDisciplineUsingColor,
+  formatDurationSeconds,
   getActivityTopics,
   getActivityWeakPoints,
   getDisciplineColorMeta,
+  getDisciplineSubtopics,
   getNextAvailableDisciplineColor,
+  normalizeTopicNames,
   type StudyActivityRecord,
   type StudyBookCoverStyle,
   type StudyDiscipline,
@@ -89,9 +94,13 @@ export default function StudyBenchWorkspace({
   const [editSavedNotice, setEditSavedNotice] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
-  // Gestão de Tópicos e Pontos Fracos da disciplina selecionada
+  // Gestão de Tópicos, Subtópicos e Pontos Fracos da disciplina selecionada
   const [newSubjectInput, setNewSubjectInput] = useState('');
   const [subjectBusy, setSubjectBusy] = useState(false);
+  const [expandedTopics, setExpandedTopics] = useState<Set<string>>(() => new Set());
+  const [addingSubtopicFor, setAddingSubtopicFor] = useState<string | null>(null);
+  const [newSubtopicInput, setNewSubtopicInput] = useState('');
+  const [groupingTopicName, setGroupingTopicName] = useState<string | null>(null);
   const [newWeakPointInput, setNewWeakPointInput] = useState('');
   const [weakPointBusy, setWeakPointBusy] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
@@ -288,12 +297,114 @@ export default function StudyBenchWorkspace({
     setSubjectBusy(true);
     try {
       const next = (selectedDiscipline.subjects ?? []).filter((s) => s !== subjectToRemove);
-      await onUpdateDiscipline(selectedDiscipline.id, { subjects: next });
+      const nextMap = { ...(selectedDiscipline.subtopicsByTopic ?? {}) };
+      delete nextMap[subjectToRemove.trim().toLowerCase()];
+      await onUpdateDiscipline(selectedDiscipline.id, {
+        subjects: next,
+        subtopicsByTopic: nextMap,
+      });
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : 'Erro ao remover tópico.');
     } finally {
       setSubjectBusy(false);
     }
+  };
+
+  const handleAddSubtopic = async (parentTopicName: string, explicitSub?: string) => {
+    if (!selectedDiscipline) return;
+    const raw = (explicitSub ?? newSubtopicInput).trim();
+    if (!raw) return;
+    if (raw.toLowerCase() === parentTopicName.trim().toLowerCase()) {
+      setPanelError('O subtópico não pode ter o mesmo nome do tópico maior.');
+      return;
+    }
+    setPanelError(null);
+    setSubjectBusy(true);
+    try {
+      const parentKey = parentTopicName.trim().toLowerCase();
+      const currentSubjects = selectedDiscipline.subjects ?? [];
+      // Garante que o tópico maior está salvo e remove o subtópico da lista solta caso estivesse lá
+      const nextSubjects = normalizeTopicNames([
+        ...currentSubjects.filter((s) => s.trim().toLowerCase() !== raw.toLowerCase()),
+        parentTopicName.trim(),
+      ]);
+      const currentSubs = getDisciplineSubtopics(selectedDiscipline, parentTopicName);
+      const nextSubs = normalizeTopicNames([...currentSubs, raw]);
+      const nextMap = {
+        ...(selectedDiscipline.subtopicsByTopic ?? {}),
+        [parentKey]: nextSubs,
+      };
+      await onUpdateDiscipline(selectedDiscipline.id, {
+        subjects: nextSubjects,
+        subtopicsByTopic: nextMap,
+      });
+      setExpandedTopics((prev) => new Set(prev).add(parentKey));
+      if (!explicitSub) {
+        setNewSubtopicInput('');
+      }
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Erro ao incluir subtópico.');
+    } finally {
+      setSubjectBusy(false);
+    }
+  };
+
+  const handleRemoveSubtopic = async (parentTopicName: string, subtopicToRemove: string) => {
+    if (!selectedDiscipline) return;
+    setPanelError(null);
+    setSubjectBusy(true);
+    try {
+      const parentKey = parentTopicName.trim().toLowerCase();
+      const currentSubs = getDisciplineSubtopics(selectedDiscipline, parentTopicName);
+      const nextSubs = currentSubs.filter(
+        (s) => s.trim().toLowerCase() !== subtopicToRemove.trim().toLowerCase()
+      );
+      const nextMap = { ...(selectedDiscipline.subtopicsByTopic ?? {}) };
+      if (nextSubs.length > 0) {
+        nextMap[parentKey] = nextSubs;
+      } else {
+        delete nextMap[parentKey];
+      }
+      await onUpdateDiscipline(selectedDiscipline.id, { subtopicsByTopic: nextMap });
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Erro ao remover subtópico.');
+    } finally {
+      setSubjectBusy(false);
+    }
+  };
+
+  const handleUngroupSubtopicToMain = async (parentTopicName: string, subtopicName: string) => {
+    if (!selectedDiscipline) return;
+    setPanelError(null);
+    setSubjectBusy(true);
+    try {
+      const parentKey = parentTopicName.trim().toLowerCase();
+      const currentSubs = getDisciplineSubtopics(selectedDiscipline, parentTopicName);
+      const nextSubs = currentSubs.filter(
+        (s) => s.trim().toLowerCase() !== subtopicName.trim().toLowerCase()
+      );
+      const nextMap = { ...(selectedDiscipline.subtopicsByTopic ?? {}) };
+      if (nextSubs.length > 0) nextMap[parentKey] = nextSubs;
+      else delete nextMap[parentKey];
+
+      const nextSubjects = normalizeTopicNames([
+        ...(selectedDiscipline.subjects ?? []),
+        subtopicName.trim(),
+      ]);
+      await onUpdateDiscipline(selectedDiscipline.id, {
+        subjects: nextSubjects,
+        subtopicsByTopic: nextMap,
+      });
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Erro ao desagrupar subtópico.');
+    } finally {
+      setSubjectBusy(false);
+    }
+  };
+
+  const handleGroupLooseTopicIntoParent = async (looseTopicName: string, parentTopicName: string) => {
+    setGroupingTopicName(null);
+    await handleAddSubtopic(parentTopicName, looseTopicName);
   };
 
   const handleAddWeakPoint = async (e: React.FormEvent) => {
@@ -345,15 +456,25 @@ export default function StudyBenchWorkspace({
     }
   };
 
-  // Lista de tópicos e contagem de pontos fracos da disciplina selecionada
+  // Lista de tópicos, subtópicos agrupados (com acompanhamento real agregado) e pontos fracos
   const selectedTopicsAndWeakPoints = useMemo(() => {
     if (!selectedDiscipline) return { topicRows: [], weakPointCounts: new Map<string, number>() };
+
+    const registeredSubtopicLowerSet = new Set<string>();
+    for (const subs of Object.values(selectedDiscipline.subtopicsByTopic ?? {})) {
+      if (!Array.isArray(subs)) continue;
+      for (const s of subs) {
+        const clean = s.trim().toLowerCase();
+        if (clean) registeredSubtopicLowerSet.add(clean);
+      }
+    }
 
     const topicMap = new Map<
       string,
       {
         name: string;
         sessions: number;
+        seconds: number;
         saved: boolean;
       }
     >();
@@ -361,13 +482,17 @@ export default function StudyBenchWorkspace({
     for (const savedTopic of selectedDiscipline.subjects ?? []) {
       const clean = savedTopic.trim();
       if (!clean) continue;
-      topicMap.set(clean.toLowerCase(), {
+      const lower = clean.toLowerCase();
+      if (registeredSubtopicLowerSet.has(lower)) continue;
+      topicMap.set(lower, {
         name: clean,
         sessions: 0,
+        seconds: 0,
         saved: true,
       });
     }
 
+    const subStatsMap = new Map<string, { sessions: number; seconds: number }>();
     const weakPointCounts = new Map<string, number>();
 
     for (const act of activities) {
@@ -380,33 +505,79 @@ export default function StudyBenchWorkspace({
       }
 
       const topics = getActivityTopics(act);
-      const topicNames =
+      const items =
         topics.length > 0
-          ? topics.map((t) => t.name)
+          ? topics
           : act.subject.trim()
-          ? [act.subject.trim()]
+          ? [{ name: act.subject.trim(), durationSeconds: act.durationSeconds || 0 }]
           : [];
 
-      for (const rawName of topicNames) {
-        const cleanName = rawName.trim();
+      const seenInAct = new Set<string>();
+      for (const item of items) {
+        const cleanName = item.name.trim();
         if (!cleanName) continue;
         const key = cleanName.toLowerCase();
+        const dur = item.durationSeconds > 0 ? item.durationSeconds : items.length === 1 ? act.durationSeconds || 0 : 0;
+
+        if (registeredSubtopicLowerSet.has(key)) {
+          const prevSub = subStatsMap.get(key) ?? { sessions: 0, seconds: 0 };
+          if (act.actualDate) {
+            if (!seenInAct.has(key)) {
+              prevSub.sessions += 1;
+              seenInAct.add(key);
+            }
+            prevSub.seconds += dur;
+          }
+          subStatsMap.set(key, prevSub);
+          continue;
+        }
+
         const existing = topicMap.get(key) ?? {
           name: cleanName,
           sessions: 0,
+          seconds: 0,
           saved: false,
         };
         if (act.actualDate) {
-          existing.sessions += 1;
+          if (!seenInAct.has(key)) {
+            existing.sessions += 1;
+            seenInAct.add(key);
+          }
+          existing.seconds += dur;
         }
         topicMap.set(key, existing);
       }
     }
 
-    const topicRows = Array.from(topicMap.values()).sort((a, b) => {
-      if (a.saved !== b.saved) return a.saved ? -1 : 1;
-      return a.name.localeCompare(b.name, 'pt-BR');
-    });
+    const topicRows = Array.from(topicMap.values())
+      .map((row) => {
+        const subNames = getDisciplineSubtopics(selectedDiscipline, row.name);
+        const subtopics = subNames.map((subName) => {
+          const st = subStatsMap.get(subName.trim().toLowerCase()) ?? { sessions: 0, seconds: 0 };
+          return {
+            name: subName,
+            sessions: st.sessions,
+            seconds: st.seconds,
+          };
+        });
+        const totalSessions =
+          row.sessions + subtopics.reduce((acc, s) => acc + s.sessions, 0);
+        const totalSeconds =
+          row.seconds + subtopics.reduce((acc, s) => acc + s.seconds, 0);
+        return {
+          ...row,
+          subtopics,
+          totalSessions,
+          totalSeconds,
+        };
+      })
+      .sort((a, b) => {
+        if (a.saved !== b.saved) return a.saved ? -1 : 1;
+        if (a.subtopics.length !== b.subtopics.length) {
+          return b.subtopics.length - a.subtopics.length;
+        }
+        return a.name.localeCompare(b.name, 'pt-BR');
+      });
 
     return { topicRows, weakPointCounts };
   }, [selectedDiscipline, activities]);
@@ -1080,56 +1251,244 @@ export default function StudyBenchWorkspace({
                   Nenhum tópico cadastrado ainda para {selectedDiscipline.name}.
                 </div>
               ) : (
-                <div className="divide-y divide-white/[0.05] rounded-lg bg-[#141414] border border-white/[0.07] max-h-60 overflow-y-auto custom-scrollbar">
-                  {selectedTopicsAndWeakPoints.topicRows.map((topic) => (
-                    <div
-                      key={topic.name}
-                      className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-white/[0.03] transition-colors text-xs"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenDisciplineActivities({
-                            disciplineId: selectedDiscipline.id,
-                            subjectHint: topic.name,
-                          })
-                        }
-                        className="min-w-0 flex-1 text-left truncate text-slate-200 hover:text-blue-400 transition-colors"
-                        title="Abrir atividades deste tópico"
-                      >
-                        {topic.name}
-                      </button>
+                <div className="divide-y divide-white/[0.05] rounded-lg bg-[#141414] border border-white/[0.07] max-h-72 overflow-y-auto custom-scrollbar">
+                  {selectedTopicsAndWeakPoints.topicRows.map((topic) => {
+                    const topicKey = topic.name.trim().toLowerCase();
+                    const isExpanded =
+                      expandedTopics.has(topicKey) || addingSubtopicFor === topic.name;
+                    const otherParents = selectedTopicsAndWeakPoints.topicRows.filter(
+                      (t) => t.name !== topic.name
+                    );
+                    return (
+                      <div key={topic.name} className="bg-transparent">
+                        <div className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-white/[0.03] transition-colors text-xs">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                            {topic.subtopics.length > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedTopics((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(topicKey)) next.delete(topicKey);
+                                    else next.add(topicKey);
+                                    return next;
+                                  })
+                                }
+                                className="p-0.5 text-slate-400 hover:text-white shrink-0"
+                                title={isExpanded ? 'Recolher subtópicos' : 'Expandir subtópicos'}
+                              >
+                                {isExpanded ? (
+                                  <ChevronDown size={13} />
+                                ) : (
+                                  <ChevronRight size={13} />
+                                )}
+                              </button>
+                            ) : (
+                              <span className="w-4 shrink-0" />
+                            )}
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        {topic.sessions > 0 && (
-                          <span className="text-[11px] text-[#8b92a0] tabular-nums">
-                            {topic.sessions}x
-                          </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenDisciplineActivities({
+                                  disciplineId: selectedDiscipline.id,
+                                  subjectHint: topic.name,
+                                })
+                              }
+                              className="min-w-0 flex-1 text-left truncate text-slate-200 hover:text-blue-400 transition-colors"
+                              title="Abrir atividades deste tópico"
+                            >
+                              <span>{topic.name}</span>
+                              {topic.subtopics.length > 0 && (
+                                <span className="ml-1.5 text-[10.5px] text-sky-400/90 tabular-nums">
+                                  ({topic.subtopics.length} sub)
+                                </span>
+                              )}
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {topic.totalSessions > 0 && (
+                              <span
+                                className="text-[11px] text-emerald-300/90 tabular-nums"
+                                title={
+                                  topic.totalSeconds > 0
+                                    ? `Total acumulado: ${formatDurationSeconds(topic.totalSeconds)}`
+                                    : undefined
+                                }
+                              >
+                                {topic.totalSessions}x
+                                {topic.totalSeconds > 0
+                                  ? ` · ${Math.round(topic.totalSeconds / 60)}m`
+                                  : ''}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAddingSubtopicFor((prev) =>
+                                  prev === topic.name ? null : topic.name
+                                );
+                                setNewSubtopicInput('');
+                                setExpandedTopics((prev) => new Set(prev).add(topicKey));
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-white/[0.04] hover:bg-sky-500/20 text-[10.5px] text-sky-300 transition-colors"
+                              title="Adicionar subtópico dentro deste tópico"
+                            >
+                              + Sub
+                            </button>
+                            {topic.subtopics.length === 0 && otherParents.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setGroupingTopicName((prev) =>
+                                    prev === topic.name ? null : topic.name
+                                  )
+                                }
+                                className="p-0.5 text-slate-400 hover:text-amber-300 transition-colors"
+                                title="Agrupar este tópico dentro de um tópico maior"
+                              >
+                                <FolderInput size={12} />
+                              </button>
+                            )}
+                            {topic.saved ? (
+                              <button
+                                type="button"
+                                disabled={subjectBusy}
+                                onClick={() => void handleRemoveSubject(topic.name)}
+                                className="p-0.5 text-slate-500 hover:text-rose-400 transition-colors"
+                                title="Remover tópico"
+                              >
+                                <X size={13} />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={subjectBusy}
+                                onClick={() => void handleAddSubject(undefined, topic.name)}
+                                className="text-[11px] font-medium text-blue-400 hover:text-blue-300 transition-colors"
+                                title="Salvar como tópico fixo"
+                              >
+                                + Salvar
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Seletor para agrupar tópico solto dentro de um tópico maior */}
+                        {groupingTopicName === topic.name && otherParents.length > 0 && (
+                          <div className="px-8 pb-2.5 pt-1 flex items-center gap-2 bg-[#111318]">
+                            <select
+                              defaultValue=""
+                              onChange={(e) => {
+                                if (e.target.value) {
+                                  void handleGroupLooseTopicIntoParent(topic.name, e.target.value);
+                                }
+                              }}
+                              className="flex-1 min-w-0 rounded bg-[#181b22] border border-amber-500/35 px-2 py-1 text-[11px] text-slate-200 focus:outline-none"
+                            >
+                              <option value="">Mover para dentro de qual tópico maior?</option>
+                              {otherParents.map((p) => (
+                                <option key={p.name} value={p.name}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => setGroupingTopicName(null)}
+                              className="text-[11px] text-slate-400 hover:text-white"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
                         )}
-                        {topic.saved ? (
-                          <button
-                            type="button"
-                            disabled={subjectBusy}
-                            onClick={() => void handleRemoveSubject(topic.name)}
-                            className="p-0.5 text-slate-500 hover:text-rose-400 transition-colors"
-                            title="Remover tópico"
-                          >
-                            <X size={13} />
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={subjectBusy}
-                            onClick={() => void handleAddSubject(undefined, topic.name)}
-                            className="text-[11px] font-medium text-blue-400 hover:text-blue-300 transition-colors"
-                            title="Salvar como tópico fixo"
-                          >
-                            + Salvar
-                          </button>
+
+                        {/* Lista de subtópicos + input inline */}
+                        {isExpanded && (
+                          <div className="pl-7 pr-3 pb-2 space-y-1 bg-[#111318]/60 border-t border-white/[0.04]">
+                            {topic.subtopics.map((sub) => (
+                              <div
+                                key={sub.name}
+                                className="flex items-center justify-between gap-2 py-1 text-[11.5px] text-slate-300"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenDisciplineActivities({
+                                      disciplineId: selectedDiscipline.id,
+                                      subjectHint: sub.name,
+                                    })
+                                  }
+                                  className="min-w-0 flex-1 text-left truncate hover:text-sky-300 transition-colors flex items-center gap-1.5"
+                                  title="Abrir atividades deste subtópico"
+                                >
+                                  <span className="text-slate-600">↳</span>
+                                  <span className="truncate">{sub.name}</span>
+                                </button>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {sub.sessions > 0 && (
+                                    <span className="text-[10.5px] text-[#8b92a0] tabular-nums">
+                                      {sub.sessions}x
+                                      {sub.seconds > 0
+                                        ? ` · ${Math.round(sub.seconds / 60)}m`
+                                        : ''}
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={subjectBusy}
+                                    onClick={() =>
+                                      void handleUngroupSubtopicToMain(topic.name, sub.name)
+                                    }
+                                    className="text-[10px] text-slate-500 hover:text-sky-300"
+                                    title="Transformar em tópico principal"
+                                  >
+                                    ↑
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={subjectBusy}
+                                    onClick={() => void handleRemoveSubtopic(topic.name, sub.name)}
+                                    className="text-slate-500 hover:text-rose-400"
+                                    title="Remover subtópico"
+                                  >
+                                    <X size={11} />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+
+                            {addingSubtopicFor === topic.name && (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  void handleAddSubtopic(topic.name);
+                                }}
+                                className="flex items-center gap-1.5 pt-1"
+                              >
+                                <input
+                                  type="text"
+                                  value={newSubtopicInput}
+                                  onChange={(e) => setNewSubtopicInput(e.target.value)}
+                                  placeholder={`Novo subtópico em "${topic.name}"...`}
+                                  autoFocus
+                                  className="flex-1 min-w-0 rounded bg-[#181b22] border border-sky-500/35 px-2 py-1 text-[11px] text-white placeholder:text-slate-500 focus:outline-none"
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={subjectBusy || !newSubtopicInput.trim()}
+                                  className="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-[11px] text-white"
+                                >
+                                  OK
+                                </button>
+                              </form>
+                            )}
+                          </div>
                         )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </>
