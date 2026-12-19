@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Archive,
+  ArrowRightLeft,
   ArrowUpRight,
   BarChart3,
   BookOpen,
@@ -151,6 +152,12 @@ interface StudyBenchWorkspaceProps {
     name: string;
     parentTopicName?: string;
   }) => Promise<void>;
+  onMoveTopic?: (opts: {
+    sourceDisciplineId: string;
+    targetDisciplineId: string;
+    name: string;
+    parentTopicName?: string;
+  }) => Promise<void>;
   onDeleteDiscipline: (id: string) => Promise<void>;
   onImportBankDisciplines?: () => Promise<number>;
   onOpenDisciplineActivities: (opts: { disciplineId?: string; subjectHint?: string }) => void;
@@ -164,6 +171,7 @@ export default function StudyBenchWorkspace({
   onUpdateDiscipline,
   onRenameTopic,
   onDeleteTopic,
+  onMoveTopic,
   onDeleteDiscipline,
   onImportBankDisciplines,
   onOpenDisciplineActivities,
@@ -215,6 +223,18 @@ export default function StudyBenchWorkspace({
     name: string;
     parentTopicName?: string;
   } | null>(null);
+  const [movingItem, setMovingItem] = useState<{
+    kind: 'topic' | 'subtopic';
+    disciplineId: string;
+    name: string;
+    parentTopicName?: string;
+  } | null>(null);
+  const [moveTargetDiscId, setMoveTargetDiscId] = useState('');
+  const [moveNotice, setMoveNotice] = useState<{
+    text: string;
+    targetDisciplineId: string;
+    targetDisciplineName: string;
+  } | null>(null);
   const [newWeakPointInput, setNewWeakPointInput] = useState('');
   const [weakPointBusy, setWeakPointBusy] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
@@ -260,40 +280,58 @@ export default function StudyBenchWorkspace({
     []
   );
 
+  const statsPopoverOpen = Boolean(statsPopover);
+  const statsPopoverTargetKey = statsPopover ? makeTargetKey(statsPopover.target) : null;
+
   useLayoutEffect(() => {
-    if (!statsPopover || !statsPopoverRef.current) return;
+    if (!statsPopoverTargetKey || !statsPopoverRef.current) return;
     const measured = Math.ceil(statsPopoverRef.current.getBoundingClientRect().height);
-    if (measured > 0 && Math.abs(measured - statsPopoverHeight) > 4) {
-      setStatsPopoverHeight(measured);
+    if (measured > 0) {
+      setStatsPopoverHeight((prev) => (Math.abs(measured - prev) > 4 ? measured : prev));
     }
-  }, [statsPopover, statsPopoverHeight]);
+  }, [statsPopoverTargetKey]);
 
   useEffect(() => {
-    if (!statsPopover) return;
+    if (!statsPopoverOpen) return;
+    let rafId = 0;
     const syncAnchorOrClose = () => {
+      rafId = 0;
       const anchorEl = statsAnchorElRef.current;
       if (!anchorEl || !anchorEl.isConnected) {
+        statsAnchorElRef.current = null;
         setStatsPopover(null);
         return;
       }
       const rect = anchorEl.getBoundingClientRect();
       if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        statsAnchorElRef.current = null;
         setStatsPopover(null);
         return;
       }
-      setStatsPopover((prev) =>
-        prev
-          ? {
-              ...prev,
-              anchor: {
-                top: rect.top,
-                bottom: rect.bottom,
-                left: rect.left,
-                right: rect.right,
-              },
-            }
-          : null
-      );
+      setStatsPopover((prev) => {
+        if (!prev) return null;
+        if (
+          Math.abs(prev.anchor.top - rect.top) < 1 &&
+          Math.abs(prev.anchor.bottom - rect.bottom) < 1 &&
+          Math.abs(prev.anchor.left - rect.left) < 1 &&
+          Math.abs(prev.anchor.right - rect.right) < 1
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          anchor: {
+            top: rect.top,
+            bottom: rect.bottom,
+            left: rect.left,
+            right: rect.right,
+          },
+        };
+      });
+    };
+    const scheduleSync = () => {
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(syncAnchorOrClose);
     };
     const handlePointerDown = (event: PointerEvent) => {
       const targetNode = event.target as HTMLElement | null;
@@ -312,19 +350,20 @@ export default function StudyBenchWorkspace({
     const handleScroll = (event: Event) => {
       const targetNode = event.target as Node | null;
       if (targetNode && statsPopoverRef.current?.contains(targetNode)) return;
-      syncAnchorOrClose();
+      scheduleSync();
     };
     document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('resize', syncAnchorOrClose);
+    window.addEventListener('resize', scheduleSync);
     window.addEventListener('scroll', handleScroll, { capture: true, passive: true });
     return () => {
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('resize', syncAnchorOrClose);
+      window.removeEventListener('resize', scheduleSync);
       window.removeEventListener('scroll', handleScroll, { capture: true });
     };
-  }, [statsPopover]);
+  }, [statsPopoverOpen]);
 
   const resizeImageFileToDataUrl = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -691,6 +730,70 @@ export default function StudyBenchWorkspace({
   const handleGroupLooseTopicIntoParent = async (looseTopicName: string, parentTopicName: string) => {
     setGroupingTopicName(null);
     await handleAddSubtopic(parentTopicName, looseTopicName);
+  };
+
+  const handleConfirmMoveTopic = async () => {
+    if (!selectedDiscipline || !movingItem || !moveTargetDiscId || !onMoveTopic) return;
+    if (moveTargetDiscId === selectedDiscipline.id) return;
+    const targetDisc = activeDisciplines.find((d) => d.id === moveTargetDiscId);
+    if (!targetDisc) return;
+
+    const movedLower = movingItem.name.trim().toLowerCase();
+    setPanelError(null);
+    setSubjectBusy(true);
+    try {
+      await onMoveTopic({
+        sourceDisciplineId: selectedDiscipline.id,
+        targetDisciplineId: targetDisc.id,
+        name: movingItem.name,
+        ...(movingItem.kind === 'subtopic' && movingItem.parentTopicName
+          ? { parentTopicName: movingItem.parentTopicName }
+          : {}),
+      });
+      if (movingItem.kind === 'topic') {
+        setExpandedTopics((prev) => {
+          if (!prev.has(movedLower)) return prev;
+          const next = new Set(prev);
+          next.delete(movedLower);
+          return next;
+        });
+        if (addingSubtopicFor && addingSubtopicFor.trim().toLowerCase() === movedLower) {
+          setAddingSubtopicFor(null);
+        }
+      }
+      setStatsPopover((prev) => {
+        if (!prev || prev.target.disciplineId !== selectedDiscipline.id) return prev;
+        if (
+          movingItem.kind === 'topic' &&
+          ((prev.target.kind === 'topic' && prev.target.name.trim().toLowerCase() === movedLower) ||
+            (prev.target.kind === 'subtopic' &&
+              prev.target.parentTopicName.trim().toLowerCase() === movedLower))
+        ) {
+          return null;
+        }
+        if (
+          movingItem.kind === 'subtopic' &&
+          prev.target.kind === 'subtopic' &&
+          prev.target.name.trim().toLowerCase() === movedLower &&
+          prev.target.parentTopicName.trim().toLowerCase() ===
+            (movingItem.parentTopicName ?? '').trim().toLowerCase()
+        ) {
+          return null;
+        }
+        return prev;
+      });
+      setMoveNotice({
+        text: `${movingItem.kind === 'subtopic' ? 'Subtópico' : 'Tópico'} "${movingItem.name}" movido para ${targetDisc.name}.`,
+        targetDisciplineId: targetDisc.id,
+        targetDisciplineName: targetDisc.name,
+      });
+      setMovingItem(null);
+      setMoveTargetDiscId('');
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Erro ao mover tópico.');
+    } finally {
+      setSubjectBusy(false);
+    }
   };
 
   const startRenamingTopic = (topicName: string) => {
@@ -1277,43 +1380,16 @@ export default function StudyBenchWorkspace({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                data-stats-trigger="true"
-                onClick={(e) =>
-                  toggleStatsPopover(
-                    {
-                      kind: 'discipline',
-                      disciplineId: selectedDiscipline.id,
-                      name: selectedDiscipline.name,
-                    },
-                    e.currentTarget
-                  )
-                }
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
-                  activeStatsKey ===
-                  `discipline:${selectedDiscipline.id}:${selectedDiscipline.name.trim().toLowerCase()}`
-                    ? 'bg-blue-600/20 border-blue-500/45 text-blue-200'
-                    : 'bg-[#141414] hover:bg-[#262626] border-white/[0.08] text-slate-300 hover:text-blue-200'
-                }`}
-                title="Ver estatísticas da disciplina"
-                aria-label={`Estatísticas de ${selectedDiscipline.name}`}
-              >
-                <BarChart3 size={13} />
-                <span className="hidden sm:inline">Estatísticas</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenDisciplineActivities({ disciplineId: selectedDiscipline.id })
-                }
-                className="px-2.5 py-1.5 rounded-lg bg-[#141414] hover:bg-[#262626] border border-white/[0.08] text-xs font-medium text-slate-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
-              >
-                <span>Ver atividades</span>
-                <ArrowUpRight size={13} />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onOpenDisciplineActivities({ disciplineId: selectedDiscipline.id })
+              }
+              className="px-2.5 py-1.5 rounded-lg bg-[#141414] hover:bg-[#262626] border border-white/[0.08] text-xs font-medium text-slate-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <span>Ver atividades</span>
+              <ArrowUpRight size={13} />
+            </button>
           </div>
 
           <form
@@ -1845,6 +1921,32 @@ export default function StudyBenchWorkspace({
         </div>
       )}
 
+      {moveNotice && (
+        <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+          <span>{moveNotice.text}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedDisciplineId(moveNotice.targetDisciplineId);
+                setMoveNotice(null);
+              }}
+              className="px-2 py-0.5 rounded bg-emerald-600/30 hover:bg-emerald-600/45 border border-emerald-500/40 text-[11px] font-medium text-emerald-100 transition-colors"
+            >
+              Abrir {moveNotice.targetDisciplineName}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMoveNotice(null)}
+              className="text-emerald-300/70 hover:text-white"
+              aria-label="Fechar aviso"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── LINHA 2 DO DASHBOARD: ESQUERDA (DISCIPLINAS + PONTOS FRACOS) | DIREITA (TÓPICOS AMPLOS) ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Coluna esquerda (4 cols): Disciplinas e Pontos Fracos empilhados */}
@@ -1869,29 +1971,20 @@ export default function StudyBenchWorkspace({
                   const isSelected = disc.id === selectedDiscipline?.id;
                   const colorMeta = getDisciplineColorMeta(disc.color);
                   const topicCount = (disc.subjects ?? []).length;
-                  const discStatsKey = `discipline:${disc.id}:${disc.name.trim().toLowerCase()}`;
-                  const isStatsOpen = activeStatsKey === discStatsKey;
                   return (
                     <button
                       key={disc.id}
                       type="button"
-                      data-stats-trigger="true"
-                      onClick={(e) => {
+                      onClick={() => {
                         setSelectedDisciplineId(disc.id);
-                        toggleStatsPopover(
-                          { kind: 'discipline', disciplineId: disc.id, name: disc.name },
-                          e.currentTarget
-                        );
+                        setStatsPopover(null);
+                        statsAnchorElRef.current = null;
                       }}
-                      className={`w-full rounded-lg px-2.5 py-2 border text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer text-left group ${
-                        isStatsOpen
-                          ? 'bg-[#263042] border-blue-400/60 text-white'
-                          : isSelected
-                          ? 'bg-[#2a2a2a] border-blue-500/45 text-white hover:border-blue-400/60'
+                      className={`w-full rounded-lg px-2.5 py-2 border text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer text-left ${
+                        isSelected
+                          ? 'bg-[#2a2a2a] border-blue-500/45 text-white'
                           : 'bg-[#141414] border-white/[0.06] text-slate-300 hover:bg-[#1b1b1b] hover:text-white'
                       }`}
-                      title="Selecionar disciplina e ver estatísticas"
-                      aria-label={`Estatísticas de ${disc.name}`}
                     >
                       <span className="flex items-center gap-2 min-w-0 flex-1">
                         <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`} />
@@ -1902,19 +1995,8 @@ export default function StudyBenchWorkspace({
                           </span>
                         )}
                       </span>
-                      <span className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-[11px] text-[#8b92a0] tabular-nums">
-                          {topicCount} {topicCount === 1 ? 'tópico' : 'tópicos'}
-                        </span>
-                        <span
-                          className={`p-1 rounded transition-colors ${
-                            isStatsOpen
-                              ? 'bg-blue-500/25 text-blue-300'
-                              : 'text-slate-400/75 group-hover:text-blue-300'
-                          }`}
-                        >
-                          <BarChart3 size={12} />
-                        </span>
+                      <span className="text-[11px] text-[#8b92a0] tabular-nums shrink-0">
+                        {topicCount} {topicCount === 1 ? 'tópico' : 'tópicos'}
                       </span>
                     </button>
                   );
@@ -2215,6 +2297,45 @@ export default function StudyBenchWorkspace({
                             >
                               <Pencil size={12} />
                             </button>
+                            {onMoveTopic &&
+                              topic.saved &&
+                              activeDisciplines.some((d) => d.id !== selectedDiscipline.id) && (
+                                <button
+                                  type="button"
+                                  disabled={subjectBusy}
+                                  onClick={() => {
+                                    setRenamingItem(null);
+                                    setDeletingItem(null);
+                                    setGroupingTopicName(null);
+                                    const isSame =
+                                      movingItem?.kind === 'topic' &&
+                                      movingItem.disciplineId === selectedDiscipline.id &&
+                                      movingItem.name.trim().toLowerCase() === topicKey;
+                                    if (isSame) {
+                                      setMovingItem(null);
+                                      setMoveTargetDiscId('');
+                                    } else {
+                                      setMovingItem({
+                                        kind: 'topic',
+                                        disciplineId: selectedDiscipline.id,
+                                        name: topic.name,
+                                      });
+                                      setMoveTargetDiscId('');
+                                    }
+                                  }}
+                                  className={`p-0.5 rounded transition-colors ${
+                                    movingItem?.kind === 'topic' &&
+                                    movingItem.disciplineId === selectedDiscipline.id &&
+                                    movingItem.name.trim().toLowerCase() === topicKey
+                                      ? 'text-violet-300 bg-violet-500/15'
+                                      : 'text-slate-400 hover:text-violet-300'
+                                  }`}
+                                  title="Mudar disciplina deste tópico"
+                                  aria-label={`Mudar disciplina de ${topic.name}`}
+                                >
+                                  <ArrowRightLeft size={12} />
+                                </button>
+                              )}
                             {topic.subtopics.length === 0 && otherParents.length > 0 && (
                               <button
                                 type="button"
@@ -2288,6 +2409,49 @@ export default function StudyBenchWorkspace({
                           </div>
                         </div>
                         )}
+
+                        {/* Seletor para mudar disciplina do tópico */}
+                        {movingItem?.kind === 'topic' &&
+                          movingItem.disciplineId === selectedDiscipline.id &&
+                          movingItem.name.trim().toLowerCase() === topicKey && (
+                            <div className="px-8 pb-2.5 pt-1.5 flex flex-wrap items-center gap-2 bg-[#14131c] border-t border-violet-500/20">
+                              <select
+                                value={moveTargetDiscId}
+                                onChange={(e) => setMoveTargetDiscId(e.target.value)}
+                                disabled={subjectBusy}
+                                className="flex-1 min-w-[180px] rounded bg-[#1b1926] border border-violet-500/35 px-2 py-1 text-[11px] text-slate-200 focus:outline-none"
+                              >
+                                <option value="">Mover tópico para qual disciplina?</option>
+                                {activeDisciplines
+                                  .filter((d) => d.id !== selectedDiscipline.id)
+                                  .map((d) => (
+                                    <option key={d.id} value={d.id}>
+                                      {d.name}
+                                      {d.code ? ` (${d.code})` : ''}
+                                    </option>
+                                  ))}
+                              </select>
+                              <button
+                                type="button"
+                                disabled={subjectBusy || !moveTargetDiscId}
+                                onClick={() => void handleConfirmMoveTopic()}
+                                className="px-2.5 py-1 rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-[11px] font-medium text-white transition-colors"
+                              >
+                                Mover
+                              </button>
+                              <button
+                                type="button"
+                                disabled={subjectBusy}
+                                onClick={() => {
+                                  setMovingItem(null);
+                                  setMoveTargetDiscId('');
+                                }}
+                                className="text-[11px] text-slate-400 hover:text-white"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          )}
 
                         {/* Seletor para agrupar tópico solto dentro de um tópico maior */}
                         {groupingTopicName === topic.name && otherParents.length > 0 && (
@@ -2458,6 +2622,51 @@ export default function StudyBenchWorkspace({
                                   >
                                     ↑
                                   </button>
+                                  {onMoveTopic &&
+                                    activeDisciplines.some((d) => d.id !== selectedDiscipline.id) && (
+                                      <button
+                                        type="button"
+                                        disabled={subjectBusy}
+                                        onClick={() => {
+                                          setRenamingItem(null);
+                                          setDeletingItem(null);
+                                          setGroupingTopicName(null);
+                                          const isSame =
+                                            movingItem?.kind === 'subtopic' &&
+                                            movingItem.disciplineId === selectedDiscipline.id &&
+                                            movingItem.name.trim().toLowerCase() === subLower &&
+                                            (movingItem.parentTopicName ?? '')
+                                              .trim()
+                                              .toLowerCase() === topicKey;
+                                          if (isSame) {
+                                            setMovingItem(null);
+                                            setMoveTargetDiscId('');
+                                          } else {
+                                            setMovingItem({
+                                              kind: 'subtopic',
+                                              disciplineId: selectedDiscipline.id,
+                                              name: sub.name,
+                                              parentTopicName: topic.name,
+                                            });
+                                            setMoveTargetDiscId('');
+                                          }
+                                        }}
+                                        className={`p-0.5 rounded transition-colors ${
+                                          movingItem?.kind === 'subtopic' &&
+                                          movingItem.disciplineId === selectedDiscipline.id &&
+                                          movingItem.name.trim().toLowerCase() === subLower &&
+                                          (movingItem.parentTopicName ?? '')
+                                            .trim()
+                                            .toLowerCase() === topicKey
+                                            ? 'text-violet-300 bg-violet-500/15'
+                                            : 'text-slate-500 hover:text-violet-300'
+                                        }`}
+                                        title="Mover subtópico para outra disciplina"
+                                        aria-label={`Mover subtópico ${sub.name} para outra disciplina`}
+                                      >
+                                        <ArrowRightLeft size={10} />
+                                      </button>
+                                    )}
                                   {deletingItem?.kind === 'subtopic' &&
                                   deletingItem.disciplineId === selectedDiscipline.id &&
                                   deletingItem.name.trim().toLowerCase() === subLower &&
@@ -2511,6 +2720,52 @@ export default function StudyBenchWorkspace({
                               </div>
                               );
                             })}
+
+                            {movingItem?.kind === 'subtopic' &&
+                              movingItem.disciplineId === selectedDiscipline.id &&
+                              (movingItem.parentTopicName ?? '').trim().toLowerCase() ===
+                                topicKey && (
+                                <div className="mt-1 px-2 py-1.5 rounded flex flex-wrap items-center gap-2 bg-[#14131c] border border-violet-500/25">
+                                  <span className="text-[10.5px] text-violet-200 truncate">
+                                    Mover &quot;{movingItem.name}&quot;:
+                                  </span>
+                                  <select
+                                    value={moveTargetDiscId}
+                                    onChange={(e) => setMoveTargetDiscId(e.target.value)}
+                                    disabled={subjectBusy}
+                                    className="flex-1 min-w-[150px] rounded bg-[#1b1926] border border-violet-500/35 px-2 py-0.5 text-[11px] text-slate-200 focus:outline-none"
+                                  >
+                                    <option value="">Escolha a disciplina...</option>
+                                    {activeDisciplines
+                                      .filter((d) => d.id !== selectedDiscipline.id)
+                                      .map((d) => (
+                                        <option key={d.id} value={d.id}>
+                                          {d.name}
+                                          {d.code ? ` (${d.code})` : ''}
+                                        </option>
+                                      ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={subjectBusy || !moveTargetDiscId}
+                                    onClick={() => void handleConfirmMoveTopic()}
+                                    className="px-2 py-0.5 rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-[10.5px] font-medium text-white transition-colors"
+                                  >
+                                    Mover
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={subjectBusy}
+                                    onClick={() => {
+                                      setMovingItem(null);
+                                      setMoveTargetDiscId('');
+                                    }}
+                                    className="text-[10.5px] text-slate-400 hover:text-white"
+                                  >
+                                    Cancelar
+                                  </button>
+                                </div>
+                              )}
 
                             {addingSubtopicFor === topic.name && (
                               <form

@@ -685,6 +685,24 @@ export async function apiDeleteDisciplineTopic(
   });
 }
 
+export async function apiMoveDisciplineTopic(
+  userId: string | null | undefined,
+  opts: {
+    sourceDisciplineId: string;
+    targetDisciplineId: string;
+    name: string;
+    parentTopicName?: string;
+  }
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, {
+    action: 'moveDisciplineTopic',
+    sourceDisciplineId: opts.sourceDisciplineId,
+    targetDisciplineId: opts.targetDisciplineId,
+    name: opts.name,
+    ...(opts.parentTopicName ? { parentTopicName: opts.parentTopicName } : {}),
+  });
+}
+
 export async function apiDeleteDiscipline(
   userId: string | null | undefined,
   disciplineId: string

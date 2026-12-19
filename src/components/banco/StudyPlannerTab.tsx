@@ -25,6 +25,7 @@ import {
   apiDeleteDiscipline,
   apiDeleteDisciplineTopic,
   apiDeleteStudyPlan,
+  apiMoveDisciplineTopic,
   apiRenameDisciplineTopic,
   apiSetActiveStudyPlan,
   apiUpdateActivityRecord,
@@ -359,6 +360,9 @@ export default function StudyPlannerTab({
               }}
               onDeleteTopic={async (opts) => {
                 applyBundle(await apiDeleteDisciplineTopic(userId, opts));
+              }}
+              onMoveTopic={async (opts) => {
+                applyBundle(await apiMoveDisciplineTopic(userId, opts));
               }}
               onDeleteDiscipline={async (id) => {
                 applyBundle(await apiDeleteDiscipline(userId, id));

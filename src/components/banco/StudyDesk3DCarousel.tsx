@@ -187,7 +187,8 @@ function createBookCoverTexture(
   baseHex: string,
   coverStyle: StudyBookCoverStyle | undefined,
   coverImageUrl?: string,
-  hideCoverTitle?: boolean
+  hideCoverTitle?: boolean,
+  onLoaded?: () => void
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 384;
@@ -240,6 +241,7 @@ function createBookCoverTexture(
         drawCoverTextOverlay(ctx, title, code, coverStyle, true);
       }
       tex.needsUpdate = true;
+      onLoaded?.();
     };
     // Em caso de erro (CORS/404) mantém a capa de cor sólida já desenhada.
     img.onerror = () => {};
@@ -277,6 +279,7 @@ export default function StudyDesk3DCarousel({
   const disciplinesRef = useRef(disciplines);
   const onSelectRef = useRef(onSelectDiscipline);
   const syncBooksRef = useRef<(() => void) | null>(null);
+  const wakeRenderRef = useRef<(() => void) | null>(null);
 
   // Alvo "desenrolado": gira sempre pelo caminho mais curto.
   // Se o tamanho da lista mudou, reseta tudo para evitar delta errado.
@@ -289,6 +292,7 @@ export default function StudyDesk3DCarousel({
       unwrappedTargetRef.current = selectedIndex;
       currentFloatIndexRef.current = selectedIndex;
       targetIndexRef.current = selectedIndex;
+      wakeRenderRef.current?.();
       return;
     }
 
@@ -304,6 +308,7 @@ export default function StudyDesk3DCarousel({
       currentFloatIndexRef.current = selectedIndex;
     }
     targetIndexRef.current = selectedIndex;
+    wakeRenderRef.current?.();
   }, [selectedIndex, disciplines.length]);
 
   // Sincroniza os livros da cena apenas quando a lista muda (não a cada frame).
@@ -378,7 +383,7 @@ export default function StudyDesk3DCarousel({
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -395,7 +400,7 @@ export default function StudyDesk3DCarousel({
     pmremGenerator.dispose();
     roomEnv.dispose();
 
-    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
 
     // Iluminação equilibrada sem estouro de brilho nas capas ou na madeira
     const hemi = new THREE.HemisphereLight('#cbd5e1', '#1e130b', 0.52);
@@ -404,7 +409,7 @@ export default function StudyDesk3DCarousel({
     const keyLight = new THREE.DirectionalLight('#fff1d6', 1.18);
     keyLight.position.set(1.8, 3.8, 3.8);
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 0.8;
     keyLight.shadow.camera.far = 14;
     keyLight.shadow.camera.left = -2.8;
@@ -543,7 +548,8 @@ export default function StudyDesk3DCarousel({
             colorMeta.hex,
             disc.coverStyle,
             disc.coverImageUrl,
-            disc.hideCoverTitle
+            disc.hideCoverTitle,
+            () => wakeRenderRef.current?.()
           );
           tex.anisotropy = maxAniso;
           texEntry = { key: texKey, tex };
@@ -621,6 +627,7 @@ export default function StudyDesk3DCarousel({
       }
 
       orderedBooks = nextOrdered;
+      wakeRenderRef.current?.();
     };
 
     syncBooksRef.current = syncBooks;
@@ -692,16 +699,21 @@ export default function StudyDesk3DCarousel({
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('pointercancel', handlePointerCancel);
 
-    // Redimensionamento acompanha o container (não só a janela)
+    // Redimensionamento acompanha o container (evita re-renders sem mudança real de tamanho)
+    let lastObservedW = width;
+    let lastObservedH = height;
     const resizeObserver = new ResizeObserver(() => {
       const w = container.clientWidth;
       const h = container.clientHeight;
-      if (!w || !h) return;
+      if (!w || !h || (w === lastObservedW && h === lastObservedH)) return;
+      lastObservedW = w;
+      lastObservedH = h;
       const nextAspect = w / h;
       camera.fov = nextAspect < 1.05 ? Math.min(46, 34 / Math.max(0.74, nextAspect)) : 34;
       camera.aspect = nextAspect;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      wakeRenderRef.current?.();
     });
     resizeObserver.observe(container);
 
@@ -709,25 +721,26 @@ export default function StudyDesk3DCarousel({
       renderer.compile(scene, camera);
     }
 
-    // ── LOOP DE ANIMAÇÃO ──
+    // ── RENDERIZAÇÃO SOB DEMANDA (para de consumir CPU/GPU quando o carrossel está parado) ──
     const MAX_VISIBLE_RING_SLOTS = 8;
     const clock = new THREE.Clock();
     let rafId = 0;
     let contextLost = false;
+    let disposed = false;
 
-    const animate = () => {
-      if (contextLost) return;
-      rafId = requestAnimationFrame(animate);
-
-      const delta = Math.min(clock.getDelta(), 0.05);
+    const renderFrame = (delta: number): boolean => {
       const target = unwrappedTargetRef.current;
-      currentFloatIndexRef.current = THREE.MathUtils.damp(
-        currentFloatIndexRef.current,
-        target,
-        10,
-        delta
-      );
-      if (Math.abs(target - currentFloatIndexRef.current) < 0.0002) {
+      const diffBefore = Math.abs(target - currentFloatIndexRef.current);
+      if (diffBefore >= 0.0002) {
+        currentFloatIndexRef.current = THREE.MathUtils.damp(
+          currentFloatIndexRef.current,
+          target,
+          10,
+          delta
+        );
+      }
+      const stillMoving = Math.abs(target - currentFloatIndexRef.current) >= 0.0002;
+      if (!stillMoving) {
         currentFloatIndexRef.current = target;
       }
       const centerFloat = currentFloatIndexRef.current;
@@ -773,25 +786,50 @@ export default function StudyDesk3DCarousel({
       }
 
       renderer.render(scene, camera);
+      return stillMoving;
     };
+
+    const tick = () => {
+      rafId = 0;
+      if (contextLost || disposed) return;
+      const delta = Math.min(clock.getDelta(), 0.05);
+      if (renderFrame(delta)) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    const wakeRender = () => {
+      if (contextLost || disposed || rafId !== 0) return;
+      clock.getDelta();
+      rafId = requestAnimationFrame(tick);
+    };
+    wakeRenderRef.current = wakeRender;
 
     const handleContextLost = (e: Event) => {
       e.preventDefault();
       contextLost = true;
-      cancelAnimationFrame(rafId);
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
     };
     const handleContextRestored = () => {
       contextLost = false;
-      animate();
+      wakeRender();
     };
     dom.addEventListener('webglcontextlost', handleContextLost);
     dom.addEventListener('webglcontextrestored', handleContextRestored);
 
-    animate();
+    renderFrame(0.016);
+    if (Math.abs(unwrappedTargetRef.current - currentFloatIndexRef.current) >= 0.0002) {
+      wakeRender();
+    }
 
     return () => {
+      disposed = true;
       syncBooksRef.current = null;
-      cancelAnimationFrame(rafId);
+      wakeRenderRef.current = null;
+      if (rafId !== 0) cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       dom.removeEventListener('pointerdown', handlePointerDown);
       dom.removeEventListener('webglcontextlost', handleContextLost);
