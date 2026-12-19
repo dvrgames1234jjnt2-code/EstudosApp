@@ -669,6 +669,22 @@ export async function apiRenameDisciplineTopic(
   });
 }
 
+export async function apiDeleteDisciplineTopic(
+  userId: string | null | undefined,
+  opts: {
+    disciplineId: string;
+    name: string;
+    parentTopicName?: string;
+  }
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, {
+    action: 'deleteDisciplineTopic',
+    disciplineId: opts.disciplineId,
+    name: opts.name,
+    ...(opts.parentTopicName ? { parentTopicName: opts.parentTopicName } : {}),
+  });
+}
+
 export async function apiDeleteDiscipline(
   userId: string | null | undefined,
   disciplineId: string

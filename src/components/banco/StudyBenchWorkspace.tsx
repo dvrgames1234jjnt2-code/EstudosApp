@@ -111,6 +111,7 @@ interface ComputedItemStats {
 }
 
 function formatRelativeDayLabel(dateKey: string, todayKey: string): string {
+  if (typeof dateKey !== 'string' || !dateKey) return '—';
   const [y1, m1, d1] = todayKey.split('-').map(Number);
   const [y2, m2, d2] = dateKey.split('-').map(Number);
   if ([y1, m1, d1, y2, m2, d2].some((n) => Number.isNaN(n))) return formatDateBrShort(dateKey);
@@ -145,6 +146,11 @@ interface StudyBenchWorkspaceProps {
     newName: string;
     parentTopicName?: string;
   }) => Promise<void>;
+  onDeleteTopic?: (opts: {
+    disciplineId: string;
+    name: string;
+    parentTopicName?: string;
+  }) => Promise<void>;
   onDeleteDiscipline: (id: string) => Promise<void>;
   onImportBankDisciplines?: () => Promise<number>;
   onOpenDisciplineActivities: (opts: { disciplineId?: string; subjectHint?: string }) => void;
@@ -157,6 +163,7 @@ export default function StudyBenchWorkspace({
   onCreateDiscipline,
   onUpdateDiscipline,
   onRenameTopic,
+  onDeleteTopic,
   onDeleteDiscipline,
   onImportBankDisciplines,
   onOpenDisciplineActivities,
@@ -202,6 +209,12 @@ export default function StudyBenchWorkspace({
     parentTopicName?: string;
   } | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [deletingItem, setDeletingItem] = useState<{
+    kind: 'topic' | 'subtopic';
+    disciplineId: string;
+    name: string;
+    parentTopicName?: string;
+  } | null>(null);
   const [newWeakPointInput, setNewWeakPointInput] = useState('');
   const [weakPointBusy, setWeakPointBusy] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
@@ -501,18 +514,64 @@ export default function StudyBenchWorkspace({
 
   const handleRemoveSubject = async (subjectToRemove: string) => {
     if (!selectedDiscipline) return;
+    const removeLower = subjectToRemove.trim().toLowerCase();
     setPanelError(null);
     setSubjectBusy(true);
     try {
-      const next = (selectedDiscipline.subjects ?? []).filter((s) => s !== subjectToRemove);
-      const nextMap = { ...(selectedDiscipline.subtopicsByTopic ?? {}) };
-      delete nextMap[subjectToRemove.trim().toLowerCase()];
-      await onUpdateDiscipline(selectedDiscipline.id, {
-        subjects: next,
-        subtopicsByTopic: nextMap,
+      if (onDeleteTopic) {
+        await onDeleteTopic({
+          disciplineId: selectedDiscipline.id,
+          name: subjectToRemove,
+        });
+      } else {
+        const next = (selectedDiscipline.subjects ?? []).filter(
+          (s) => s.trim().toLowerCase() !== removeLower
+        );
+        const nextMap: Record<string, string[]> = {};
+        for (const [k, list] of Object.entries(selectedDiscipline.subtopicsByTopic ?? {})) {
+          if (k.trim().toLowerCase() !== removeLower) {
+            nextMap[k] = list;
+          }
+        }
+        await onUpdateDiscipline(selectedDiscipline.id, {
+          subjects: next,
+          subtopicsByTopic: nextMap,
+        });
+      }
+      setExpandedTopics((prev) => {
+        if (!prev.has(removeLower)) return prev;
+        const nextSet = new Set(prev);
+        nextSet.delete(removeLower);
+        return nextSet;
       });
+      if (addingSubtopicFor && addingSubtopicFor.trim().toLowerCase() === removeLower) {
+        setAddingSubtopicFor(null);
+      }
+      if (
+        renamingItem &&
+        ((renamingItem.kind === 'topic' && renamingItem.oldName.trim().toLowerCase() === removeLower) ||
+          (renamingItem.kind === 'subtopic' &&
+            (renamingItem.parentTopicName ?? '').trim().toLowerCase() === removeLower))
+      ) {
+        setRenamingItem(null);
+        setRenameValue('');
+      }
+      setStatsPopover((prev) => {
+        if (!prev || prev.target.disciplineId !== selectedDiscipline.id) return prev;
+        if (prev.target.kind === 'topic' && prev.target.name.trim().toLowerCase() === removeLower) {
+          return null;
+        }
+        if (
+          prev.target.kind === 'subtopic' &&
+          prev.target.parentTopicName.trim().toLowerCase() === removeLower
+        ) {
+          return null;
+        }
+        return prev;
+      });
+      setDeletingItem(null);
     } catch (err) {
-      setPanelError(err instanceof Error ? err.message : 'Erro ao remover tópico.');
+      setPanelError(err instanceof Error ? err.message : 'Erro ao excluir tópico.');
     } finally {
       setSubjectBusy(false);
     }
@@ -559,23 +618,42 @@ export default function StudyBenchWorkspace({
 
   const handleRemoveSubtopic = async (parentTopicName: string, subtopicToRemove: string) => {
     if (!selectedDiscipline) return;
+    const parentKey = parentTopicName.trim().toLowerCase();
+    const subLower = subtopicToRemove.trim().toLowerCase();
     setPanelError(null);
     setSubjectBusy(true);
     try {
-      const parentKey = parentTopicName.trim().toLowerCase();
-      const currentSubs = getDisciplineSubtopics(selectedDiscipline, parentTopicName);
-      const nextSubs = currentSubs.filter(
-        (s) => s.trim().toLowerCase() !== subtopicToRemove.trim().toLowerCase()
-      );
-      const nextMap = { ...(selectedDiscipline.subtopicsByTopic ?? {}) };
-      if (nextSubs.length > 0) {
-        nextMap[parentKey] = nextSubs;
+      if (onDeleteTopic) {
+        await onDeleteTopic({
+          disciplineId: selectedDiscipline.id,
+          name: subtopicToRemove,
+          parentTopicName,
+        });
       } else {
-        delete nextMap[parentKey];
+        const currentSubs = getDisciplineSubtopics(selectedDiscipline, parentTopicName);
+        const nextSubs = currentSubs.filter((s) => s.trim().toLowerCase() !== subLower);
+        const nextMap = { ...(selectedDiscipline.subtopicsByTopic ?? {}) };
+        if (nextSubs.length > 0) {
+          nextMap[parentKey] = nextSubs;
+        } else {
+          delete nextMap[parentKey];
+        }
+        await onUpdateDiscipline(selectedDiscipline.id, { subtopicsByTopic: nextMap });
       }
-      await onUpdateDiscipline(selectedDiscipline.id, { subtopicsByTopic: nextMap });
+      setStatsPopover((prev) => {
+        if (!prev || prev.target.disciplineId !== selectedDiscipline.id) return prev;
+        if (
+          prev.target.kind === 'subtopic' &&
+          prev.target.parentTopicName.trim().toLowerCase() === parentKey &&
+          prev.target.name.trim().toLowerCase() === subLower
+        ) {
+          return null;
+        }
+        return prev;
+      });
+      setDeletingItem(null);
     } catch (err) {
-      setPanelError(err instanceof Error ? err.message : 'Erro ao remover subtópico.');
+      setPanelError(err instanceof Error ? err.message : 'Erro ao excluir subtópico.');
     } finally {
       setSubjectBusy(false);
     }
@@ -985,20 +1063,25 @@ export default function StudyBenchWorkspace({
       const matchedBlockSeconds: Partial<Record<StudyBlockType, number>> = {};
       const matchedBlocksInAct = new Set<StudyBlockType>();
 
+      const normalizeBlock = (raw: StudyBlockType | undefined): StudyBlockType =>
+        raw && blockCounts[raw] ? raw : 'estudo';
+
       if (target.kind === 'discipline') {
         matched = true;
         matchedSeconds = Math.max(0, act.durationSeconds || 0);
-        matchedBlocksInAct.add(act.blockType);
-        matchedBlockSeconds[act.blockType] = matchedSeconds;
+        const safeBlock = normalizeBlock(act.blockType);
+        matchedBlocksInAct.add(safeBlock);
+        matchedBlockSeconds[safeBlock] = matchedSeconds;
       } else {
         const topics = getActivityTopics(act);
+        const actSubjectTrimmed = (act.subject ?? '').trim();
         const items =
           topics.length > 0
             ? topics
-            : act.subject.trim()
+            : actSubjectTrimmed
             ? [
                 {
-                  name: act.subject.trim(),
+                  name: actSubjectTrimmed,
                   durationSeconds: act.durationSeconds || 0,
                   blockType: act.blockType,
                   parentTopic: undefined,
@@ -1019,7 +1102,7 @@ export default function StudyBenchWorkspace({
             continue;
           }
           matched = true;
-          const itemBlock = item.blockType ?? act.blockType;
+          const itemBlock = normalizeBlock(item.blockType ?? act.blockType);
           const dur =
             item.durationSeconds > 0
               ? item.durationSeconds
@@ -1038,6 +1121,7 @@ export default function StudyBenchWorkspace({
         completedSessions += 1;
         totalSeconds += matchedSeconds;
         for (const blk of matchedBlocksInAct) {
+          if (!blockCounts[blk]) continue;
           blockCounts[blk].count += 1;
           blockCounts[blk].seconds += matchedBlockSeconds[blk] ?? 0;
         }
@@ -1193,16 +1277,43 @@ export default function StudyBenchWorkspace({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                onOpenDisciplineActivities({ disciplineId: selectedDiscipline.id })
-              }
-              className="px-2.5 py-1.5 rounded-lg bg-[#141414] hover:bg-[#262626] border border-white/[0.08] text-xs font-medium text-slate-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
-            >
-              <span>Ver atividades</span>
-              <ArrowUpRight size={13} />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-stats-trigger="true"
+                onClick={(e) =>
+                  toggleStatsPopover(
+                    {
+                      kind: 'discipline',
+                      disciplineId: selectedDiscipline.id,
+                      name: selectedDiscipline.name,
+                    },
+                    e.currentTarget
+                  )
+                }
+                className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                  activeStatsKey ===
+                  `discipline:${selectedDiscipline.id}:${selectedDiscipline.name.trim().toLowerCase()}`
+                    ? 'bg-blue-600/20 border-blue-500/45 text-blue-200'
+                    : 'bg-[#141414] hover:bg-[#262626] border-white/[0.08] text-slate-300 hover:text-blue-200'
+                }`}
+                title="Ver estatísticas da disciplina"
+                aria-label={`Estatísticas de ${selectedDiscipline.name}`}
+              >
+                <BarChart3 size={13} />
+                <span className="hidden sm:inline">Estatísticas</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenDisciplineActivities({ disciplineId: selectedDiscipline.id })
+                }
+                className="px-2.5 py-1.5 rounded-lg bg-[#141414] hover:bg-[#262626] border border-white/[0.08] text-xs font-medium text-slate-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <span>Ver atividades</span>
+                <ArrowUpRight size={13} />
+              </button>
+            </div>
           </div>
 
           <form
@@ -1734,101 +1845,171 @@ export default function StudyBenchWorkspace({
         </div>
       )}
 
-      {/* ── LINHA 2 DO DASHBOARD: CARDS INDEPENDENTES PARA DISCIPLINAS, TÓPICOS E PONTOS FRACOS ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* CARD 1: Lista rápida de Disciplinas */}
-        <section className="lg:col-span-4 rounded-xl bg-[#202020] border border-white/[0.07] p-5 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
-            <h3 className="text-sm font-medium text-[#eef0f4] flex items-center gap-2">
-              <Layers size={14} className="text-blue-400" />
-              <span>Disciplinas</span>
-            </h3>
-            <span className="text-xs text-[#8b92a0] tabular-nums">{activeDisciplines.length}</span>
-          </div>
-
-          {activeDisciplines.length === 0 ? (
-            <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
-              Nenhuma disciplina cadastrada ainda.
+      {/* ── LINHA 2 DO DASHBOARD: ESQUERDA (DISCIPLINAS + PONTOS FRACOS) | DIREITA (TÓPICOS AMPLOS) ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Coluna esquerda (4 cols): Disciplinas e Pontos Fracos empilhados */}
+        <div className="lg:col-span-4 flex flex-col gap-4 min-w-0">
+          {/* CARD 1: Lista rápida de Disciplinas */}
+          <section className="rounded-xl bg-[#202020] border border-white/[0.07] p-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
+              <h3 className="text-sm font-medium text-[#eef0f4] flex items-center gap-2">
+                <Layers size={14} className="text-blue-400" />
+                <span>Disciplinas</span>
+              </h3>
+              <span className="text-xs text-[#8b92a0] tabular-nums">{activeDisciplines.length}</span>
             </div>
-          ) : (
-            <div className="space-y-1.5 max-h-72 overflow-y-auto custom-scrollbar pr-0.5">
-              {activeDisciplines.map((disc) => {
-                const isSelected = disc.id === selectedDiscipline?.id;
-                const colorMeta = getDisciplineColorMeta(disc.color);
-                const topicCount = (disc.subjects ?? []).length;
-                const discStatsKey = `discipline:${disc.id}:${disc.name.trim().toLowerCase()}`;
-                const isStatsOpen = activeStatsKey === discStatsKey;
-                return (
-                  <div
-                    key={disc.id}
-                    className={`w-full rounded-lg px-2.5 py-2 border text-xs flex items-center justify-between gap-2 transition-colors ${
-                      isSelected
-                        ? 'bg-[#2a2a2a] border-blue-500/45 text-white'
-                        : 'bg-[#141414] border-white/[0.06] text-slate-300 hover:bg-[#1b1b1b] hover:text-white'
-                    }`}
-                  >
+
+            {activeDisciplines.length === 0 ? (
+              <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
+                Nenhuma disciplina cadastrada ainda.
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-64 overflow-y-auto custom-scrollbar pr-0.5">
+                {activeDisciplines.map((disc) => {
+                  const isSelected = disc.id === selectedDiscipline?.id;
+                  const colorMeta = getDisciplineColorMeta(disc.color);
+                  const topicCount = (disc.subjects ?? []).length;
+                  const discStatsKey = `discipline:${disc.id}:${disc.name.trim().toLowerCase()}`;
+                  const isStatsOpen = activeStatsKey === discStatsKey;
+                  return (
                     <button
+                      key={disc.id}
                       type="button"
                       data-stats-trigger="true"
                       onClick={(e) => {
                         setSelectedDisciplineId(disc.id);
                         toggleStatsPopover(
                           { kind: 'discipline', disciplineId: disc.id, name: disc.name },
-                          e.currentTarget.parentElement ?? e.currentTarget
+                          e.currentTarget
                         );
                       }}
-                      className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                      className={`w-full rounded-lg px-2.5 py-2 border text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer text-left group ${
+                        isStatsOpen
+                          ? 'bg-[#263042] border-blue-400/60 text-white'
+                          : isSelected
+                          ? 'bg-[#2a2a2a] border-blue-500/45 text-white hover:border-blue-400/60'
+                          : 'bg-[#141414] border-white/[0.06] text-slate-300 hover:bg-[#1b1b1b] hover:text-white'
+                      }`}
                       title="Selecionar disciplina e ver estatísticas"
+                      aria-label={`Estatísticas de ${disc.name}`}
                     >
-                      <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`} />
-                      <span className="truncate font-medium">{disc.name}</span>
-                      {disc.code && (
-                        <span className="text-[10px] text-[#8b92a0] uppercase shrink-0">
-                          {disc.code}
-                        </span>
-                      )}
-                    </button>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[11px] text-[#8b92a0] tabular-nums">
-                        {topicCount} {topicCount === 1 ? 'tópico' : 'tópicos'}
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`} />
+                        <span className="truncate font-medium">{disc.name}</span>
+                        {disc.code && (
+                          <span className="text-[10px] text-[#8b92a0] uppercase shrink-0">
+                            {disc.code}
+                          </span>
+                        )}
                       </span>
-                      <button
-                        type="button"
-                        data-stats-trigger="true"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedDisciplineId(disc.id);
-                          toggleStatsPopover(
-                            { kind: 'discipline', disciplineId: disc.id, name: disc.name },
-                            e.currentTarget.closest('div.rounded-lg') as HTMLElement | null
-                          );
-                        }}
-                        className={`p-1 rounded transition-colors ${
-                          isStatsOpen
-                            ? 'bg-blue-500/20 text-blue-300'
-                            : 'text-slate-500 hover:text-blue-300 hover:bg-white/[0.06]'
-                        }`}
-                        title="Ver estatísticas da disciplina"
-                        aria-label={`Estatísticas de ${disc.name}`}
-                      >
-                        <BarChart3 size={12} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] text-[#8b92a0] tabular-nums">
+                          {topicCount} {topicCount === 1 ? 'tópico' : 'tópicos'}
+                        </span>
+                        <span
+                          className={`p-1 rounded transition-colors ${
+                            isStatsOpen
+                              ? 'bg-blue-500/25 text-blue-300'
+                              : 'text-slate-400/75 group-hover:text-blue-300'
+                          }`}
+                        >
+                          <BarChart3 size={12} />
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
 
-        {/* CARD 2: Tópicos e Assuntos da Disciplina Selecionada */}
-        <section className="lg:col-span-4 rounded-xl bg-[#202020] border border-white/[0.07] p-5 flex flex-col gap-3">
+          {/* CARD 3: Pontos Fracos da Disciplina Selecionada (abaixo de Disciplinas) */}
+          <section className="rounded-xl bg-[#202020] border border-white/[0.07] p-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
+              <h3 className="text-sm font-medium text-[#eef0f4] flex items-center gap-2">
+                <AlertTriangle size={14} className="text-amber-400" />
+                <span>Pontos Fracos</span>
+              </h3>
+              <span className="text-xs text-[#8b92a0] tabular-nums">
+                {selectedDiscipline ? (selectedDiscipline.weakPoints ?? []).length : 0}
+              </span>
+            </div>
+
+            {!selectedDiscipline ? (
+              <div className="flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
+                Selecione uma disciplina para configurar os pontos fracos.
+              </div>
+            ) : (
+              <>
+                <form onSubmit={(e) => void handleAddWeakPoint(e)} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newWeakPointInput}
+                    onChange={(e) => setNewWeakPointInput(e.target.value)}
+                    placeholder="Ex: Regra de sinais, Crase..."
+                    className="flex-1 min-w-0 rounded-lg bg-[#141414] border border-white/[0.09] px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
+                  />
+                  <button
+                    type="submit"
+                    disabled={weakPointBusy || !newWeakPointInput.trim()}
+                    className="px-3 py-1.5 rounded-lg bg-[#2a2a2a] hover:bg-[#343434] disabled:opacity-40 border border-white/[0.09] text-xs font-medium text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Plus size={13} />
+                    Incluir
+                  </button>
+                </form>
+
+                {(selectedDiscipline.weakPoints ?? []).length === 0 ? (
+                  <div className="flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
+                    Nenhum ponto fraco salvo para {selectedDiscipline.name}.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2 content-start max-h-52 overflow-y-auto custom-scrollbar">
+                    {(selectedDiscipline.weakPoints ?? []).map((wp) => {
+                      const count =
+                        selectedTopicsAndWeakPoints.weakPointCounts.get(wp.trim().toLowerCase()) ??
+                        0;
+                      return (
+                        <div
+                          key={wp}
+                          className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#141414] border border-white/[0.08] text-xs text-slate-200"
+                        >
+                          <span>{wp}</span>
+                          {count > 0 && (
+                            <span className="text-[11px] text-amber-300/90 tabular-nums">
+                              {count}x
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            disabled={weakPointBusy}
+                            onClick={() => void handleRemoveWeakPoint(wp)}
+                            className="text-slate-500 hover:text-rose-400 transition-colors"
+                            title="Remover ponto fraco"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+
+        {/* CARD 2: Tópicos e Assuntos da Disciplina Selecionada (espaço horizontal amplo) */}
+        <section className="lg:col-span-8 rounded-xl bg-[#202020] border border-white/[0.07] p-5 flex flex-col gap-3 min-w-0">
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
-            <h3 className="text-sm font-medium text-[#eef0f4] flex items-center gap-2">
-              <Tag size={14} className="text-emerald-400" />
-              <span>Tópicos e Assuntos</span>
+            <h3 className="text-sm font-medium text-[#eef0f4] flex items-center gap-2 min-w-0">
+              <Tag size={14} className="text-emerald-400 shrink-0" />
+              <span className="truncate">
+                Tópicos e Assuntos
+                {selectedDiscipline ? ` · ${selectedDiscipline.name}` : ''}
+              </span>
             </h3>
-            <span className="text-xs text-[#8b92a0] tabular-nums">
+            <span className="text-xs text-[#8b92a0] tabular-nums shrink-0">
               {selectedTopicsAndWeakPoints.topicRows.length}
             </span>
           </div>
@@ -1862,7 +2043,7 @@ export default function StudyBenchWorkspace({
                   Nenhum tópico cadastrado ainda para {selectedDiscipline.name}.
                 </div>
               ) : (
-                <div className="divide-y divide-white/[0.05] rounded-lg bg-[#141414] border border-white/[0.07] max-h-72 overflow-y-auto custom-scrollbar">
+                <div className="divide-y divide-white/[0.05] rounded-lg bg-[#141414] border border-white/[0.07] max-h-[520px] overflow-y-auto custom-scrollbar">
                   {selectedTopicsAndWeakPoints.topicRows.map((topic) => {
                     const topicKey = topic.name.trim().toLowerCase();
                     const isExpanded =
@@ -2049,15 +2230,50 @@ export default function StudyBenchWorkspace({
                               </button>
                             )}
                             {topic.saved ? (
-                              <button
-                                type="button"
-                                disabled={subjectBusy}
-                                onClick={() => void handleRemoveSubject(topic.name)}
-                                className="p-0.5 text-slate-500 hover:text-rose-400 transition-colors"
-                                title="Remover tópico"
-                              >
-                                <X size={13} />
-                              </button>
+                              deletingItem?.kind === 'topic' &&
+                              deletingItem.disciplineId === selectedDiscipline.id &&
+                              deletingItem.name.trim().toLowerCase() === topicKey ? (
+                                <span className="inline-flex items-center gap-1 pl-1">
+                                  <button
+                                    type="button"
+                                    disabled={subjectBusy}
+                                    onClick={() => void handleRemoveSubject(topic.name)}
+                                    className="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-[10.5px] font-medium text-white whitespace-nowrap transition-colors"
+                                    title="Confirmar exclusão do tópico e subtópicos"
+                                  >
+                                    Excluir
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={subjectBusy}
+                                    onClick={() => setDeletingItem(null)}
+                                    className="p-0.5 rounded text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors"
+                                    title="Cancelar exclusão"
+                                    aria-label="Cancelar exclusão"
+                                  >
+                                    <X size={12} />
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={subjectBusy}
+                                  onClick={() => {
+                                    setRenamingItem(null);
+                                    setGroupingTopicName(null);
+                                    setDeletingItem({
+                                      kind: 'topic',
+                                      disciplineId: selectedDiscipline.id,
+                                      name: topic.name,
+                                    });
+                                  }}
+                                  className="p-1 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                                  title="Excluir tópico"
+                                  aria-label={`Excluir tópico ${topic.name}`}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              )
                             ) : (
                               <button
                                 type="button"
@@ -2242,15 +2458,55 @@ export default function StudyBenchWorkspace({
                                   >
                                     ↑
                                   </button>
-                                  <button
-                                    type="button"
-                                    disabled={subjectBusy}
-                                    onClick={() => void handleRemoveSubtopic(topic.name, sub.name)}
-                                    className="text-slate-500 hover:text-rose-400"
-                                    title="Remover subtópico"
-                                  >
-                                    <X size={11} />
-                                  </button>
+                                  {deletingItem?.kind === 'subtopic' &&
+                                  deletingItem.disciplineId === selectedDiscipline.id &&
+                                  deletingItem.name.trim().toLowerCase() === subLower &&
+                                  (deletingItem.parentTopicName ?? '').trim().toLowerCase() ===
+                                    topicKey ? (
+                                    <span className="inline-flex items-center gap-1 pl-0.5">
+                                      <button
+                                        type="button"
+                                        disabled={subjectBusy}
+                                        onClick={() =>
+                                          void handleRemoveSubtopic(topic.name, sub.name)
+                                        }
+                                        className="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-[10px] font-medium text-white whitespace-nowrap transition-colors"
+                                        title="Confirmar exclusão do subtópico"
+                                      >
+                                        Excluir
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={subjectBusy}
+                                        onClick={() => setDeletingItem(null)}
+                                        className="p-0.5 rounded text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors"
+                                        title="Cancelar exclusão"
+                                        aria-label="Cancelar exclusão"
+                                      >
+                                        <X size={10} />
+                                      </button>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={subjectBusy}
+                                      onClick={() => {
+                                        setRenamingItem(null);
+                                        setGroupingTopicName(null);
+                                        setDeletingItem({
+                                          kind: 'subtopic',
+                                          disciplineId: selectedDiscipline.id,
+                                          name: sub.name,
+                                          parentTopicName: topic.name,
+                                        });
+                                      }}
+                                      className="p-0.5 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                                      title="Excluir subtópico"
+                                      aria-label={`Excluir subtópico ${sub.name}`}
+                                    >
+                                      <Trash2 size={10} />
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                               );
@@ -2283,81 +2539,6 @@ export default function StudyBenchWorkspace({
                             )}
                           </div>
                         )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          )}
-        </section>
-
-        {/* CARD 3: Pontos Fracos da Disciplina Selecionada */}
-        <section className="lg:col-span-4 rounded-xl bg-[#202020] border border-white/[0.07] p-5 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
-            <h3 className="text-sm font-medium text-[#eef0f4] flex items-center gap-2">
-              <AlertTriangle size={14} className="text-amber-400" />
-              <span>Pontos Fracos</span>
-            </h3>
-            <span className="text-xs text-[#8b92a0] tabular-nums">
-              {selectedDiscipline ? (selectedDiscipline.weakPoints ?? []).length : 0}
-            </span>
-          </div>
-
-          {!selectedDiscipline ? (
-            <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
-              Selecione uma disciplina para configurar os pontos fracos.
-            </div>
-          ) : (
-            <>
-              <form onSubmit={(e) => void handleAddWeakPoint(e)} className="flex gap-2">
-                <input
-                  type="text"
-                  value={newWeakPointInput}
-                  onChange={(e) => setNewWeakPointInput(e.target.value)}
-                  placeholder="Ex: Regra de sinais, Crase..."
-                  className="flex-1 min-w-0 rounded-lg bg-[#141414] border border-white/[0.09] px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
-                />
-                <button
-                  type="submit"
-                  disabled={weakPointBusy || !newWeakPointInput.trim()}
-                  className="px-3 py-1.5 rounded-lg bg-[#2a2a2a] hover:bg-[#343434] disabled:opacity-40 border border-white/[0.09] text-xs font-medium text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
-                >
-                  <Plus size={13} />
-                  Incluir
-                </button>
-              </form>
-
-              {(selectedDiscipline.weakPoints ?? []).length === 0 ? (
-                <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
-                  Nenhum ponto fraco salvo para {selectedDiscipline.name}.
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-2 content-start max-h-60 overflow-y-auto custom-scrollbar">
-                  {(selectedDiscipline.weakPoints ?? []).map((wp) => {
-                    const count =
-                      selectedTopicsAndWeakPoints.weakPointCounts.get(wp.trim().toLowerCase()) ??
-                      0;
-                    return (
-                      <div
-                        key={wp}
-                        className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#141414] border border-white/[0.08] text-xs text-slate-200"
-                      >
-                        <span>{wp}</span>
-                        {count > 0 && (
-                          <span className="text-[11px] text-amber-300/90 tabular-nums">
-                            {count}x
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          disabled={weakPointBusy}
-                          onClick={() => void handleRemoveWeakPoint(wp)}
-                          className="text-slate-500 hover:text-rose-400 transition-colors"
-                          title="Remover ponto fraco"
-                        >
-                          <X size={12} />
-                        </button>
                       </div>
                     );
                   })}

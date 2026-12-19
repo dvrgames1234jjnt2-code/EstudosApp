@@ -1917,6 +1917,103 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (action === 'deleteDisciplineTopic') {
+      const disciplineId = String(body.disciplineId ?? '').trim();
+      const rawName = String(body.name ?? '').trim();
+      const rawParentTopicName =
+        typeof body.parentTopicName === 'string' && body.parentTopicName.trim()
+          ? body.parentTopicName.trim()
+          : '';
+
+      const idx = currentDisciplines.findIndex((d) => d.id === disciplineId);
+      if (idx < 0) {
+        return NextResponse.json({ error: 'Disciplina não encontrada.' }, { status: 404 });
+      }
+      if (!rawName) {
+        return NextResponse.json({ error: 'Informe o tópico para excluir.' }, { status: 400 });
+      }
+
+      const prev = currentDisciplines[idx];
+      const targetLower = rawName.toLowerCase();
+      const nextSubtopicsMap: Record<string, string[]> = {};
+      for (const [k, list] of Object.entries(prev.subtopicsByTopic ?? {})) {
+        nextSubtopicsMap[k.trim().toLowerCase()] = [...list];
+      }
+
+      let nextSubjects = [...(prev.subjects ?? [])];
+      if (rawParentTopicName) {
+        const parentLower = rawParentTopicName.toLowerCase();
+        const filteredSubs = (nextSubtopicsMap[parentLower] ?? []).filter(
+          (s) => s.trim().toLowerCase() !== targetLower
+        );
+        if (filteredSubs.length > 0) {
+          nextSubtopicsMap[parentLower] = filteredSubs;
+        } else {
+          delete nextSubtopicsMap[parentLower];
+        }
+      } else {
+        nextSubjects = nextSubjects.filter((s) => s.trim().toLowerCase() !== targetLower);
+        delete nextSubtopicsMap[targetLower];
+      }
+
+      const updatedDiscipline = sanitizeDiscipline({
+        ...prev,
+        subjects: nextSubjects,
+        subtopicsByTopic: nextSubtopicsMap,
+        updatedAt: nowIso,
+      });
+      currentDisciplines[idx] = updatedDiscipline;
+      store.disciplinesByUser[userId] = currentDisciplines;
+
+      // Remove chaves órfãs na trilha dos planos (preservando o histórico de atividades)
+      const topicKey = makeTrailTopicKey(disciplineId, rawParentTopicName || rawName);
+      const subKey = rawParentTopicName
+        ? makeTrailSubtopicKey(disciplineId, rawParentTopicName, rawName)
+        : '';
+
+      store.plansByUser[userId] = currentPlans.map((plan) => {
+        if (!plan.trail) return plan;
+        let changed = false;
+        const nextCompletedKeys = (plan.trail.completedKeys ?? []).filter((key) => {
+          const remove = rawParentTopicName
+            ? key === subKey
+            : key === topicKey || key.startsWith(`${topicKey}::`);
+          if (remove) changed = true;
+          return !remove;
+        });
+
+        const nextTrailSubs: Record<string, string[]> = {};
+        for (const [tKey, subs] of Object.entries(plan.trail.subtopicsByTopic ?? {})) {
+          if (rawParentTopicName && tKey === topicKey) {
+            const filtered = subs.filter((s) => s.trim().toLowerCase() !== targetLower);
+            if (filtered.length !== subs.length) changed = true;
+            if (filtered.length > 0) nextTrailSubs[tKey] = filtered;
+          } else if (!rawParentTopicName && tKey === topicKey) {
+            changed = true;
+          } else {
+            nextTrailSubs[tKey] = [...subs];
+          }
+        }
+
+        if (!changed) return plan;
+        return sanitizeStudyPlan({
+          ...plan,
+          trail: {
+            completedKeys: nextCompletedKeys,
+            completedDisciplineIds: [...(plan.trail.completedDisciplineIds ?? [])],
+            subtopicsByTopic: nextTrailSubs,
+          },
+          updatedAt: nowIso,
+        });
+      });
+
+      await writeStore(store, userId);
+      return NextResponse.json({
+        discipline: updatedDiscipline,
+        ...buildUserBundle(store, userId),
+      });
+    }
+
     if (action === 'deleteDiscipline') {
       const disciplineId = String(body.disciplineId ?? '');
       store.disciplinesByUser[userId] = currentDisciplines.filter((d) => d.id !== disciplineId);
