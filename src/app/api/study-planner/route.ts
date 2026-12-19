@@ -75,11 +75,155 @@ const globalForPlanner = globalThis as typeof globalThis & {
   __studyPlannerRemoteLoadedUsers?: Set<string>;
 };
 
-function getServerSupabase(): SupabaseClient | null {
+class StudyPlannerPersistenceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StudyPlannerPersistenceError';
+  }
+}
+
+function getServerSupabase(authToken?: string | null, userId?: string): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key || url.includes('placeholder')) return null;
-  return createClient(url, key, { auth: { persistSession: false } });
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || url.includes('placeholder')) return null;
+
+  if (serviceKey) {
+    return createClient(url, serviceKey, { auth: { persistSession: false } });
+  }
+
+  if (!anonKey) return null;
+
+  // Sem service_role, o RLS exige auth.uid() válido via JWT do usuário autenticado.
+  // Para visitante local ('guest') sem token, mantém persistência local sem erro de RLS.
+  if (authToken) {
+    return createClient(url, anonKey, {
+      auth: { persistSession: false },
+      global: { headers: { Authorization: `Bearer ${authToken}` } },
+    });
+  }
+
+  if (!userId || userId === 'guest') {
+    return null;
+  }
+
+  return null;
+}
+
+interface UserStoreSnapshot {
+  hadEntries: boolean;
+  entries?: StudyPlanEntry[];
+  hadCycle: boolean;
+  cycle?: StudyCycleConfig;
+  hadDisciplines: boolean;
+  disciplines?: StudyDiscipline[];
+  hadPlans: boolean;
+  plans?: StudyPlan[];
+  hadActivePlanId: boolean;
+  activePlanId?: string | null;
+  hadActivities: boolean;
+  activities?: StudyActivityRecord[];
+  hadQuestionLogs: boolean;
+  questionLogs?: StudyQuestionLogItem[];
+  hadQuestionSessions: boolean;
+  questionSessions?: StudyQuestionSessionRecord[];
+}
+
+function cloneValue<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function snapshotUserStore(store: StudyPlannerStoreData, userId: string): UserStoreSnapshot {
+  return {
+    hadEntries: Object.prototype.hasOwnProperty.call(store.byUser, userId),
+    entries: store.byUser[userId] ? cloneValue(store.byUser[userId]) : undefined,
+    hadCycle: Object.prototype.hasOwnProperty.call(store.cycleByUser, userId),
+    cycle: store.cycleByUser[userId] ? cloneValue(store.cycleByUser[userId]) : undefined,
+    hadDisciplines: Boolean(
+      store.disciplinesByUser && Object.prototype.hasOwnProperty.call(store.disciplinesByUser, userId)
+    ),
+    disciplines: store.disciplinesByUser?.[userId]
+      ? cloneValue(store.disciplinesByUser[userId])
+      : undefined,
+    hadPlans: Boolean(
+      store.plansByUser && Object.prototype.hasOwnProperty.call(store.plansByUser, userId)
+    ),
+    plans: store.plansByUser?.[userId] ? cloneValue(store.plansByUser[userId]) : undefined,
+    hadActivePlanId: Boolean(
+      store.activePlanIdByUser &&
+        Object.prototype.hasOwnProperty.call(store.activePlanIdByUser, userId)
+    ),
+    activePlanId: store.activePlanIdByUser?.[userId],
+    hadActivities: Boolean(
+      store.activitiesByUser && Object.prototype.hasOwnProperty.call(store.activitiesByUser, userId)
+    ),
+    activities: store.activitiesByUser?.[userId]
+      ? cloneValue(store.activitiesByUser[userId])
+      : undefined,
+    hadQuestionLogs: Boolean(
+      store.questionLogsByUser &&
+        Object.prototype.hasOwnProperty.call(store.questionLogsByUser, userId)
+    ),
+    questionLogs: store.questionLogsByUser?.[userId]
+      ? cloneValue(store.questionLogsByUser[userId])
+      : undefined,
+    hadQuestionSessions: Boolean(
+      store.questionSessionsByUser &&
+        Object.prototype.hasOwnProperty.call(store.questionSessionsByUser, userId)
+    ),
+    questionSessions: store.questionSessionsByUser?.[userId]
+      ? cloneValue(store.questionSessionsByUser[userId])
+      : undefined,
+  };
+}
+
+function restoreUserStore(
+  store: StudyPlannerStoreData,
+  userId: string,
+  snap: UserStoreSnapshot
+): void {
+  if (snap.hadEntries && snap.entries !== undefined) store.byUser[userId] = snap.entries;
+  else delete store.byUser[userId];
+
+  if (snap.hadCycle && snap.cycle !== undefined) store.cycleByUser[userId] = snap.cycle;
+  else delete store.cycleByUser[userId];
+
+  if (store.disciplinesByUser) {
+    if (snap.hadDisciplines && snap.disciplines !== undefined) {
+      store.disciplinesByUser[userId] = snap.disciplines;
+    } else {
+      delete store.disciplinesByUser[userId];
+    }
+  }
+  if (store.plansByUser) {
+    if (snap.hadPlans && snap.plans !== undefined) store.plansByUser[userId] = snap.plans;
+    else delete store.plansByUser[userId];
+  }
+  if (store.activePlanIdByUser) {
+    if (snap.hadActivePlanId) store.activePlanIdByUser[userId] = snap.activePlanId ?? null;
+    else delete store.activePlanIdByUser[userId];
+  }
+  if (store.activitiesByUser) {
+    if (snap.hadActivities && snap.activities !== undefined) {
+      store.activitiesByUser[userId] = snap.activities;
+    } else {
+      delete store.activitiesByUser[userId];
+    }
+  }
+  if (store.questionLogsByUser) {
+    if (snap.hadQuestionLogs && snap.questionLogs !== undefined) {
+      store.questionLogsByUser[userId] = snap.questionLogs;
+    } else {
+      delete store.questionLogsByUser[userId];
+    }
+  }
+  if (store.questionSessionsByUser) {
+    if (snap.hadQuestionSessions && snap.questionSessions !== undefined) {
+      store.questionSessionsByUser[userId] = snap.questionSessions;
+    } else {
+      delete store.questionSessionsByUser[userId];
+    }
+  }
 }
 
 function getTodayDateKey(): string {
@@ -798,8 +942,9 @@ function userHasAnyDataInStore(store: StudyPlannerStoreData, userId: string): bo
 
 async function hydrateUserFromRemoteIfNeeded(
   store: StudyPlannerStoreData,
-  userId: string
-): Promise<void> {
+  userId: string,
+  authToken?: string | null
+): Promise<{ remoteError: boolean }> {
   if (!globalForPlanner.__studyPlannerRemoteLoadedUsers) {
     globalForPlanner.__studyPlannerRemoteLoadedUsers = new Set();
   }
@@ -807,13 +952,15 @@ async function hydrateUserFromRemoteIfNeeded(
     globalForPlanner.__studyPlannerRemoteLoadedUsers.has(userId) ||
     userHasAnyDataInStore(store, userId)
   ) {
-    return;
+    return { remoteError: false };
   }
-  globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
 
   try {
-    const sb = getServerSupabase();
-    if (!sb) return;
+    const sb = getServerSupabase(authToken, userId);
+    if (!sb) {
+      // Sem cliente Supabase disponível para este contexto; permite tentar de novo caso configurado depois.
+      return { remoteError: false };
+    }
 
     if (!store.disciplinesByUser) store.disciplinesByUser = {};
     if (!store.plansByUser) store.plansByUser = {};
@@ -870,7 +1017,8 @@ async function hydrateUserFromRemoteIfNeeded(
     const dedicatedRes = await loadUserBundleFromDedicatedTables(sb, userId);
     if (dedicatedRes.status === 'ok') {
       applyRemoteBundle(dedicatedRes.bundle);
-      return;
+      globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
+      return { remoteError: false };
     }
 
     // 2. Fallback / migração automática a partir de notion_cache_blocos (legado)
@@ -880,11 +1028,30 @@ async function hydrateUserFromRemoteIfNeeded(
       .eq('block_id', `study_planner_u_${userId}`)
       .maybeSingle();
 
-    if (error || !data?.data_json) return;
+    if (error) {
+      console.error(
+        '[study-planner] Falha ao ler dados remotos (legado):',
+        error.code,
+        error.message
+      );
+      return { remoteError: dedicatedRes.status === 'error' || Boolean(error) };
+    }
+
+    if (!data?.data_json) {
+      if (dedicatedRes.status === 'error') {
+        // Não marca como carregado para permitir nova tentativa na próxima requisição
+        return { remoteError: true };
+      }
+      globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
+      return { remoteError: false };
+    }
 
     const rawBundle =
       typeof data.data_json === 'string' ? JSON.parse(data.data_json) : data.data_json;
-    if (!rawBundle || typeof rawBundle !== 'object') return;
+    if (!rawBundle || typeof rawBundle !== 'object') {
+      globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
+      return { remoteError: false };
+    }
 
     applyRemoteBundle(
       rawBundle as {
@@ -898,17 +1065,33 @@ async function hydrateUserFromRemoteIfNeeded(
         questionSessions?: Partial<StudyQuestionSessionRecord>[];
       }
     );
+    globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
 
     // Se as tabelas dedicadas já existem mas estavam vazias para este usuário, migra agora
     if (dedicatedRes.status === 'empty') {
-      await saveUserBundleToDedicatedTables(sb, userId, buildUserBundle(store, userId));
+      const migrateRes = await saveUserBundleToDedicatedTables(
+        sb,
+        userId,
+        buildUserBundle(store, userId)
+      );
+      if (migrateRes.status === 'error') {
+        console.error('[study-planner] Falha na migração automática:', migrateRes.error);
+      }
     }
-  } catch {
-    // ignore remote hydration failure
+    return { remoteError: false };
+  } catch (err) {
+    console.error(
+      '[study-planner] Erro inesperado ao hidratar dados remotos:',
+      err instanceof Error ? err.message : String(err)
+    );
+    return { remoteError: true };
   }
 }
 
-async function readStore(userId?: string): Promise<StudyPlannerStoreData> {
+async function readStoreWithStatus(
+  userId?: string,
+  authToken?: string | null
+): Promise<{ store: StudyPlannerStoreData; remoteError: boolean }> {
   if (!globalForPlanner.__studyPlannerStore) {
     const fromPrimary = await tryReadStoreFile(STORE_FILE);
     if (fromPrimary) {
@@ -929,17 +1112,58 @@ async function readStore(userId?: string): Promise<StudyPlannerStoreData> {
   }
 
   const store = globalForPlanner.__studyPlannerStore;
+  let remoteError = false;
   if (userId) {
-    await hydrateUserFromRemoteIfNeeded(store, userId);
+    const res = await hydrateUserFromRemoteIfNeeded(store, userId, authToken);
+    remoteError = res.remoteError;
   }
-  return store;
+  return { store, remoteError };
 }
 
 async function writeStore(
   store: StudyPlannerStoreData,
   userId?: string,
-  renameHint?: TopicRenameHint
+  renameHint?: TopicRenameHint,
+  authToken?: string | null
 ): Promise<void> {
+  // 1. Quando o usuário está conectado ao Supabase, grava primeiro no banco remoto
+  //    e lança erro se falhar — evitando que a UI mostre sucesso falso que reverte ao recarregar.
+  if (userId) {
+    const sb = getServerSupabase(authToken, userId);
+    if (sb) {
+      const bundle = buildUserBundle(store, userId);
+      const dedicatedSave = await saveUserBundleToDedicatedTables(sb, userId, bundle, renameHint);
+      if (dedicatedSave.status === 'error') {
+        console.error('[study-planner] Falha ao persistir nas tabelas dedicadas:', dedicatedSave.error);
+        throw new StudyPlannerPersistenceError(
+          'Não foi possível salvar as alterações no banco de dados. Verifique sua conexão e tente novamente.'
+        );
+      }
+      if (dedicatedSave.status === 'missing_tables') {
+        // Fallback temporário enquanto o SQL setup_study_planner_tables.sql não foi executado
+        const { error: legacyErr } = await sb.from('notion_cache_blocos').upsert(
+          {
+            block_id: `study_planner_u_${userId}`,
+            data_json: bundle,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'block_id' }
+        );
+        if (legacyErr) {
+          console.error(
+            '[study-planner] Falha ao persistir no fallback notion_cache_blocos:',
+            legacyErr.code,
+            legacyErr.message
+          );
+          throw new StudyPlannerPersistenceError(
+            'Não foi possível salvar as alterações no banco de dados. Verifique suas permissões ou execute o SQL de migração.'
+          );
+        }
+      }
+    }
+  }
+
+  // 2. Confirma em memória e espelha em disco local após o banco aceitar (ou em modo visitante local)
   globalForPlanner.__studyPlannerStore = store;
   const serialized = JSON.stringify(store, null, 2);
 
@@ -956,30 +1180,6 @@ async function writeStore(
   );
   globalForPlanner.__studyPlannerWriteChain = chain;
   await chain;
-
-  if (userId) {
-    try {
-      const sb = getServerSupabase();
-      if (sb) {
-        const bundle = buildUserBundle(store, userId);
-        // Grava exclusivamente nas tabelas dedicadas quando disponíveis
-        const dedicatedSave = await saveUserBundleToDedicatedTables(sb, userId, bundle, renameHint);
-        if (dedicatedSave.status === 'missing_tables') {
-          // Fallback temporário enquanto o SQL setup_study_planner_tables.sql não foi executado
-          await sb.from('notion_cache_blocos').upsert(
-            {
-              block_id: `study_planner_u_${userId}`,
-              data_json: bundle,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: 'block_id' }
-          );
-        }
-      }
-    } catch {
-      // ignore remote sync error; memory + local cache remain valid
-    }
-  }
 }
 
 function sortEntries(entries: StudyPlanEntry[]): StudyPlanEntry[] {
@@ -994,7 +1194,9 @@ function sortEntries(entries: StudyPlanEntry[]): StudyPlanEntry[] {
 async function resolveAuthorizedPlannerUserId(
   req: NextRequest,
   requestedUserId?: string | null
-): Promise<{ ok: true; userId: string } | { ok: false; response: NextResponse }> {
+): Promise<
+  { ok: true; userId: string; token: string | null } | { ok: false; response: NextResponse }
+> {
   const cleanRequested = sanitizeUserId(requestedUserId);
   const { configured, token, user } = await verifyRequestSupabaseUser(req);
 
@@ -1008,7 +1210,7 @@ async function resolveAuthorizedPlannerUserId(
 
   // Modo visitante local/preview: permitido apenas quando não há um userId real solicitado
   if (cleanRequested === 'guest' && !user) {
-    return { ok: true, userId: 'guest' };
+    return { ok: true, userId: 'guest', token: null };
   }
 
   if (!configured) {
@@ -1039,7 +1241,7 @@ async function resolveAuthorizedPlannerUserId(
       ),
     };
   }
-  return { ok: true, userId: user.id };
+  return { ok: true, userId: user.id, token: token ?? null };
 }
 
 export async function GET(req: NextRequest) {
@@ -1049,16 +1251,32 @@ export async function GET(req: NextRequest) {
       req.nextUrl.searchParams.get('userId')
     );
     if (!authResult.ok) return authResult.response;
-    const userId = authResult.userId;
+    const { userId, token: authToken } = authResult;
 
-    const store = await readStore(userId);
+    const { store, remoteError } = await readStoreWithStatus(userId, authToken);
+    if (remoteError && !userHasAnyDataInStore(store, userId)) {
+      return NextResponse.json(
+        { error: 'Não foi possível carregar seus dados do banco agora. Tente novamente.' },
+        { status: 503 }
+      );
+    }
+
     const currentDiscs = store.disciplinesByUser?.[userId];
     if (Array.isArray(currentDiscs) && currentDiscs.length > 1) {
       const deduped = deduplicateActiveDisciplineColors(currentDiscs);
       if (deduped.changed) {
+        const snap = snapshotUserStore(store, userId);
         if (!store.disciplinesByUser) store.disciplinesByUser = {};
         store.disciplinesByUser[userId] = deduped.disciplines;
-        await writeStore(store, userId);
+        try {
+          await writeStore(store, userId, undefined, authToken);
+        } catch (err) {
+          restoreUserStore(store, userId, snap);
+          console.error(
+            '[study-planner] Falha ao salvar deduplicação de cores no GET:',
+            err instanceof Error ? err.message : String(err)
+          );
+        }
       }
     }
     return NextResponse.json(buildUserBundle(store, userId));
@@ -1068,6 +1286,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  let rollbackContext:
+    | { store: StudyPlannerStoreData; userId: string; snapshot: UserStoreSnapshot }
+    | null = null;
   try {
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action ?? '');
@@ -1076,13 +1297,18 @@ export async function POST(req: NextRequest) {
       typeof body.userId === 'string' ? body.userId : undefined
     );
     if (!authResult.ok) return authResult.response;
-    const userId = authResult.userId;
+    const { userId, token: authToken } = authResult;
 
     const clientTodayKey =
       sanitizeDateKey(typeof body.todayKey === 'string' ? body.todayKey : undefined) ||
       getTodayDateKey();
 
-    const store = await readStore(userId);
+    const { store } = await readStoreWithStatus(userId, authToken);
+    rollbackContext = {
+      store,
+      userId,
+      snapshot: snapshotUserStore(store, userId),
+    };
     const current = [...(store.byUser[userId] ?? [])];
     const currentCycle = store.cycleByUser[userId] ?? DEFAULT_STUDY_CYCLE_CONFIG;
     const nowIso = new Date().toISOString();
@@ -1162,7 +1388,7 @@ export async function POST(req: NextRequest) {
 
       const nextList = sortEntries([entry, ...current]);
       store.byUser[userId] = nextList;
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ entry, entries: nextList, cycleConfig: currentCycle });
     }
 
@@ -1216,7 +1442,7 @@ export async function POST(req: NextRequest) {
       current[idx] = updated;
       const nextList = sortEntries(current);
       store.byUser[userId] = nextList;
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ entry: updated, entries: nextList, cycleConfig: currentCycle });
     }
 
@@ -1257,7 +1483,7 @@ export async function POST(req: NextRequest) {
       current[idx] = updated;
       const nextList = sortEntries(current);
       store.byUser[userId] = nextList;
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ entry: updated, entries: nextList, cycleConfig: currentCycle });
     }
 
@@ -1301,7 +1527,7 @@ export async function POST(req: NextRequest) {
       current[idx] = updated;
       const nextList = sortEntries(current);
       store.byUser[userId] = nextList;
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ entry: updated, entries: nextList, cycleConfig: currentCycle });
     }
 
@@ -1309,7 +1535,7 @@ export async function POST(req: NextRequest) {
       const entryId = String(body.entryId ?? '');
       const nextList = sortEntries(current.filter((e) => e.id !== entryId));
       store.byUser[userId] = nextList;
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ entries: nextList, cycleConfig: currentCycle });
     }
 
@@ -1317,7 +1543,7 @@ export async function POST(req: NextRequest) {
       const cfg = sanitizeCycleConfig(body.cycleConfig as Partial<StudyCycleConfig>);
       cfg.updatedAt = nowIso;
       store.cycleByUser[userId] = cfg;
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ entries: current, cycleConfig: cfg });
     }
 
@@ -1330,7 +1556,7 @@ export async function POST(req: NextRequest) {
           updatedAt: nowIso,
         };
         store.cycleByUser[userId] = updatedCycle;
-        await writeStore(store, userId);
+        await writeStore(store, userId, undefined, authToken);
         return NextResponse.json({ entries: current, cycleConfig: updatedCycle });
       }
       return NextResponse.json({ entries: current, cycleConfig: currentCycle });
@@ -1404,7 +1630,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -1521,7 +1747,7 @@ export async function POST(req: NextRequest) {
           currentDisciplines[duplicateIdx] = reactivated;
           store.disciplinesByUser[userId] = currentDisciplines;
           store.plansByUser[userId] = attachDisciplineToPlan(currentPlans, targetPlanId, reactivated.id);
-          await writeStore(store, userId);
+          await writeStore(store, userId, undefined, authToken);
           return NextResponse.json({ discipline: reactivated, ...buildUserBundle(store, userId) });
         }
         return NextResponse.json(
@@ -1562,7 +1788,7 @@ export async function POST(req: NextRequest) {
       });
       store.disciplinesByUser[userId] = [...currentDisciplines, discipline];
       store.plansByUser[userId] = attachDisciplineToPlan(currentPlans, targetPlanId, discipline.id);
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ discipline, ...buildUserBundle(store, userId) });
     }
 
@@ -1649,7 +1875,7 @@ export async function POST(req: NextRequest) {
       });
       currentDisciplines[idx] = updated;
       store.disciplinesByUser[userId] = currentDisciplines;
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ discipline: updated, ...buildUserBundle(store, userId) });
     }
 
@@ -1905,12 +2131,17 @@ export async function POST(req: NextRequest) {
         })
       );
 
-      await writeStore(store, userId, {
-        disciplineId,
-        oldName: rawOldName,
-        newName: cleanNewName,
-        ...(rawParentTopicName ? { parentTopicName: rawParentTopicName } : {}),
-      });
+      await writeStore(
+        store,
+        userId,
+        {
+          disciplineId,
+          oldName: rawOldName,
+          newName: cleanNewName,
+          ...(rawParentTopicName ? { parentTopicName: rawParentTopicName } : {}),
+        },
+        authToken
+      );
       return NextResponse.json({
         discipline: updatedDiscipline,
         ...buildUserBundle(store, userId),
@@ -2007,7 +2238,7 @@ export async function POST(req: NextRequest) {
         });
       });
 
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({
         discipline: updatedDiscipline,
         ...buildUserBundle(store, userId),
@@ -2266,7 +2497,7 @@ export async function POST(req: NextRequest) {
         })
       );
 
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({
         discipline: updatedSrc,
         targetDiscipline: updatedTgt,
@@ -2300,7 +2531,7 @@ export async function POST(req: NextRequest) {
           updatedAt: nowIso,
         };
       });
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -2319,7 +2550,7 @@ export async function POST(req: NextRequest) {
       });
       store.plansByUser[userId] = [plan, ...currentPlans];
       store.activePlanIdByUser[userId] = plan.id;
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ plan, ...buildUserBundle(store, userId) });
     }
 
@@ -2340,7 +2571,7 @@ export async function POST(req: NextRequest) {
       });
       currentPlans[idx] = updated;
       store.plansByUser[userId] = currentPlans;
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ plan: updated, ...buildUserBundle(store, userId) });
     }
 
@@ -2351,7 +2582,7 @@ export async function POST(req: NextRequest) {
       if (store.activePlanIdByUser[userId] === planId) {
         store.activePlanIdByUser[userId] = remaining[0]?.id ?? null;
       }
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -2362,7 +2593,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Plano não encontrado.' }, { status: 404 });
       }
       store.activePlanIdByUser[userId] = planId;
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -2381,7 +2612,7 @@ export async function POST(req: NextRequest) {
       };
       currentPlans[idx] = updated;
       store.plansByUser[userId] = currentPlans;
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ plan: updated, ...buildUserBundle(store, userId) });
     }
 
@@ -2404,7 +2635,7 @@ export async function POST(req: NextRequest) {
       };
       currentPlans[idx] = updated;
       store.plansByUser[userId] = currentPlans;
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ plan: updated, ...buildUserBundle(store, userId) });
     }
 
@@ -2443,7 +2674,7 @@ export async function POST(req: NextRequest) {
       });
       store.activitiesByUser[userId] = sortActivities([activity, ...currentActivities]);
       syncWeakPointsToDiscipline(activity.disciplineId, activity.weakPoints);
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ activity, ...buildUserBundle(store, userId) });
     }
 
@@ -2464,7 +2695,7 @@ export async function POST(req: NextRequest) {
       currentActivities[idx] = updated;
       store.activitiesByUser[userId] = sortActivities(currentActivities);
       syncWeakPointsToDiscipline(updated.disciplineId, updated.weakPoints);
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ activity: updated, ...buildUserBundle(store, userId) });
     }
 
@@ -2473,7 +2704,7 @@ export async function POST(req: NextRequest) {
       store.activitiesByUser[userId] = sortActivities(
         currentActivities.filter((a) => a.id !== activityId)
       );
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -2486,7 +2717,7 @@ export async function POST(req: NextRequest) {
         createdAt: nowIso,
       });
       store.questionLogsByUser[userId] = sortQuestionLogs([questionLog, ...currentQuestionLogs]);
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ questionLog, ...buildUserBundle(store, userId) });
     }
 
@@ -2495,7 +2726,7 @@ export async function POST(req: NextRequest) {
       store.questionLogsByUser[userId] = sortQuestionLogs(
         currentQuestionLogs.filter((q) => q.id !== logId)
       );
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -2512,7 +2743,7 @@ export async function POST(req: NextRequest) {
             logIds.has(q.id) ? { ...q, activityId } : q
           )
         );
-        await writeStore(store, userId);
+        await writeStore(store, userId, undefined, authToken);
       }
       return NextResponse.json(buildUserBundle(store, userId));
     }
@@ -2537,7 +2768,7 @@ export async function POST(req: NextRequest) {
           })
         );
       }
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -2647,7 +2878,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json({ questionSession: finalSession, ...buildUserBundle(store, userId) });
     }
 
@@ -2668,12 +2899,25 @@ export async function POST(req: NextRequest) {
           )
         );
       }
-      await writeStore(store, userId);
+      await writeStore(store, userId, undefined, authToken);
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
     return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
-  } catch {
-    return NextResponse.json({ error: 'Não foi possível salvar os dados agora. Tente novamente.' }, { status: 400 });
+  } catch (err) {
+    if (rollbackContext) {
+      restoreUserStore(rollbackContext.store, rollbackContext.userId, rollbackContext.snapshot);
+    }
+    if (err instanceof StudyPlannerPersistenceError) {
+      return NextResponse.json({ error: err.message }, { status: 500 });
+    }
+    console.error(
+      '[study-planner] Erro no POST:',
+      err instanceof Error ? err.message : String(err)
+    );
+    return NextResponse.json(
+      { error: 'Não foi possível salvar os dados agora. Tente novamente.' },
+      { status: 400 }
+    );
   }
 }

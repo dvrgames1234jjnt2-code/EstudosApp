@@ -57,7 +57,6 @@ import {
   type StudyDiscipline,
   type StudyQuestionLogItem,
 } from '@/types/studyPlanner';
-import StudyDesk3DCarousel from './StudyDesk3DCarousel';
 
 type StatsPopoverTarget =
   | {
@@ -1349,16 +1348,40 @@ export default function StudyBenchWorkspace({
 
   const activeStatsKey = statsPopover ? makeTargetKey(statsPopover.target) : null;
 
-  // Card à direita da bancada 3D: Configurar identidade e capa da disciplina selecionada
+  // Card: Configurar identidade e capa da disciplina selecionada (Bancada 3D oculta temporariamente)
   const configureDisciplineCard = (
-    <section className="rounded-xl bg-[#202020] border border-white/[0.07] p-5 flex flex-col justify-between h-full min-h-[390px] sm:min-h-[430px] gap-4">
+    <section className="rounded-xl bg-[#202020] border border-white/[0.07] p-5 flex flex-col justify-between gap-4">
       {!selectedDiscipline ? (
-        <div className="flex-1 flex flex-col items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-6 text-center gap-2">
+        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-white/[0.08] py-8 px-6 text-center gap-3">
           <SlidersHorizontal size={18} className="text-slate-500" />
           <p className="text-xs font-medium text-slate-300">Nenhuma disciplina selecionada</p>
-          <p className="text-xs text-slate-500 max-w-xs">
+          <p className="text-xs text-slate-500 max-w-md">
             Cadastre uma disciplina para personalizar capa, cor única, tópicos e pontos fracos.
           </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setDiscError(null);
+                setShowNewDisc(true);
+              }}
+              className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5"
+            >
+              <Plus size={13} />
+              Cadastrar disciplina
+            </button>
+            {onImportBankDisciplines && (
+              <button
+                type="button"
+                disabled={importingBank}
+                onClick={handleImportFromBank}
+                className="px-3.5 py-2 rounded-lg border border-white/[0.1] bg-[#141414] hover:bg-[#262626] disabled:opacity-50 text-xs font-medium text-slate-200 inline-flex items-center gap-1.5"
+              >
+                <Layers size={13} />
+                {importingBank ? 'Importando...' : 'Importar matérias do banco'}
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <>
@@ -1880,40 +1903,8 @@ export default function StudyBenchWorkspace({
         </form>
       )}
 
-      {/* ── LINHA 1 DO DASHBOARD: BANCADA 3D + CARD CONFIGURAR DISCIPLINA ── */}
-      <StudyDesk3DCarousel
-        disciplines={activeDisciplines}
-        selectedDisciplineId={selectedDiscipline?.id ?? null}
-        onSelectDiscipline={(id) => setSelectedDisciplineId(id)}
-        cycleCurrentDisciplineId={null}
-        rightPanel={configureDisciplineCard}
-        emptyStateActions={
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setDiscError(null);
-                setShowNewDisc(true);
-              }}
-              className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white inline-flex items-center gap-1.5"
-            >
-              <Plus size={13} />
-              Cadastrar disciplina
-            </button>
-            {onImportBankDisciplines && (
-              <button
-                type="button"
-                disabled={importingBank}
-                onClick={handleImportFromBank}
-                className="px-3.5 py-2 rounded-lg border border-white/[0.1] bg-[#141414] hover:bg-[#262626] disabled:opacity-50 text-xs font-medium text-slate-200 inline-flex items-center gap-1.5"
-              >
-                <Layers size={13} />
-                {importingBank ? 'Importando...' : 'Importar matérias do banco'}
-              </button>
-            )}
-          </div>
-        }
-      />
+      {/* ── CARD CONFIGURAR DISCIPLINA (Bancada 3D oculta temporariamente) ── */}
+      {configureDisciplineCard}
 
       {panelError && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">

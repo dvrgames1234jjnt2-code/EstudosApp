@@ -297,6 +297,12 @@ export async function loadUserBundleFromDedicatedTables(
     return { status: 'missing_tables' };
   }
   if (errors.some((e) => Boolean(e))) {
+    const firstErr = errors.find(Boolean);
+    console.error(
+      '[studyPlannerDb] Erro ao carregar tabelas dedicadas:',
+      firstErr?.code,
+      firstErr?.message
+    );
     return { status: 'error' };
   }
 
@@ -509,7 +515,7 @@ export async function saveUserBundleToDedicatedTables(
   userId: string,
   bundle: DedicatedPlannerBundle,
   renameHint?: TopicRenameHint
-): Promise<{ status: 'missing_tables' | 'ok' | 'error' }> {
+): Promise<{ status: 'missing_tables' | 'ok' } | { status: 'error'; error: string }> {
   const available = await areDedicatedPlannerTablesAvailable(sb);
   if (!available) return { status: 'missing_tables' };
 
@@ -554,7 +560,16 @@ export async function saveUserBundleToDedicatedTables(
     return { status: 'missing_tables' };
   }
   if (readErrors.some((e) => Boolean(e))) {
-    return { status: 'error' };
+    const firstErr = readErrors.find(Boolean);
+    console.error(
+      '[studyPlannerDb] Erro ao ler registros existentes para sincronização:',
+      firstErr?.code,
+      firstErr?.message
+    );
+    return {
+      status: 'error',
+      error: firstErr?.message || 'Erro ao ler registros existentes no banco de dados.',
+    };
   }
 
   // Mapa existente para preservar IDs de tópicos/subtópicos
@@ -675,32 +690,54 @@ export async function saveUserBundleToDedicatedTables(
     });
   }
 
-  // 3. Upsert em ordem segura de FK: Disciplinas -> Tópicos -> Subtópicos
+  const fail = (step: string, err: PostgrestErrorLike) => {
+    console.error(`[studyPlannerDb] Falha em ${step}:`, err?.code, err?.message);
+    return {
+      status: 'error' as const,
+      error: err?.message || `Falha ao salvar ${step} no banco de dados.`,
+    };
+  };
+
+  // 3. Sincronização segura de FK e UNIQUE(name_lower):
+  //    a) Upsert disciplinas primeiro (garante FKs de destino para tópicos/subtópicos)
   if (discRows.length > 0) {
     const err = await upsertInChunks(sb, 'study_disciplines', discRows, 'user_id,id');
-    if (err) return { status: isMissingTableError(err) ? 'missing_tables' : 'error' };
-  }
-  if (topicRows.length > 0) {
-    const err = await upsertInChunks(sb, 'study_topics', topicRows, 'user_id,id');
-    if (err) return { status: isMissingTableError(err) ? 'missing_tables' : 'error' };
-  }
-  if (subRows.length > 0) {
-    const err = await upsertInChunks(sb, 'study_subtopics', subRows, 'user_id,id');
-    if (err) return { status: isMissingTableError(err) ? 'missing_tables' : 'error' };
+    if (err) {
+      return isMissingTableError(err) ? { status: 'missing_tables' } : fail('study_disciplines', err);
+    }
   }
 
-  // Remove órfãos em ordem reversa de FK: Subtópicos -> Tópicos -> Disciplinas
+  //    b) Remove órfãos de subtópicos e tópicos ANTES de upsert para evitar colisão 23505 em name_lower
   const staleSubIds = exSubRes.data.map((s) => s.id).filter((id) => !keepSubIds.has(id));
   if (staleSubIds.length > 0) {
-    await deleteIdsInChunks(sb, 'study_subtopics', userId, staleSubIds);
+    const err = await deleteIdsInChunks(sb, 'study_subtopics', userId, staleSubIds);
+    if (err) return fail('delete study_subtopics', err);
   }
   const staleTopicIds = exTopRes.data.map((t) => t.id).filter((id) => !keepTopicIds.has(id));
   if (staleTopicIds.length > 0) {
-    await deleteIdsInChunks(sb, 'study_topics', userId, staleTopicIds);
+    const err = await deleteIdsInChunks(sb, 'study_topics', userId, staleTopicIds);
+    if (err) return fail('delete study_topics', err);
   }
+
+  //    c) Upsert tópicos -> subtópicos
+  if (topicRows.length > 0) {
+    const err = await upsertInChunks(sb, 'study_topics', topicRows, 'user_id,id');
+    if (err) {
+      return isMissingTableError(err) ? { status: 'missing_tables' } : fail('study_topics', err);
+    }
+  }
+  if (subRows.length > 0) {
+    const err = await upsertInChunks(sb, 'study_subtopics', subRows, 'user_id,id');
+    if (err) {
+      return isMissingTableError(err) ? { status: 'missing_tables' } : fail('study_subtopics', err);
+    }
+  }
+
+  //    d) Remove disciplinas órfãs por último (após tópicos/subtópicos antigos já saírem)
   const staleDiscIds = exDiscRes.data.map((d) => d.id).filter((id) => !keepDiscIds.has(id));
   if (staleDiscIds.length > 0) {
-    await deleteIdsInChunks(sb, 'study_disciplines', userId, staleDiscIds);
+    const err = await deleteIdsInChunks(sb, 'study_disciplines', userId, staleDiscIds);
+    if (err) return fail('delete study_disciplines', err);
   }
 
   // 4. Planos
@@ -722,11 +759,12 @@ export async function saveUserBundleToDedicatedTables(
   const keepPlanIds = new Set(bundle.plans.map((p) => p.id));
   if (planRows.length > 0) {
     const err = await upsertInChunks(sb, 'study_plans', planRows, 'user_id,id');
-    if (err) return { status: 'error' };
+    if (err) return fail('study_plans', err);
   }
   const stalePlanIds = exPlanRes.data.map((p) => p.id).filter((id) => !keepPlanIds.has(id));
   if (stalePlanIds.length > 0) {
-    await deleteIdsInChunks(sb, 'study_plans', userId, stalePlanIds);
+    const err = await deleteIdsInChunks(sb, 'study_plans', userId, stalePlanIds);
+    if (err) return fail('delete study_plans', err);
   }
 
   // 5. Atividades
@@ -758,11 +796,12 @@ export async function saveUserBundleToDedicatedTables(
   const keepActIds = new Set(bundle.activities.map((a) => a.id));
   if (actRows.length > 0) {
     const err = await upsertInChunks(sb, 'study_activities', actRows, 'user_id,id');
-    if (err) return { status: 'error' };
+    if (err) return fail('study_activities', err);
   }
   const staleActIds = exActRes.data.map((a) => a.id).filter((id) => !keepActIds.has(id));
   if (staleActIds.length > 0) {
-    await deleteIdsInChunks(sb, 'study_activities', userId, staleActIds);
+    const err = await deleteIdsInChunks(sb, 'study_activities', userId, staleActIds);
+    if (err) return fail('delete study_activities', err);
   }
 
   // 6. Logs unitários de questões
@@ -782,11 +821,12 @@ export async function saveUserBundleToDedicatedTables(
   const keepQlogIds = new Set(bundle.questionLogs.map((q) => q.id));
   if (qlogRows.length > 0) {
     const err = await upsertInChunks(sb, 'study_question_logs', qlogRows, 'user_id,id');
-    if (err) return { status: 'error' };
+    if (err) return fail('study_question_logs', err);
   }
   const staleQlogIds = exQlogRes.data.map((q) => q.id).filter((id) => !keepQlogIds.has(id));
   if (staleQlogIds.length > 0) {
-    await deleteIdsInChunks(sb, 'study_question_logs', userId, staleQlogIds);
+    const err = await deleteIdsInChunks(sb, 'study_question_logs', userId, staleQlogIds);
+    if (err) return fail('delete study_question_logs', err);
   }
 
   // 7. Sessões consolidadas de questões
@@ -810,11 +850,12 @@ export async function saveUserBundleToDedicatedTables(
   const keepQsessIds = new Set(bundle.questionSessions.map((s) => s.id));
   if (qsessRows.length > 0) {
     const err = await upsertInChunks(sb, 'study_question_sessions', qsessRows, 'user_id,id');
-    if (err) return { status: 'error' };
+    if (err) return fail('study_question_sessions', err);
   }
   const staleQsessIds = exQsessRes.data.map((s) => s.id).filter((id) => !keepQsessIds.has(id));
   if (staleQsessIds.length > 0) {
-    await deleteIdsInChunks(sb, 'study_question_sessions', userId, staleQsessIds);
+    const err = await deleteIdsInChunks(sb, 'study_question_sessions', userId, staleQsessIds);
+    if (err) return fail('delete study_question_sessions', err);
   }
 
   // 8. Metadados (plano ativo + entradas/ciclo legados)
@@ -828,7 +869,7 @@ export async function saveUserBundleToDedicatedTables(
     },
     { onConflict: 'user_id' }
   );
-  if (metaErr) return { status: 'error' };
+  if (metaErr) return fail('study_planner_meta', metaErr);
 
   return { status: 'ok' };
 }
