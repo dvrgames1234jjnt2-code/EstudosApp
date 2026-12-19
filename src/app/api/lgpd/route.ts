@@ -4,6 +4,10 @@ import os from 'os';
 import path from 'path';
 import { requireAuthenticatedUser } from '@/lib/serverAuth';
 import { createSupabaseServiceClient } from '@/lib/supabaseServer';
+import {
+  deleteUserPlannerDataFromDedicatedTables,
+  loadUserBundleFromDedicatedTables,
+} from '@/lib/studyPlannerDb';
 
 const PLANNER_FILES = [
   path.join(process.cwd(), '.data', 'study-planner.json'),
@@ -78,7 +82,7 @@ export async function GET(request: NextRequest) {
   const sb = createSupabaseServiceClient();
 
   try {
-    const [respostasRes, duvidasRes, classifRes, plannerCacheRes, consentRes, localPlanner] =
+    const [respostasRes, duvidasRes, classifRes, dedicatedPlannerRes, plannerCacheRes, consentRes, localPlanner] =
       await Promise.all([
         sb
           .from('historico_respostas')
@@ -86,6 +90,7 @@ export async function GET(request: NextRequest) {
           .eq('User', user.id),
         sb.from('duvidas').select('*').eq('user_id', user.id),
         sb.from('questao_classificacoes').select('*').eq('user_id', user.id),
+        loadUserBundleFromDedicatedTables(sb, user.id),
         sb
           .from('notion_cache_blocos')
           .select('data_json, updated_at')
@@ -127,7 +132,10 @@ export async function GET(request: NextRequest) {
         historicoRespostas: respostasRes.error ? [] : (respostasRes.data ?? []),
         duvidas: duvidasRes.error ? [] : (duvidasRes.data ?? []),
         classificacoesPessoais: classifRes.error ? [] : (classifRes.data ?? []),
-        planejamentoEstudos: plannerCacheRes.data?.data_json ?? localPlanner ?? null,
+        planejamentoEstudos:
+          dedicatedPlannerRes.status === 'ok'
+            ? dedicatedPlannerRes.bundle
+            : (plannerCacheRes.data?.data_json ?? localPlanner ?? null),
       },
     };
 
@@ -241,6 +249,7 @@ export async function DELETE(request: NextRequest) {
       sb.from('questao_classificacoes').delete().eq('user_id', user.id),
       sb.from('lgpd_consentimentos').delete().eq('user_id', user.id),
       sb.from('notion_cache_blocos').delete().eq('block_id', `study_planner_u_${user.id}`),
+      deleteUserPlannerDataFromDedicatedTables(sb, user.id),
       purgePlannerUserSlice(user.id),
     ]);
 

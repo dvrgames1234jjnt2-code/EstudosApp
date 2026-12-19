@@ -5,6 +5,11 @@ import path from 'path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { verifyRequestSupabaseUser } from '@/lib/serverAuth';
 import {
+  loadUserBundleFromDedicatedTables,
+  saveUserBundleToDedicatedTables,
+  type TopicRenameHint,
+} from '@/lib/studyPlannerDb';
+import {
   addDaysToDateKey,
   advancePlanCycleState,
   deduplicateActiveDisciplineColors,
@@ -809,6 +814,66 @@ async function hydrateUserFromRemoteIfNeeded(
   try {
     const sb = getServerSupabase();
     if (!sb) return;
+
+    if (!store.disciplinesByUser) store.disciplinesByUser = {};
+    if (!store.plansByUser) store.plansByUser = {};
+    if (!store.activePlanIdByUser) store.activePlanIdByUser = {};
+    if (!store.activitiesByUser) store.activitiesByUser = {};
+    if (!store.questionLogsByUser) store.questionLogsByUser = {};
+    if (!store.questionSessionsByUser) store.questionSessionsByUser = {};
+
+    const applyRemoteBundle = (remote: {
+      entries?: Partial<StudyPlanEntry>[];
+      cycleConfig?: Partial<StudyCycleConfig>;
+      disciplines?: Partial<StudyDiscipline>[];
+      plans?: Partial<StudyPlan>[];
+      activePlanId?: string | null;
+      activities?: Partial<StudyActivityRecord>[];
+      questionLogs?: Partial<StudyQuestionLogItem>[];
+      questionSessions?: Partial<StudyQuestionSessionRecord>[];
+    }) => {
+      if (Array.isArray(remote.entries)) {
+        store.byUser[userId] = remote.entries.map((item) => sanitizeEntry(item, userId));
+      }
+      if (remote.cycleConfig) {
+        store.cycleByUser[userId] = sanitizeCycleConfig(remote.cycleConfig);
+      }
+      if (Array.isArray(remote.disciplines)) {
+        const sanitized = remote.disciplines.map((d) => sanitizeDiscipline(d));
+        store.disciplinesByUser![userId] = deduplicateActiveDisciplineColors(sanitized).disciplines;
+      }
+      if (Array.isArray(remote.plans)) {
+        store.plansByUser![userId] = remote.plans.map((p) => sanitizeStudyPlan(p));
+      }
+      if (remote.activePlanId !== undefined) {
+        store.activePlanIdByUser![userId] =
+          typeof remote.activePlanId === 'string' && remote.activePlanId ? remote.activePlanId : null;
+      }
+      if (Array.isArray(remote.activities)) {
+        store.activitiesByUser![userId] = sortActivities(
+          remote.activities.map((a) => sanitizeActivityRecord(a))
+        );
+      }
+      if (Array.isArray(remote.questionLogs)) {
+        store.questionLogsByUser![userId] = sortQuestionLogs(
+          remote.questionLogs.map((q) => sanitizeQuestionLogItem(q))
+        );
+      }
+      if (Array.isArray(remote.questionSessions)) {
+        store.questionSessionsByUser![userId] = sortQuestionSessions(
+          remote.questionSessions.map((s) => sanitizeQuestionSessionRecord(s))
+        );
+      }
+    };
+
+    // 1. Tenta carregar das tabelas dedicadas primeiro
+    const dedicatedRes = await loadUserBundleFromDedicatedTables(sb, userId);
+    if (dedicatedRes.status === 'ok') {
+      applyRemoteBundle(dedicatedRes.bundle);
+      return;
+    }
+
+    // 2. Fallback / migração automática a partir de notion_cache_blocos (legado)
     const { data, error } = await sb
       .from('notion_cache_blocos')
       .select('data_json')
@@ -821,55 +886,22 @@ async function hydrateUserFromRemoteIfNeeded(
       typeof data.data_json === 'string' ? JSON.parse(data.data_json) : data.data_json;
     if (!rawBundle || typeof rawBundle !== 'object') return;
 
-    const remote = rawBundle as {
-      entries?: Partial<StudyPlanEntry>[];
-      cycleConfig?: Partial<StudyCycleConfig>;
-      disciplines?: Partial<StudyDiscipline>[];
-      plans?: Partial<StudyPlan>[];
-      activePlanId?: string | null;
-      activities?: Partial<StudyActivityRecord>[];
-      questionLogs?: Partial<StudyQuestionLogItem>[];
-      questionSessions?: Partial<StudyQuestionSessionRecord>[];
-    };
+    applyRemoteBundle(
+      rawBundle as {
+        entries?: Partial<StudyPlanEntry>[];
+        cycleConfig?: Partial<StudyCycleConfig>;
+        disciplines?: Partial<StudyDiscipline>[];
+        plans?: Partial<StudyPlan>[];
+        activePlanId?: string | null;
+        activities?: Partial<StudyActivityRecord>[];
+        questionLogs?: Partial<StudyQuestionLogItem>[];
+        questionSessions?: Partial<StudyQuestionSessionRecord>[];
+      }
+    );
 
-    if (!store.disciplinesByUser) store.disciplinesByUser = {};
-    if (!store.plansByUser) store.plansByUser = {};
-    if (!store.activePlanIdByUser) store.activePlanIdByUser = {};
-    if (!store.activitiesByUser) store.activitiesByUser = {};
-    if (!store.questionLogsByUser) store.questionLogsByUser = {};
-    if (!store.questionSessionsByUser) store.questionSessionsByUser = {};
-
-    if (Array.isArray(remote.entries)) {
-      store.byUser[userId] = remote.entries.map((item) => sanitizeEntry(item, userId));
-    }
-    if (remote.cycleConfig) {
-      store.cycleByUser[userId] = sanitizeCycleConfig(remote.cycleConfig);
-    }
-    if (Array.isArray(remote.disciplines)) {
-      const sanitized = remote.disciplines.map((d) => sanitizeDiscipline(d));
-      store.disciplinesByUser[userId] = deduplicateActiveDisciplineColors(sanitized).disciplines;
-    }
-    if (Array.isArray(remote.plans)) {
-      store.plansByUser[userId] = remote.plans.map((p) => sanitizeStudyPlan(p));
-    }
-    if (remote.activePlanId !== undefined) {
-      store.activePlanIdByUser[userId] =
-        typeof remote.activePlanId === 'string' && remote.activePlanId ? remote.activePlanId : null;
-    }
-    if (Array.isArray(remote.activities)) {
-      store.activitiesByUser[userId] = sortActivities(
-        remote.activities.map((a) => sanitizeActivityRecord(a))
-      );
-    }
-    if (Array.isArray(remote.questionLogs)) {
-      store.questionLogsByUser[userId] = sortQuestionLogs(
-        remote.questionLogs.map((q) => sanitizeQuestionLogItem(q))
-      );
-    }
-    if (Array.isArray(remote.questionSessions)) {
-      store.questionSessionsByUser[userId] = sortQuestionSessions(
-        remote.questionSessions.map((s) => sanitizeQuestionSessionRecord(s))
-      );
+    // Se as tabelas dedicadas já existem mas estavam vazias para este usuário, migra agora
+    if (dedicatedRes.status === 'empty') {
+      await saveUserBundleToDedicatedTables(sb, userId, buildUserBundle(store, userId));
     }
   } catch {
     // ignore remote hydration failure
@@ -903,7 +935,11 @@ async function readStore(userId?: string): Promise<StudyPlannerStoreData> {
   return store;
 }
 
-async function writeStore(store: StudyPlannerStoreData, userId?: string): Promise<void> {
+async function writeStore(
+  store: StudyPlannerStoreData,
+  userId?: string,
+  renameHint?: TopicRenameHint
+): Promise<void> {
   globalForPlanner.__studyPlannerStore = store;
   const serialized = JSON.stringify(store, null, 2);
 
@@ -926,14 +962,19 @@ async function writeStore(store: StudyPlannerStoreData, userId?: string): Promis
       const sb = getServerSupabase();
       if (sb) {
         const bundle = buildUserBundle(store, userId);
-        await sb.from('notion_cache_blocos').upsert(
-          {
-            block_id: `study_planner_u_${userId}`,
-            data_json: bundle,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'block_id' }
-        );
+        // Grava exclusivamente nas tabelas dedicadas quando disponíveis
+        const dedicatedSave = await saveUserBundleToDedicatedTables(sb, userId, bundle, renameHint);
+        if (dedicatedSave.status === 'missing_tables') {
+          // Fallback temporário enquanto o SQL setup_study_planner_tables.sql não foi executado
+          await sb.from('notion_cache_blocos').upsert(
+            {
+              block_id: `study_planner_u_${userId}`,
+              data_json: bundle,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'block_id' }
+          );
+        }
       }
     } catch {
       // ignore remote sync error; memory + local cache remain valid
@@ -1864,7 +1905,12 @@ export async function POST(req: NextRequest) {
         })
       );
 
-      await writeStore(store, userId);
+      await writeStore(store, userId, {
+        disciplineId,
+        oldName: rawOldName,
+        newName: cleanNewName,
+        ...(rawParentTopicName ? { parentTopicName: rawParentTopicName } : {}),
+      });
       return NextResponse.json({
         discipline: updatedDiscipline,
         ...buildUserBundle(store, userId),
