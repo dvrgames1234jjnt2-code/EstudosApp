@@ -20,6 +20,7 @@ import {
 const CACHE_PREFIX = 'study_planner_entries_v1_';
 const CYCLE_PREFIX = 'study_planner_cycle_v1_';
 const TIMER_PREFIX = 'study_planner_active_timer_v1_';
+const TIMER_UPDATED_AT_PREFIX = 'study_planner_active_timer_updated_at_v1_';
 const PENDING_PREFIX = 'study_planner_pending_session_v1_';
 const DISCIPLINES_PREFIX = 'study_planner_disciplines_v1_';
 const PLANS_PREFIX = 'study_planner_plans_v1_';
@@ -152,6 +153,32 @@ export function savePendingCompletedSession(
   }
 }
 
+export function readTimerUpdatedAtCache(userId?: string | null): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(`${TIMER_UPDATED_AT_PREFIX}${safeUserKey(userId)}`) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveTimerUpdatedAtCache(
+  userId: string | null | undefined,
+  updatedAt: string | null
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const key = `${TIMER_UPDATED_AT_PREFIX}${safeUserKey(userId)}`;
+    if (!updatedAt) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, updatedAt);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export interface StudyPlannerBundle {
   entries: StudyPlanEntry[];
   cycleConfig: StudyCycleConfig;
@@ -161,12 +188,25 @@ export interface StudyPlannerBundle {
   activities?: StudyActivityRecord[];
   questionLogs?: StudyQuestionLogItem[];
   questionSessions?: StudyQuestionSessionRecord[];
+  activeTimer?: ActiveTimerState | null;
+  activeTimerUpdatedAt?: string | null;
+  pendingCompletion?: CompletedPendingSession | null;
+  timerSyncError?: string;
   discipline?: StudyDiscipline;
   plan?: StudyPlan;
   activity?: StudyActivityRecord;
   questionLog?: StudyQuestionLogItem;
   questionSession?: StudyQuestionSessionRecord;
   loadError?: string;
+}
+
+export interface TimerStateSyncResponse {
+  activeTimer: ActiveTimerState | null;
+  activeTimerUpdatedAt: string | null;
+  pendingCompletion: CompletedPendingSession | null;
+  timerColumnsMissing?: boolean;
+  timerSyncError?: string;
+  error?: string;
 }
 
 export function readDisciplinesCache(userId?: string | null): StudyDiscipline[] {
@@ -420,6 +460,29 @@ export async function fetchStudyPlannerBundle(
       });
     }
 
+    const serverTimerSyncError =
+      typeof data.timerSyncError === 'string' && data.timerSyncError
+        ? data.timerSyncError
+        : undefined;
+    const hasServerTimerFields =
+      !serverTimerSyncError &&
+      (data.activeTimer !== undefined ||
+        data.activeTimerUpdatedAt !== undefined ||
+        data.pendingCompletion !== undefined);
+    const serverActiveTimer = hasServerTimerFields ? data.activeTimer ?? null : undefined;
+    const serverActiveTimerUpdatedAt = hasServerTimerFields
+      ? data.activeTimerUpdatedAt ?? null
+      : undefined;
+    const serverPendingCompletion = hasServerTimerFields
+      ? data.pendingCompletion ?? null
+      : undefined;
+
+    if (hasServerTimerFields) {
+      saveActiveTimerState(uid, serverActiveTimer ?? null);
+      saveTimerUpdatedAtCache(uid, serverActiveTimerUpdatedAt ?? null);
+      savePendingCompletedSession(uid, serverPendingCompletion ?? null);
+    }
+
     const bundle: StudyPlannerBundle = {
       entries: serverEntries,
       cycleConfig: serverCycle,
@@ -429,6 +492,14 @@ export async function fetchStudyPlannerBundle(
       activities: serverActivities,
       questionLogs: serverQuestionLogs,
       questionSessions: serverQuestionSessions,
+      ...(hasServerTimerFields
+        ? {
+            activeTimer: serverActiveTimer ?? null,
+            activeTimerUpdatedAt: serverActiveTimerUpdatedAt ?? null,
+            pendingCompletion: serverPendingCompletion ?? null,
+          }
+        : {}),
+      ...(serverTimerSyncError ? { timerSyncError: serverTimerSyncError } : {}),
     };
     persistBundleCaches(uid, bundle);
     return bundle;
@@ -856,4 +927,80 @@ export async function apiDeleteQuestionSession(
     sessionId,
     deleteLogs,
   });
+}
+
+export async function apiFetchTimerState(
+  userId: string | null | undefined
+): Promise<TimerStateSyncResponse> {
+  const uid = safeUserKey(userId);
+  const headers = await getClientAuthHeaders();
+  const res = await fetch(
+    `/api/study-planner?userId=${encodeURIComponent(uid)}&timerOnly=1`,
+    { cache: 'no-store', headers }
+  );
+  const data = (await res.json().catch(() => ({}))) as Partial<TimerStateSyncResponse>;
+  if (!res.ok) {
+    throw new Error(
+      data.timerSyncError ||
+        data.error ||
+        `Erro ${res.status} ao sincronizar cronômetro na conta.`
+    );
+  }
+  const activeTimer = data.activeTimer ?? null;
+  const activeTimerUpdatedAt = data.activeTimerUpdatedAt ?? null;
+  const pendingCompletion = data.pendingCompletion ?? null;
+  saveActiveTimerState(uid, activeTimer);
+  saveTimerUpdatedAtCache(uid, activeTimerUpdatedAt);
+  savePendingCompletedSession(uid, pendingCompletion);
+  return {
+    activeTimer,
+    activeTimerUpdatedAt,
+    pendingCompletion,
+  };
+}
+
+export async function apiSaveTimerState(
+  userId: string | null | undefined,
+  payload: {
+    activeTimer?: ActiveTimerState | null;
+    pendingCompletion?: CompletedPendingSession | null;
+    updatedAt?: string;
+  }
+): Promise<TimerStateSyncResponse> {
+  const uid = safeUserKey(userId);
+  const headers = await getClientAuthHeaders({ 'Content-Type': 'application/json' });
+  const res = await fetch('/api/study-planner', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      userId: uid,
+      action: 'saveTimerState',
+      ...(Object.prototype.hasOwnProperty.call(payload, 'activeTimer')
+        ? { activeTimer: payload.activeTimer ?? null }
+        : {}),
+      ...(Object.prototype.hasOwnProperty.call(payload, 'pendingCompletion')
+        ? { pendingCompletion: payload.pendingCompletion ?? null }
+        : {}),
+      ...(payload.updatedAt ? { updatedAt: payload.updatedAt } : {}),
+    }),
+  });
+  const data = (await res.json().catch(() => ({}))) as Partial<TimerStateSyncResponse>;
+  if (!res.ok) {
+    throw new Error(
+      data.timerSyncError ||
+        data.error ||
+        `Erro ${res.status} ao salvar cronômetro na conta.`
+    );
+  }
+  const activeTimer = data.activeTimer ?? null;
+  const activeTimerUpdatedAt = data.activeTimerUpdatedAt ?? null;
+  const pendingCompletion = data.pendingCompletion ?? null;
+  saveActiveTimerState(uid, activeTimer);
+  saveTimerUpdatedAtCache(uid, activeTimerUpdatedAt);
+  savePendingCompletedSession(uid, pendingCompletion);
+  return {
+    activeTimer,
+    activeTimerUpdatedAt,
+    pendingCompletion,
+  };
 }

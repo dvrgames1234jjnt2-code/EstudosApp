@@ -76,10 +76,12 @@ import {
   apiDeleteQuestionLogAttempt,
   apiDeleteQuestionSession,
   apiDeleteStudyEntry,
+  apiFetchTimerState,
   apiLogQuestionAttempt,
   apiLogStudySession,
   apiSaveQuestionSession,
   apiSaveStudyCycleConfig,
+  apiSaveTimerState,
   apiUpdateActivityRecord,
   apiUpdateStudyEntry,
   fetchStudyPlannerBundle,
@@ -93,12 +95,14 @@ import {
   readQuestionSessionsCache,
   readStudyCycleCache,
   readStudyPlannerCache,
+  readTimerUpdatedAtCache,
   saveActivitiesCache,
   saveActiveTimerState,
   savePendingCompletedSession,
   saveQuestionLogsCache,
   saveQuestionSessionsCache,
   saveStudyCycleCache,
+  saveTimerUpdatedAtCache,
   type CreateStudyEntryInput,
 } from "../../services/studyPlannerClient";
 import FloatingQuestionCounter, {
@@ -331,6 +335,7 @@ export default function BancoPage() {
   const [cycleConfig, setCycleConfig] = useState<StudyCycleConfig>(DEFAULT_STUDY_CYCLE_CONFIG);
   const [loadingStudyEntries, setLoadingStudyEntries] = useState(false);
   const [plannerLoadError, setPlannerLoadError] = useState<string | null>(null);
+  const [timerSyncError, setTimerSyncError] = useState<string | null>(null);
   const [plannerDisciplines, setPlannerDisciplines] = useState<StudyDiscipline[]>([]);
   const [plannerPlans, setPlannerPlans] = useState<StudyPlan[]>([]);
   const [plannerActivePlanId, setPlannerActivePlanId] = useState<string | null>(null);
@@ -344,6 +349,11 @@ export default function BancoPage() {
   const plannerActivitiesRef = useRef<StudyActivityRecord[]>(plannerActivities);
   const questionLogsRef = useRef<StudyQuestionLogItem[]>(questionLogs);
   const activeTimerRef = useRef<ActiveTimerState | null>(activeTimer);
+  const pendingCompletionRef = useRef<CompletedPendingSession | null>(pendingCompletion);
+  const timerUpdatedAtRef = useRef<string | null>(null);
+  const timerSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const inFlightTimerSavesRef = useRef<number>(0);
+  const lastTimerPollRef = useRef<number>(0);
   const recordLiveTimerQuestionAnswerRef = useRef<
     ((input: { isCorrect: boolean; disciplineHint?: string; topicHint?: string }) => Promise<void>) | null
   >(null);
@@ -356,6 +366,9 @@ export default function BancoPage() {
   useEffect(() => {
     activeTimerRef.current = activeTimer;
   }, [activeTimer]);
+  useEffect(() => {
+    pendingCompletionRef.current = pendingCompletion;
+  }, [pendingCompletion]);
   const [simuladosConfig, setSimuladosConfig] = useState<SimuladosConfig>(DEFAULT_SIMULADOS_CONFIG);
   const [answerNotice, setAnswerNotice] = useState<{ text: string; tone: "success" | "warning" | "error" } | null>(null);
   const answerNoticeTimerRef = useRef<number | null>(null);
@@ -503,6 +516,101 @@ export default function BancoPage() {
     }
   }, []);
 
+  const queueTimerSyncToAccount = useCallback(
+    (payload: {
+      activeTimer?: ActiveTimerState | null;
+      pendingCompletion?: CompletedPendingSession | null;
+      updatedAt?: string;
+    }) => {
+      const targetUser = plannerUserKey;
+      inFlightTimerSavesRef.current += 1;
+      const run = async () => {
+        try {
+          const synced = await apiSaveTimerState(targetUser, payload);
+          setTimerSyncError(null);
+          const remoteMs = synced.activeTimerUpdatedAt
+            ? Date.parse(synced.activeTimerUpdatedAt)
+            : NaN;
+          const localMs = timerUpdatedAtRef.current
+            ? Date.parse(timerUpdatedAtRef.current)
+            : NaN;
+          if (
+            inFlightTimerSavesRef.current <= 1 &&
+            synced.activeTimerUpdatedAt &&
+            !Number.isNaN(remoteMs) &&
+            (Number.isNaN(localMs) || remoteMs > localMs)
+          ) {
+            timerUpdatedAtRef.current = synced.activeTimerUpdatedAt;
+            activeTimerRef.current = synced.activeTimer;
+            setActiveTimer(synced.activeTimer);
+            pendingCompletionRef.current = synced.pendingCompletion;
+            setPendingCompletion(synced.pendingCompletion);
+          } else if (
+            synced.activeTimerUpdatedAt &&
+            !timerUpdatedAtRef.current
+          ) {
+            timerUpdatedAtRef.current = synced.activeTimerUpdatedAt;
+          }
+        } catch (err) {
+          setTimerSyncError(
+            err instanceof Error
+              ? err.message
+              : "Não foi possível sincronizar o cronômetro na sua conta."
+          );
+        } finally {
+          inFlightTimerSavesRef.current = Math.max(0, inFlightTimerSavesRef.current - 1);
+        }
+      };
+      const nextChain = timerSaveQueueRef.current.then(run, run);
+      timerSaveQueueRef.current = nextChain;
+    },
+    [plannerUserKey]
+  );
+
+  const persistActiveTimer = useCallback(
+    (nextTimer: ActiveTimerState | null) => {
+      const nowIso = new Date().toISOString();
+      const stamped = nextTimer ? { ...nextTimer, updatedAt: nowIso } : null;
+      activeTimerRef.current = stamped;
+      timerUpdatedAtRef.current = nowIso;
+      setActiveTimer(stamped);
+      saveActiveTimerState(plannerUserKey, stamped);
+      saveTimerUpdatedAtCache(plannerUserKey, nowIso);
+      queueTimerSyncToAccount({ activeTimer: stamped, updatedAt: nowIso });
+    },
+    [plannerUserKey, queueTimerSyncToAccount]
+  );
+
+  const persistPendingCompletion = useCallback(
+    (nextPending: CompletedPendingSession | null) => {
+      pendingCompletionRef.current = nextPending;
+      setPendingCompletion(nextPending);
+      savePendingCompletedSession(plannerUserKey, nextPending);
+      queueTimerSyncToAccount({ pendingCompletion: nextPending });
+    },
+    [plannerUserKey, queueTimerSyncToAccount]
+  );
+
+  const persistTimerCompletion = useCallback(
+    (nextPending: CompletedPendingSession) => {
+      const nowIso = new Date().toISOString();
+      activeTimerRef.current = null;
+      timerUpdatedAtRef.current = nowIso;
+      pendingCompletionRef.current = nextPending;
+      setActiveTimer(null);
+      saveActiveTimerState(plannerUserKey, null);
+      saveTimerUpdatedAtCache(plannerUserKey, nowIso);
+      setPendingCompletion(nextPending);
+      savePendingCompletedSession(plannerUserKey, nextPending);
+      queueTimerSyncToAccount({
+        activeTimer: null,
+        pendingCompletion: nextPending,
+        updatedAt: nowIso,
+      });
+    },
+    [plannerUserKey, queueTimerSyncToAccount]
+  );
+
   useEffect(() => {
     let cancelled = false;
     fetchStudyPlannerBundle(plannerUserKey).then((bundle) => {
@@ -510,6 +618,7 @@ export default function BancoPage() {
       setStudyEntries(bundle.entries);
       setCycleConfig(bundle.cycleConfig);
       setPlannerLoadError(bundle.loadError ?? null);
+      setTimerSyncError(bundle.timerSyncError ?? null);
       setPlannerDisciplines(
         Array.isArray(bundle.disciplines)
           ? bundle.disciplines
@@ -538,16 +647,104 @@ export default function BancoPage() {
           ? bundle.questionSessions
           : readQuestionSessionsCache(plannerUserKey)
       );
-      const restoredTimer = readActiveTimerState(plannerUserKey);
+
+      const hasServerTimer =
+        !bundle.loadError &&
+        !bundle.timerSyncError &&
+        (bundle.activeTimer !== undefined ||
+          bundle.activeTimerUpdatedAt !== undefined ||
+          bundle.pendingCompletion !== undefined);
+
+      const restoredTimer = hasServerTimer
+        ? bundle.activeTimer ?? null
+        : readActiveTimerState(plannerUserKey);
+      const restoredUpdatedAt = hasServerTimer
+        ? bundle.activeTimerUpdatedAt ?? null
+        : readTimerUpdatedAtCache(plannerUserKey);
+      const restoredPending = hasServerTimer
+        ? bundle.pendingCompletion ?? null
+        : readPendingCompletedSession(plannerUserKey);
+
+      activeTimerRef.current = restoredTimer;
+      timerUpdatedAtRef.current = restoredUpdatedAt;
+      pendingCompletionRef.current = restoredPending;
       setActiveTimer(restoredTimer);
       if (restoredTimer && !restoredTimer.isPaused) {
         setCounterViewMode((prev) => (prev === "collapsed" ? "compact" : prev));
       }
-      setPendingCompletion(readPendingCompletedSession(plannerUserKey));
+      setPendingCompletion(restoredPending);
       setLoadingStudyEntries(false);
     });
     return () => {
       cancelled = true;
+    };
+  }, [plannerUserKey]);
+
+  // Sincronização automática do cronômetro entre PC e celular ao voltar para a aba / foco
+  useEffect(() => {
+    if (plannerUserKey === "guest") return;
+    let cancelled = false;
+    const pollRemoteTimer = () => {
+      if (cancelled) return;
+      if (document.visibilityState !== "visible") return;
+      if (inFlightTimerSavesRef.current > 0) return;
+      const now = Date.now();
+      if (now - lastTimerPollRef.current < 2500) return;
+      lastTimerPollRef.current = now;
+
+      void apiFetchTimerState(plannerUserKey)
+        .then((remote) => {
+          if (cancelled || inFlightTimerSavesRef.current > 0) return;
+          setTimerSyncError(null);
+          const remoteMs = remote.activeTimerUpdatedAt
+            ? Date.parse(remote.activeTimerUpdatedAt)
+            : NaN;
+          const localMs = timerUpdatedAtRef.current
+            ? Date.parse(timerUpdatedAtRef.current)
+            : NaN;
+          const remoteIsNewer =
+            !Number.isNaN(remoteMs) && (Number.isNaN(localMs) || remoteMs > localMs);
+          const localTimerId = activeTimerRef.current?.sessionId ?? null;
+          const remoteTimerId = remote.activeTimer?.sessionId ?? null;
+          const shouldApplyTimer =
+            remoteIsNewer ||
+            (Number.isNaN(localMs) && localTimerId !== remoteTimerId) ||
+            (localTimerId !== null && remoteTimerId === null && remote.activeTimerUpdatedAt !== null);
+
+          if (shouldApplyTimer) {
+            activeTimerRef.current = remote.activeTimer;
+            timerUpdatedAtRef.current = remote.activeTimerUpdatedAt;
+            setActiveTimer(remote.activeTimer);
+            if (remote.activeTimer && !remote.activeTimer.isPaused) {
+              setCounterViewMode((prev) => (prev === "collapsed" ? "compact" : prev));
+            }
+          }
+
+          const localPendingId = pendingCompletionRef.current?.session.id ?? null;
+          const remotePendingId = remote.pendingCompletion?.session.id ?? null;
+          if (localPendingId !== remotePendingId) {
+            pendingCompletionRef.current = remote.pendingCompletion;
+            setPendingCompletion(remote.pendingCompletion);
+          }
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setTimerSyncError(
+            err instanceof Error
+              ? err.message
+              : "Não foi possível atualizar o cronômetro da sua conta."
+          );
+        });
+    };
+
+    window.addEventListener("focus", pollRemoteTimer);
+    window.addEventListener("online", pollRemoteTimer);
+    document.addEventListener("visibilitychange", pollRemoteTimer);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", pollRemoteTimer);
+      window.removeEventListener("online", pollRemoteTimer);
+      document.removeEventListener("visibilitychange", pollRemoteTimer);
     };
   }, [plannerUserKey]);
 
@@ -599,8 +796,7 @@ export default function BancoPage() {
                 },
               ],
         };
-        setActiveTimer(nextTimer);
-        saveActiveTimerState(plannerUserKey, nextTimer);
+        persistActiveTimer(nextTimer);
       } else if (
         activeTimer.mode === "countdown" &&
         metrics.isPhaseFinished &&
@@ -611,7 +807,7 @@ export default function BancoPage() {
       }
     }, 1000);
     return () => window.clearInterval(intervalId);
-  }, [activeTimer, plannerUserKey, playSoftTimerChime]);
+  }, [activeTimer, persistActiveTimer, playSoftTimerChime]);
 
   const handleStartIntelligentTimer = useCallback(
     (opts: StartIntelligentTimerOptions) => {
@@ -654,23 +850,32 @@ export default function BancoPage() {
         pauses: [],
         accumulatedPauseSeconds: 0,
         targetSeconds: Math.max(60, Math.round((opts.targetMinutes || 50) * 60)),
-        pomodoroFocusMinutes: Math.max(5, Math.round(opts.pomodoroFocusMinutes || 25)),
-        pomodoroShortBreakMinutes: Math.max(1, Math.round(opts.pomodoroShortBreakMinutes || 5)),
-        pomodoroLongBreakMinutes: Math.max(5, Math.round(opts.pomodoroLongBreakMinutes || 15)),
-        pomodoroCyclesBeforeLongBreak: Math.max(1, Math.round(opts.pomodoroCyclesBeforeLongBreak || 4)),
+        pomodoroFocusMinutes: Math.max(1, Math.min(180, Math.round(opts.pomodoroFocusMinutes || 25))),
+        pomodoroShortBreakMinutes: Math.max(
+          1,
+          Math.min(60, Math.round(opts.pomodoroShortBreakMinutes || 5))
+        ),
+        pomodoroLongBreakMinutes: Math.max(
+          1,
+          Math.min(120, Math.round(opts.pomodoroLongBreakMinutes || 15))
+        ),
+        pomodoroCyclesBeforeLongBreak: Math.max(
+          1,
+          Math.min(12, Math.round(opts.pomodoroCyclesBeforeLongBreak || 4))
+        ),
         pomodoroPhase: "focus",
         pomodoroPhaseStartedAt: nowIso,
         pomodoroPhaseAccumulatedPauseSeconds: 0,
         pomodoroCyclesCompleted: 0,
         soundEnabled: opts.soundEnabled,
         autoStartBreaks: opts.autoStartBreaks,
+        updatedAt: nowIso,
       };
-      setActiveTimer(timer);
-      saveActiveTimerState(plannerUserKey, timer);
+      persistActiveTimer(timer);
       // Ativa sutilmente o contador rápido de questões vinculado à disciplina/tópico do cronômetro
       setCounterViewMode((prev) => (prev === "expanded" ? "expanded" : "compact"));
     },
-    [plannerUserKey]
+    [persistActiveTimer]
   );
 
   const handleLinkActiveTimerToActivity = useCallback(
@@ -734,335 +939,374 @@ export default function BancoPage() {
         }
       }
 
-      setActiveTimer((prev) => {
-        if (!prev) return prev;
-        const nowMs = Date.now();
-        const nowIso = new Date(nowMs).toISOString();
-        const flushedTopics = computeLiveTopicSeconds(prev, nowMs);
+      const prev = activeTimerRef.current;
+      if (!prev) return;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const flushedTopics = computeLiveTopicSeconds(prev, nowMs);
 
-        let nextTopicItems = prev.topicItems;
-        let nextTopicTracked = flushedTopics;
-        let nextActiveTopic = prev.activeTopic ?? null;
+      let nextTopicItems = prev.topicItems;
+      let nextTopicTracked = flushedTopics;
+      let nextActiveTopic = prev.activeTopic ?? null;
 
-        if (link.topicItems !== undefined) {
-          const incoming = normalizeTopicNames(link.topicItems);
-          nextTopicItems = incoming.length > 0 ? incoming : undefined;
-          const mergedMap: Record<string, number> = {};
-          for (const item of incoming) {
-            const existingKey = Object.keys(flushedTopics).find(
-              (k) => k.toLowerCase() === item.toLowerCase()
-            );
-            mergedMap[item] = existingKey ? flushedTopics[existingKey] : 0;
-          }
-          nextTopicTracked = mergedMap;
-          if (incoming.length > 0) {
-            const keepActive = incoming.find(
-              (t) => nextActiveTopic && t.toLowerCase() === nextActiveTopic.toLowerCase()
-            );
-            nextActiveTopic = keepActive ?? incoming[0];
-          } else {
-            nextActiveTopic = null;
-          }
-        } else if (link.subjectTitle && (!prev.topicItems || prev.topicItems.length === 0)) {
-          const single = link.subjectTitle.trim();
-          if (single) {
-            nextTopicItems = [single];
-            nextTopicTracked = { [single]: 0 };
-            nextActiveTopic = single;
-          }
+      if (link.topicItems !== undefined) {
+        const incoming = normalizeTopicNames(link.topicItems);
+        nextTopicItems = incoming.length > 0 ? incoming : undefined;
+        const mergedMap: Record<string, number> = {};
+        for (const item of incoming) {
+          const existingKey = Object.keys(flushedTopics).find(
+            (k) => k.toLowerCase() === item.toLowerCase()
+          );
+          mergedMap[item] = existingKey ? flushedTopics[existingKey] : 0;
         }
+        nextTopicTracked = mergedMap;
+        if (incoming.length > 0) {
+          const keepActive = incoming.find(
+            (t) => nextActiveTopic && t.toLowerCase() === nextActiveTopic.toLowerCase()
+          );
+          nextActiveTopic = keepActive ?? incoming[0];
+        } else {
+          nextActiveTopic = null;
+        }
+      } else if (link.subjectTitle && (!prev.topicItems || prev.topicItems.length === 0)) {
+        const single = link.subjectTitle.trim();
+        if (single) {
+          nextTopicItems = [single];
+          nextTopicTracked = { [single]: 0 };
+          nextActiveTopic = single;
+        }
+      }
 
-        const next: ActiveTimerState = {
-          ...prev,
-          entryId: link.activityId ? null : prev.entryId,
-          activityId: link.activityId,
-          disciplineId: link.disciplineId !== undefined ? link.disciplineId : prev.disciplineId,
-          planId: link.planId !== undefined ? link.planId : prev.planId,
-          blockType: link.blockType !== undefined ? link.blockType : prev.blockType,
-          discipline: link.discipline !== undefined ? link.discipline : prev.discipline,
-          subjectTitle:
-            nextTopicItems && nextTopicItems.length > 0
-              ? formatTopicsPackageTitle(nextTopicItems)
-              : link.subjectTitle !== undefined
-              ? link.subjectTitle
-              : prev.subjectTitle,
-          topicItems: nextTopicItems,
-          activeTopic: nextActiveTopic,
-          topicTrackedSeconds:
-            nextTopicItems && nextTopicItems.length > 0 ? nextTopicTracked : prev.topicTrackedSeconds,
-          activeTopicStartedAt:
-            !prev.isPaused && nextActiveTopic ? nowIso : null,
-          actionType: link.actionType !== undefined ? link.actionType : prev.actionType,
-        };
-        saveActiveTimerState(plannerUserKey, next);
-        return next;
-      });
+      const next: ActiveTimerState = {
+        ...prev,
+        entryId: link.activityId ? null : prev.entryId,
+        activityId: link.activityId,
+        disciplineId: link.disciplineId !== undefined ? link.disciplineId : prev.disciplineId,
+        planId: link.planId !== undefined ? link.planId : prev.planId,
+        blockType: link.blockType !== undefined ? link.blockType : prev.blockType,
+        discipline: link.discipline !== undefined ? link.discipline : prev.discipline,
+        subjectTitle:
+          nextTopicItems && nextTopicItems.length > 0
+            ? formatTopicsPackageTitle(nextTopicItems)
+            : link.subjectTitle !== undefined
+            ? link.subjectTitle
+            : prev.subjectTitle,
+        topicItems: nextTopicItems,
+        activeTopic: nextActiveTopic,
+        topicTrackedSeconds:
+          nextTopicItems && nextTopicItems.length > 0 ? nextTopicTracked : prev.topicTrackedSeconds,
+        activeTopicStartedAt: !prev.isPaused && nextActiveTopic ? nowIso : null,
+        actionType: link.actionType !== undefined ? link.actionType : prev.actionType,
+      };
+      persistActiveTimer(next);
     },
-    [plannerUserKey]
+    [persistActiveTimer, plannerUserKey]
   );
 
   const handleSwitchTimerTopic = useCallback(
     (topicName: string) => {
       const clean = topicName.trim();
-      if (!clean) return;
-      setActiveTimer((prev) => {
-        if (!prev) return prev;
-        const nowMs = Date.now();
-        const nowIso = new Date(nowMs).toISOString();
-        const flushed = computeLiveTopicSeconds(prev, nowMs);
-        const existingTopics = normalizeTopicNames([
-          ...(prev.topicItems ?? []),
-          ...Object.keys(flushed),
-        ]);
-        const matched = existingTopics.find(
-          (t) => t.toLowerCase() === clean.toLowerCase()
-        );
-        const canonical = matched ?? clean;
-        const nextTopicItems = matched ? existingTopics : [...existingTopics, canonical];
-        if (flushed[canonical] === undefined) {
-          flushed[canonical] = 0;
-        }
-        const next: ActiveTimerState = {
-          ...prev,
-          topicItems: nextTopicItems,
-          activeTopic: canonical,
-          topicTrackedSeconds: flushed,
-          activeTopicStartedAt: prev.isPaused ? null : nowIso,
-          subjectTitle: formatTopicsPackageTitle(nextTopicItems),
-        };
-        saveActiveTimerState(plannerUserKey, next);
-        return next;
-      });
+      const prev = activeTimerRef.current;
+      if (!clean || !prev) return;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const flushed = computeLiveTopicSeconds(prev, nowMs);
+      const existingTopics = normalizeTopicNames([
+        ...(prev.topicItems ?? []),
+        ...Object.keys(flushed),
+      ]);
+      const matched = existingTopics.find(
+        (t) => t.toLowerCase() === clean.toLowerCase()
+      );
+      const canonical = matched ?? clean;
+      const nextTopicItems = matched ? existingTopics : [...existingTopics, canonical];
+      if (flushed[canonical] === undefined) {
+        flushed[canonical] = 0;
+      }
+      const next: ActiveTimerState = {
+        ...prev,
+        topicItems: nextTopicItems,
+        activeTopic: canonical,
+        topicTrackedSeconds: flushed,
+        activeTopicStartedAt: prev.isPaused ? null : nowIso,
+        subjectTitle: formatTopicsPackageTitle(nextTopicItems),
+      };
+      persistActiveTimer(next);
     },
-    [plannerUserKey]
+    [persistActiveTimer]
   );
 
   const handleAddTimerTopic = useCallback(
     (topicName: string, switchNow = false) => {
       const clean = topicName.trim();
-      if (!clean) return;
-      setActiveTimer((prev) => {
-        if (!prev) return prev;
-        const nowMs = Date.now();
-        const nowIso = new Date(nowMs).toISOString();
-        const flushed = computeLiveTopicSeconds(prev, nowMs);
-        const existingTopics = normalizeTopicNames([
-          ...(prev.topicItems ?? (prev.subjectTitle ? [prev.subjectTitle] : [])),
-          ...Object.keys(flushed),
-        ]);
-        const matched = existingTopics.find(
-          (t) => t.toLowerCase() === clean.toLowerCase()
-        );
-        const canonical = matched ?? clean;
-        const nextTopicItems = matched ? existingTopics : [...existingTopics, canonical];
-        if (flushed[canonical] === undefined) {
-          flushed[canonical] = 0;
-        }
-        const shouldSwitch = switchNow || !prev.activeTopic;
-        const nextActive = shouldSwitch ? canonical : prev.activeTopic;
-        const next: ActiveTimerState = {
-          ...prev,
-          topicItems: nextTopicItems,
-          activeTopic: nextActive,
-          topicTrackedSeconds: flushed,
-          activeTopicStartedAt: prev.isPaused ? null : nowIso,
-          subjectTitle: formatTopicsPackageTitle(nextTopicItems),
-        };
-        saveActiveTimerState(plannerUserKey, next);
-        return next;
-      });
+      const prev = activeTimerRef.current;
+      if (!clean || !prev) return;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const flushed = computeLiveTopicSeconds(prev, nowMs);
+      const existingTopics = normalizeTopicNames([
+        ...(prev.topicItems ?? (prev.subjectTitle ? [prev.subjectTitle] : [])),
+        ...Object.keys(flushed),
+      ]);
+      const matched = existingTopics.find(
+        (t) => t.toLowerCase() === clean.toLowerCase()
+      );
+      const canonical = matched ?? clean;
+      const nextTopicItems = matched ? existingTopics : [...existingTopics, canonical];
+      if (flushed[canonical] === undefined) {
+        flushed[canonical] = 0;
+      }
+      const shouldSwitch = switchNow || !prev.activeTopic;
+      const nextActive = shouldSwitch ? canonical : prev.activeTopic;
+      const next: ActiveTimerState = {
+        ...prev,
+        topicItems: nextTopicItems,
+        activeTopic: nextActive,
+        topicTrackedSeconds: flushed,
+        activeTopicStartedAt: prev.isPaused ? null : nowIso,
+        subjectTitle: formatTopicsPackageTitle(nextTopicItems),
+      };
+      persistActiveTimer(next);
     },
-    [plannerUserKey]
+    [persistActiveTimer]
   );
 
   const handleRemoveTimerTopic = useCallback(
     (topicName: string) => {
       const targetKey = topicName.trim().toLowerCase();
-      if (!targetKey) return;
-      setActiveTimer((prev) => {
-        if (!prev) return prev;
-        const nowMs = Date.now();
-        const nowIso = new Date(nowMs).toISOString();
-        const flushed = computeLiveTopicSeconds(prev, nowMs);
-        const remainingTopics = (prev.topicItems ?? []).filter(
-          (t) => t.trim().toLowerCase() !== targetKey
-        );
-        const nextTracked: Record<string, number> = {};
-        for (const t of remainingTopics) {
-          nextTracked[t] = flushed[t] ?? 0;
-        }
-        const wasActive = prev.activeTopic?.trim().toLowerCase() === targetKey;
-        const nextActive = wasActive
-          ? remainingTopics[0] ?? null
-          : prev.activeTopic ?? null;
-        const next: ActiveTimerState = {
-          ...prev,
-          topicItems: remainingTopics.length > 0 ? remainingTopics : undefined,
-          activeTopic: nextActive,
-          topicTrackedSeconds: remainingTopics.length > 0 ? nextTracked : undefined,
-          activeTopicStartedAt: !prev.isPaused && nextActive ? nowIso : null,
-          subjectTitle:
-            remainingTopics.length > 0
-              ? formatTopicsPackageTitle(remainingTopics)
-              : undefined,
-        };
-        saveActiveTimerState(plannerUserKey, next);
-        return next;
-      });
+      const prev = activeTimerRef.current;
+      if (!targetKey || !prev) return;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const flushed = computeLiveTopicSeconds(prev, nowMs);
+      const remainingTopics = (prev.topicItems ?? []).filter(
+        (t) => t.trim().toLowerCase() !== targetKey
+      );
+      const nextTracked: Record<string, number> = {};
+      for (const t of remainingTopics) {
+        nextTracked[t] = flushed[t] ?? 0;
+      }
+      const wasActive = prev.activeTopic?.trim().toLowerCase() === targetKey;
+      const nextActive = wasActive
+        ? remainingTopics[0] ?? null
+        : prev.activeTopic ?? null;
+      const next: ActiveTimerState = {
+        ...prev,
+        topicItems: remainingTopics.length > 0 ? remainingTopics : undefined,
+        activeTopic: nextActive,
+        topicTrackedSeconds: remainingTopics.length > 0 ? nextTracked : undefined,
+        activeTopicStartedAt: !prev.isPaused && nextActive ? nowIso : null,
+        subjectTitle:
+          remainingTopics.length > 0
+            ? formatTopicsPackageTitle(remainingTopics)
+            : undefined,
+      };
+      persistActiveTimer(next);
     },
-    [plannerUserKey]
+    [persistActiveTimer]
   );
 
   const handlePauseStudyTimer = useCallback(
     (reason?: string) => {
-      setActiveTimer((prev) => {
-        if (!prev || prev.isPaused) return prev;
-        const nowMs = Date.now();
-        const nowIso = new Date(nowMs).toISOString();
-        const finalReason = (reason ?? "").trim() || "Pausa manual";
-        const flushed = computeLiveTopicSeconds(prev, nowMs);
-        const next: ActiveTimerState = {
-          ...prev,
-          isPaused: true,
-          currentPauseStartedAt: nowIso,
-          currentPauseReason: finalReason,
-          currentPauseKind: "manual",
-          topicTrackedSeconds:
-            Object.keys(flushed).length > 0 ? flushed : prev.topicTrackedSeconds,
-          activeTopicStartedAt: null,
-          pauses: [
-            ...prev.pauses,
-            {
-              pausedAt: nowIso,
-              resumedAt: null,
-              reason: finalReason,
-              kind: "manual",
-            },
-          ],
-        };
-        saveActiveTimerState(plannerUserKey, next);
-        return next;
-      });
+      const prev = activeTimerRef.current;
+      if (!prev || prev.isPaused) return;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const finalReason = (reason ?? "").trim() || "Pausa manual";
+      const flushed = computeLiveTopicSeconds(prev, nowMs);
+      const next: ActiveTimerState = {
+        ...prev,
+        isPaused: true,
+        currentPauseStartedAt: nowIso,
+        currentPauseReason: finalReason,
+        currentPauseKind: "manual",
+        topicTrackedSeconds:
+          Object.keys(flushed).length > 0 ? flushed : prev.topicTrackedSeconds,
+        activeTopicStartedAt: null,
+        pauses: [
+          ...prev.pauses,
+          {
+            pausedAt: nowIso,
+            resumedAt: null,
+            reason: finalReason,
+            kind: "manual",
+          },
+        ],
+      };
+      persistActiveTimer(next);
     },
-    [plannerUserKey]
+    [persistActiveTimer]
   );
 
   const handleResumeStudyTimer = useCallback(() => {
-    setActiveTimer((prev) => {
-      if (!prev || !prev.isPaused) return prev;
-      const nowIso = new Date().toISOString();
-      const pauseDeltaSec = prev.currentPauseStartedAt
-        ? Math.max(0, Math.floor((Date.now() - Date.parse(prev.currentPauseStartedAt)) / 1000))
-        : 0;
-      const updatedPauses = prev.pauses.map((p, idx) =>
-        idx === prev.pauses.length - 1 && !p.resumedAt ? { ...p, resumedAt: nowIso } : p
-      );
-      const activeTopicName = prev.activeTopic || prev.topicItems?.[0] || null;
-      const next: ActiveTimerState = {
-        ...prev,
-        isPaused: false,
-        currentPauseStartedAt: null,
-        currentPauseReason: undefined,
-        currentPauseKind: undefined,
-        activeTopic: activeTopicName,
-        activeTopicStartedAt: activeTopicName ? nowIso : null,
-        accumulatedPauseSeconds: (prev.accumulatedPauseSeconds || 0) + pauseDeltaSec,
-        pomodoroPhaseAccumulatedPauseSeconds:
-          (prev.pomodoroPhaseAccumulatedPauseSeconds || 0) + pauseDeltaSec,
-        pauses: updatedPauses,
-      };
-      saveActiveTimerState(plannerUserKey, next);
-      return next;
-    });
-  }, [plannerUserKey]);
+    const prev = activeTimerRef.current;
+    if (!prev || !prev.isPaused) return;
+    const nowIso = new Date().toISOString();
+    const pauseDeltaSec = prev.currentPauseStartedAt
+      ? Math.max(0, Math.floor((Date.now() - Date.parse(prev.currentPauseStartedAt)) / 1000))
+      : 0;
+    const updatedPauses = prev.pauses.map((p, idx) =>
+      idx === prev.pauses.length - 1 && !p.resumedAt ? { ...p, resumedAt: nowIso } : p
+    );
+    const activeTopicName = prev.activeTopic || prev.topicItems?.[0] || null;
+    const next: ActiveTimerState = {
+      ...prev,
+      isPaused: false,
+      currentPauseStartedAt: null,
+      currentPauseReason: undefined,
+      currentPauseKind: undefined,
+      activeTopic: activeTopicName,
+      activeTopicStartedAt: activeTopicName ? nowIso : null,
+      accumulatedPauseSeconds: (prev.accumulatedPauseSeconds || 0) + pauseDeltaSec,
+      pomodoroPhaseAccumulatedPauseSeconds:
+        (prev.pomodoroPhaseAccumulatedPauseSeconds || 0) + pauseDeltaSec,
+      pauses: updatedPauses,
+    };
+    persistActiveTimer(next);
+  }, [persistActiveTimer]);
 
   const handleAdvancePomodoroPhase = useCallback(() => {
-    setActiveTimer((prev) => {
-      if (!prev) return prev;
-      const nowMs = Date.now();
-      const nowIso = new Date(nowMs).toISOString();
-      const flushed = computeLiveTopicSeconds(prev, nowMs);
-      const pauseDeltaSec =
-        prev.isPaused && prev.currentPauseStartedAt
-          ? Math.max(0, Math.floor((nowMs - Date.parse(prev.currentPauseStartedAt)) / 1000))
-          : 0;
-      const updatedPauses = prev.isPaused
-        ? prev.pauses.map((p, idx) =>
-            idx === prev.pauses.length - 1 && !p.resumedAt ? { ...p, resumedAt: nowIso } : p
-          )
-        : prev.pauses;
-      const wasFocus = prev.pomodoroPhase === "focus";
-      const nextCycles = wasFocus
-        ? (prev.pomodoroCyclesCompleted || 0) + 1
-        : prev.pomodoroCyclesCompleted || 0;
-      let nextPhase: PomodoroPhase = "focus";
-      if (wasFocus) {
-        const everyN = Math.max(1, prev.pomodoroCyclesBeforeLongBreak || 4);
-        nextPhase = nextCycles % everyN === 0 ? "long_break" : "short_break";
-      }
-      const next: ActiveTimerState = {
-        ...prev,
-        isPaused: false,
-        currentPauseStartedAt: null,
-        currentPauseReason: undefined,
-        currentPauseKind: undefined,
-        topicTrackedSeconds:
-          Object.keys(flushed).length > 0 ? flushed : prev.topicTrackedSeconds,
-        activeTopicStartedAt: prev.activeTopic ? nowIso : null,
-        accumulatedPauseSeconds: (prev.accumulatedPauseSeconds || 0) + pauseDeltaSec,
-        pauses: updatedPauses,
-        pomodoroPhase: nextPhase,
-        pomodoroPhaseStartedAt: nowIso,
-        pomodoroPhaseAccumulatedPauseSeconds: 0,
-        pomodoroCyclesCompleted: nextCycles,
-      };
-      saveActiveTimerState(plannerUserKey, next);
-      return next;
-    });
-  }, [plannerUserKey]);
+    const prev = activeTimerRef.current;
+    if (!prev) return;
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const flushed = computeLiveTopicSeconds(prev, nowMs);
+    const pauseDeltaSec =
+      prev.isPaused && prev.currentPauseStartedAt
+        ? Math.max(0, Math.floor((nowMs - Date.parse(prev.currentPauseStartedAt)) / 1000))
+        : 0;
+    const updatedPauses = prev.isPaused
+      ? prev.pauses.map((p, idx) =>
+          idx === prev.pauses.length - 1 && !p.resumedAt ? { ...p, resumedAt: nowIso } : p
+        )
+      : prev.pauses;
+    const wasFocus = prev.pomodoroPhase === "focus";
+    const nextCycles = wasFocus
+      ? (prev.pomodoroCyclesCompleted || 0) + 1
+      : prev.pomodoroCyclesCompleted || 0;
+    let nextPhase: PomodoroPhase = "focus";
+    if (wasFocus) {
+      const everyN = Math.max(1, prev.pomodoroCyclesBeforeLongBreak || 4);
+      nextPhase = nextCycles % everyN === 0 ? "long_break" : "short_break";
+    }
+    const next: ActiveTimerState = {
+      ...prev,
+      isPaused: false,
+      currentPauseStartedAt: null,
+      currentPauseReason: undefined,
+      currentPauseKind: undefined,
+      topicTrackedSeconds:
+        Object.keys(flushed).length > 0 ? flushed : prev.topicTrackedSeconds,
+      activeTopicStartedAt: prev.activeTopic ? nowIso : null,
+      accumulatedPauseSeconds: (prev.accumulatedPauseSeconds || 0) + pauseDeltaSec,
+      pauses: updatedPauses,
+      pomodoroPhase: nextPhase,
+      pomodoroPhaseStartedAt: nowIso,
+      pomodoroPhaseAccumulatedPauseSeconds: 0,
+      pomodoroCyclesCompleted: nextCycles,
+    };
+    persistActiveTimer(next);
+  }, [persistActiveTimer]);
 
   const handleResetCurrentPhase = useCallback(() => {
-    setActiveTimer((prev) => {
-      if (!prev) return prev;
-      const nowMs = Date.now();
-      const nowIso = new Date(nowMs).toISOString();
-      const flushed = computeLiveTopicSeconds(prev, nowMs);
-      const pauseDeltaSec =
-        prev.isPaused && prev.currentPauseStartedAt
-          ? Math.max(0, Math.floor((nowMs - Date.parse(prev.currentPauseStartedAt)) / 1000))
-          : 0;
-      const updatedPauses = prev.isPaused
-        ? prev.pauses.map((p, idx) =>
-            idx === prev.pauses.length - 1 && !p.resumedAt ? { ...p, resumedAt: nowIso } : p
-          )
-        : prev.pauses;
-      const next: ActiveTimerState = {
-        ...prev,
-        isPaused: false,
-        currentPauseStartedAt: null,
-        currentPauseReason: undefined,
-        currentPauseKind: undefined,
-        topicTrackedSeconds:
-          Object.keys(flushed).length > 0 ? flushed : prev.topicTrackedSeconds,
-        activeTopicStartedAt: prev.activeTopic ? nowIso : null,
-        accumulatedPauseSeconds: (prev.accumulatedPauseSeconds || 0) + pauseDeltaSec,
-        pauses: updatedPauses,
-        pomodoroPhaseStartedAt: nowIso,
-        pomodoroPhaseAccumulatedPauseSeconds: 0,
-      };
-      saveActiveTimerState(plannerUserKey, next);
-      return next;
-    });
-  }, [plannerUserKey]);
+    const prev = activeTimerRef.current;
+    if (!prev) return;
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const flushed = computeLiveTopicSeconds(prev, nowMs);
+    const pauseDeltaSec =
+      prev.isPaused && prev.currentPauseStartedAt
+        ? Math.max(0, Math.floor((nowMs - Date.parse(prev.currentPauseStartedAt)) / 1000))
+        : 0;
+    const updatedPauses = prev.isPaused
+      ? prev.pauses.map((p, idx) =>
+          idx === prev.pauses.length - 1 && !p.resumedAt ? { ...p, resumedAt: nowIso } : p
+        )
+      : prev.pauses;
+    const next: ActiveTimerState = {
+      ...prev,
+      isPaused: false,
+      currentPauseStartedAt: null,
+      currentPauseReason: undefined,
+      currentPauseKind: undefined,
+      topicTrackedSeconds:
+        Object.keys(flushed).length > 0 ? flushed : prev.topicTrackedSeconds,
+      activeTopicStartedAt: prev.activeTopic ? nowIso : null,
+      accumulatedPauseSeconds: (prev.accumulatedPauseSeconds || 0) + pauseDeltaSec,
+      pauses: updatedPauses,
+      pomodoroPhaseStartedAt: nowIso,
+      pomodoroPhaseAccumulatedPauseSeconds: 0,
+    };
+    persistActiveTimer(next);
+  }, [persistActiveTimer]);
 
   const handleToggleTimerSound = useCallback(() => {
-    setActiveTimer((prev) => {
-      if (!prev) return prev;
-      const next: ActiveTimerState = { ...prev, soundEnabled: !prev.soundEnabled };
-      saveActiveTimerState(plannerUserKey, next);
-      return next;
-    });
-  }, [plannerUserKey]);
+    const prev = activeTimerRef.current;
+    if (!prev) return;
+    persistActiveTimer({ ...prev, soundEnabled: !prev.soundEnabled });
+  }, [persistActiveTimer]);
+
+  const handleUpdateTimerSettings = useCallback(
+    (patch: {
+      pomodoroFocusMinutes?: number;
+      pomodoroShortBreakMinutes?: number;
+      pomodoroLongBreakMinutes?: number;
+      pomodoroCyclesBeforeLongBreak?: number;
+      autoStartBreaks?: boolean;
+      targetMinutes?: number;
+    }) => {
+      const prev = activeTimerRef.current;
+      if (!prev) return;
+      const next: ActiveTimerState = {
+        ...prev,
+        ...(patch.pomodoroFocusMinutes !== undefined
+          ? {
+              pomodoroFocusMinutes: Math.max(
+                1,
+                Math.min(180, Math.round(patch.pomodoroFocusMinutes || 25))
+              ),
+            }
+          : {}),
+        ...(patch.pomodoroShortBreakMinutes !== undefined
+          ? {
+              pomodoroShortBreakMinutes: Math.max(
+                1,
+                Math.min(60, Math.round(patch.pomodoroShortBreakMinutes || 5))
+              ),
+            }
+          : {}),
+        ...(patch.pomodoroLongBreakMinutes !== undefined
+          ? {
+              pomodoroLongBreakMinutes: Math.max(
+                1,
+                Math.min(120, Math.round(patch.pomodoroLongBreakMinutes || 15))
+              ),
+            }
+          : {}),
+        ...(patch.pomodoroCyclesBeforeLongBreak !== undefined
+          ? {
+              pomodoroCyclesBeforeLongBreak: Math.max(
+                1,
+                Math.min(12, Math.round(patch.pomodoroCyclesBeforeLongBreak || 4))
+              ),
+            }
+          : {}),
+        ...(patch.autoStartBreaks !== undefined
+          ? { autoStartBreaks: Boolean(patch.autoStartBreaks) }
+          : {}),
+        ...(patch.targetMinutes !== undefined
+          ? {
+              targetSeconds: Math.max(
+                60,
+                Math.min(86400, Math.round((patch.targetMinutes || 50) * 60))
+              ),
+            }
+          : {}),
+      };
+      persistActiveTimer(next);
+    },
+    [persistActiveTimer]
+  );
 
   const handleRequestCompleteTimer = useCallback(() => {
     if (!activeTimer) return;
@@ -1170,10 +1414,7 @@ export default function BancoPage() {
       alreadySyncedQuestionsCorrect: alreadySyncedDone > 0 ? alreadySyncedCorrect : undefined,
     };
 
-    setActiveTimer(null);
-    saveActiveTimerState(plannerUserKey, null);
-    setPendingCompletion(pending);
-    savePendingCompletedSession(plannerUserKey, pending);
+    persistTimerCompletion(pending);
 
     // Se houve questões marcadas no contador durante o cronômetro, grava também no histórico de sessões do contador
     if (loggedDone > 0) {
@@ -1225,12 +1466,11 @@ export default function BancoPage() {
         })
         .catch(() => {});
     }
-  }, [activeTimer, plannerUserKey, questionLogs]);
+  }, [activeTimer, persistTimerCompletion, plannerUserKey, questionLogs]);
 
   const handleCancelStudyTimer = useCallback(() => {
-    setActiveTimer(null);
-    saveActiveTimerState(plannerUserKey, null);
-  }, [plannerUserKey]);
+    persistActiveTimer(null);
+  }, [persistActiveTimer]);
 
   const handleSharedPlannerBundleChange = useCallback(
     (bundle: {
@@ -1542,10 +1782,9 @@ export default function BancoPage() {
         const nextCycle = await apiAdvanceCycleIndex(plannerUserKey);
         setCycleConfig(nextCycle);
       }
-      setPendingCompletion(null);
-      savePendingCompletedSession(plannerUserKey, null);
+      persistPendingCompletion(null);
     },
-    [plannerUserKey]
+    [persistPendingCompletion, plannerUserKey]
   );
 
   const handleCreateEntryFromPendingSession = useCallback(
@@ -1556,16 +1795,14 @@ export default function BancoPage() {
         const nextCycle = await apiAdvanceCycleIndex(plannerUserKey);
         setCycleConfig(nextCycle);
       }
-      setPendingCompletion(null);
-      savePendingCompletedSession(plannerUserKey, null);
+      persistPendingCompletion(null);
     },
-    [plannerUserKey]
+    [persistPendingCompletion, plannerUserKey]
   );
 
   const handleDismissPendingCompletion = useCallback(() => {
-    setPendingCompletion(null);
-    savePendingCompletedSession(plannerUserKey, null);
-  }, [plannerUserKey]);
+    persistPendingCompletion(null);
+  }, [persistPendingCompletion]);
 
   const handleSaveCycleConfig = useCallback(
     async (next: StudyCycleConfig) => {
@@ -1614,11 +1851,10 @@ export default function BancoPage() {
       const updated = await apiDeleteStudyEntry(plannerUserKey, entryId);
       setStudyEntries(updated);
       if (activeTimer?.entryId === entryId) {
-        setActiveTimer(null);
-        saveActiveTimerState(plannerUserKey, null);
+        persistActiveTimer(null);
       }
     },
-    [activeTimer?.entryId, plannerUserKey]
+    [activeTimer?.entryId, persistActiveTimer, plannerUserKey]
   );
 
   // ── Auth ──────────────────────────────────
@@ -3176,6 +3412,9 @@ export default function BancoPage() {
               onRequestCompleteTimer={handleRequestCompleteTimer}
               onCancelTimer={handleCancelStudyTimer}
               onToggleTimerSound={handleToggleTimerSound}
+              onUpdateTimerSettings={handleUpdateTimerSettings}
+              timerSyncError={timerSyncError}
+              onClearTimerSyncError={() => setTimerSyncError(null)}
               onLinkPendingToExistingEntry={handleLinkPendingToExistingEntry}
               onCreateEntryFromPendingSession={handleCreateEntryFromPendingSession}
               onDismissPendingCompletion={handleDismissPendingCompletion}

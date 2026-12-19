@@ -3,6 +3,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   DEFAULT_STUDY_CYCLE_CONFIG,
   normalizeTopicNames,
+  type ActiveTimerState,
+  type CompletedPendingSession,
   type StudyActivityRecord,
   type StudyActivityTopicAllocation,
   type StudyBlockType,
@@ -32,7 +34,15 @@ export interface DedicatedPlannerBundle {
   activities: StudyActivityRecord[];
   questionLogs: StudyQuestionLogItem[];
   questionSessions: StudyQuestionSessionRecord[];
+  activeTimer?: ActiveTimerState | null;
+  activeTimerUpdatedAt?: string | null;
+  pendingCompletion?: CompletedPendingSession | null;
+  timerColumnsMissing?: boolean;
+  timerSyncError?: string;
 }
+
+export const TIMER_COLUMNS_MISSING_MESSAGE =
+  'Para sincronizar o cronômetro entre dispositivos na sua conta, execute setup_study_planner_timer_sync.sql no SQL Editor do Supabase.';
 
 export interface TopicRenameHint {
   disciplineId: string;
@@ -64,6 +74,17 @@ function isMissingTableError(error: PostgrestErrorLike): boolean {
     msg.includes('does not exist') ||
     msg.includes('could not find the table') ||
     msg.includes('schema cache')
+  );
+}
+
+function isMissingColumnError(error: PostgrestErrorLike): boolean {
+  if (!error) return false;
+  const code = String(error.code ?? '');
+  if (code === '42703' || code === 'PGRST204') return true;
+  const msg = `${error.message ?? ''} ${error.details ?? ''}`.toLowerCase();
+  return (
+    (msg.includes('column') && msg.includes('does not exist')) ||
+    msg.includes('could not find the') && msg.includes('column')
   );
 }
 
@@ -282,6 +303,9 @@ interface RawMetaRow {
   active_plan_id: string | null;
   entries: StudyPlanEntry[] | null;
   cycle_config: StudyCycleConfig | null;
+  active_timer?: ActiveTimerState | null;
+  active_timer_updated_at?: string | null;
+  pending_completion?: CompletedPendingSession | null;
 }
 
 export async function loadUserBundleFromDedicatedTables(
@@ -293,7 +317,7 @@ export async function loadUserBundleFromDedicatedTables(
   | { status: 'empty' }
   | { status: 'ok'; bundle: DedicatedPlannerBundle }
 > {
-  const [discRes, topRes, subRes, planRes, actRes, qlogRes, qsessRes, metaRes] =
+  const [discRes, topRes, subRes, planRes, actRes, qlogRes, qsessRes, initialMetaRes] =
     await Promise.all([
       fetchAllUserRows<RawDisciplineRow>(sb, 'study_disciplines', '*', userId),
       fetchAllUserRows<RawTopicRow>(sb, 'study_topics', '*', userId),
@@ -304,10 +328,23 @@ export async function loadUserBundleFromDedicatedTables(
       fetchAllUserRows<RawQuestionSessionRow>(sb, 'study_question_sessions', '*', userId),
       sb
         .from('study_planner_meta')
-        .select('active_plan_id, entries, cycle_config')
+        .select(
+          'active_plan_id, entries, cycle_config, active_timer, active_timer_updated_at, pending_completion'
+        )
         .eq('user_id', userId)
         .maybeSingle(),
     ]);
+
+  let metaRes = initialMetaRes;
+  let timerColumnsMissing = false;
+  if (metaRes.error && isMissingColumnError(metaRes.error) && !isMissingTableError(metaRes.error)) {
+    timerColumnsMissing = true;
+    metaRes = (await sb
+      .from('study_planner_meta')
+      .select('active_plan_id, entries, cycle_config')
+      .eq('user_id', userId)
+      .maybeSingle()) as typeof initialMetaRes;
+  }
 
   const errors = [
     discRes.error,
@@ -533,6 +570,16 @@ export async function loadUserBundleFromDedicatedTables(
       activities,
       questionLogs,
       questionSessions,
+      ...(timerColumnsMissing
+        ? {
+            timerColumnsMissing: true,
+            timerSyncError: TIMER_COLUMNS_MISSING_MESSAGE,
+          }
+        : {
+            activeTimer: meta?.active_timer ?? null,
+            activeTimerUpdatedAt: meta?.active_timer_updated_at ?? null,
+            pendingCompletion: meta?.pending_completion ?? null,
+          }),
     },
   };
 }
@@ -897,6 +944,193 @@ export async function saveUserBundleToDedicatedTables(
   if (metaErr) return fail('study_planner_meta', metaErr);
 
   return { status: 'ok' };
+}
+
+export async function loadTimerStateFromDedicatedMeta(
+  sb: SupabaseClient,
+  userId: string
+): Promise<
+  | { status: 'missing_tables' }
+  | { status: 'missing_columns'; error: string }
+  | { status: 'error'; error: string }
+  | {
+      status: 'ok';
+      activeTimer: ActiveTimerState | null;
+      activeTimerUpdatedAt: string | null;
+      pendingCompletion: CompletedPendingSession | null;
+    }
+> {
+  const { data, error } = await sb
+    .from('study_planner_meta')
+    .select('active_timer, active_timer_updated_at, pending_completion')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingColumnError(error) && !isMissingTableError(error)) {
+      return { status: 'missing_columns', error: TIMER_COLUMNS_MISSING_MESSAGE };
+    }
+    if (isMissingTableError(error)) {
+      return { status: 'missing_tables' };
+    }
+    return {
+      status: 'error',
+      error: formatPostgrestError('leitura do cronômetro na conta', error),
+    };
+  }
+
+  const row = (data as Partial<RawMetaRow> | null) ?? null;
+  return {
+    status: 'ok',
+    activeTimer: row?.active_timer ?? null,
+    activeTimerUpdatedAt: row?.active_timer_updated_at ?? null,
+    pendingCompletion: row?.pending_completion ?? null,
+  };
+}
+
+export async function saveTimerStateToDedicatedMeta(
+  sb: SupabaseClient,
+  userId: string,
+  payload: {
+    hasActiveTimer: boolean;
+    activeTimer?: ActiveTimerState | null;
+    hasPendingCompletion: boolean;
+    pendingCompletion?: CompletedPendingSession | null;
+    updatedAt?: string;
+  }
+): Promise<
+  | { status: 'missing_tables' }
+  | { status: 'missing_columns'; error: string }
+  | { status: 'error'; error: string }
+  | {
+      status: 'ok';
+      activeTimer: ActiveTimerState | null;
+      activeTimerUpdatedAt: string | null;
+      pendingCompletion: CompletedPendingSession | null;
+    }
+> {
+  const nowIso = new Date().toISOString();
+  const incomingUpdatedAt = safeIsoTimestamp(payload.updatedAt, nowIso);
+
+  const { data: existingData, error: readErr } = await sb
+    .from('study_planner_meta')
+    .select('user_id, active_timer, active_timer_updated_at, pending_completion')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (readErr) {
+    if (isMissingColumnError(readErr) && !isMissingTableError(readErr)) {
+      return { status: 'missing_columns', error: TIMER_COLUMNS_MISSING_MESSAGE };
+    }
+    if (isMissingTableError(readErr)) {
+      return { status: 'missing_tables' };
+    }
+    return {
+      status: 'error',
+      error: formatPostgrestError('leitura prévia do cronômetro na conta', readErr),
+    };
+  }
+
+  const existing = (existingData as (Partial<RawMetaRow> & { user_id?: string }) | null) ?? null;
+
+  // Se outro dispositivo já gravou uma atualização mais recente para o cronômetro ativo,
+  // evita sobrescrevê-la com um estado atrasado.
+  if (payload.hasActiveTimer && existing?.active_timer_updated_at) {
+    const existingMs = Date.parse(existing.active_timer_updated_at);
+    const incomingMs = Date.parse(incomingUpdatedAt);
+    if (!Number.isNaN(existingMs) && !Number.isNaN(incomingMs) && existingMs > incomingMs) {
+      let pendingToReturn = existing.pending_completion ?? null;
+      if (payload.hasPendingCompletion) {
+        const { error: pendingErr } = await sb
+          .from('study_planner_meta')
+          .update({
+            pending_completion: payload.pendingCompletion ?? null,
+            updated_at: nowIso,
+          })
+          .eq('user_id', userId);
+        if (pendingErr) {
+          return {
+            status: 'error',
+            error: formatPostgrestError('atualização da sessão pendente', pendingErr),
+          };
+        }
+        pendingToReturn = payload.pendingCompletion ?? null;
+      }
+      return {
+        status: 'ok',
+        activeTimer: existing.active_timer ?? null,
+        activeTimerUpdatedAt: existing.active_timer_updated_at ?? null,
+        pendingCompletion: pendingToReturn,
+      };
+    }
+  }
+
+  const nextActiveTimer = payload.hasActiveTimer
+    ? payload.activeTimer ?? null
+    : existing?.active_timer ?? null;
+  const nextActiveTimerUpdatedAt = payload.hasActiveTimer
+    ? incomingUpdatedAt
+    : existing?.active_timer_updated_at ?? null;
+  const nextPendingCompletion = payload.hasPendingCompletion
+    ? payload.pendingCompletion ?? null
+    : existing?.pending_completion ?? null;
+
+  if (existing?.user_id) {
+    const updatePatch: Record<string, unknown> = { updated_at: nowIso };
+    if (payload.hasActiveTimer) {
+      updatePatch.active_timer = nextActiveTimer;
+      updatePatch.active_timer_updated_at = nextActiveTimerUpdatedAt;
+    }
+    if (payload.hasPendingCompletion) {
+      updatePatch.pending_completion = nextPendingCompletion;
+    }
+    const { error: updateErr } = await sb
+      .from('study_planner_meta')
+      .update(updatePatch)
+      .eq('user_id', userId);
+    if (updateErr) {
+      if (isMissingColumnError(updateErr) && !isMissingTableError(updateErr)) {
+        return { status: 'missing_columns', error: TIMER_COLUMNS_MISSING_MESSAGE };
+      }
+      if (isMissingTableError(updateErr)) {
+        return { status: 'missing_tables' };
+      }
+      return {
+        status: 'error',
+        error: formatPostgrestError('salvamento do cronômetro na conta', updateErr),
+      };
+    }
+  } else {
+    const { error: insertErr } = await sb.from('study_planner_meta').insert({
+      user_id: userId,
+      active_plan_id: null,
+      entries: [],
+      cycle_config: DEFAULT_STUDY_CYCLE_CONFIG,
+      active_timer: nextActiveTimer,
+      active_timer_updated_at: nextActiveTimerUpdatedAt,
+      pending_completion: nextPendingCompletion,
+      updated_at: nowIso,
+    });
+    if (insertErr) {
+      if (isMissingColumnError(insertErr) && !isMissingTableError(insertErr)) {
+        return { status: 'missing_columns', error: TIMER_COLUMNS_MISSING_MESSAGE };
+      }
+      if (isMissingTableError(insertErr)) {
+        return { status: 'missing_tables' };
+      }
+      return {
+        status: 'error',
+        error: formatPostgrestError('criação do registro do cronômetro na conta', insertErr),
+      };
+    }
+  }
+
+  return {
+    status: 'ok',
+    activeTimer: nextActiveTimer,
+    activeTimerUpdatedAt: nextActiveTimerUpdatedAt,
+    pendingCompletion: nextPendingCompletion,
+  };
 }
 
 export async function deleteUserPlannerDataFromDedicatedTables(

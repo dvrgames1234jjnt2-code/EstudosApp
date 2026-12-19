@@ -172,6 +172,9 @@ CREATE TABLE IF NOT EXISTS public.study_planner_meta (
   active_plan_id text,
   entries jsonb NOT NULL DEFAULT '[]'::jsonb,
   cycle_config jsonb NOT NULL DEFAULT '{"items":[],"currentCycleIndex":0,"weeklySlots":[],"updatedAt":""}'::jsonb,
+  active_timer jsonb,
+  active_timer_updated_at timestamptz,
+  pending_completion jsonb,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 

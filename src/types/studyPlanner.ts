@@ -109,6 +109,7 @@ export interface ActiveTimerState {
   pomodoroCyclesCompleted: number;
   soundEnabled: boolean;
   autoStartBreaks: boolean;
+  updatedAt?: string;
 }
 
 export interface CompletedPendingSession {

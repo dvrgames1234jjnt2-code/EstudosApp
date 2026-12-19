@@ -5,7 +5,9 @@ import path from 'path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { verifyRequestSupabaseUser } from '@/lib/serverAuth';
 import {
+  loadTimerStateFromDedicatedMeta,
   loadUserBundleFromDedicatedTables,
+  saveTimerStateToDedicatedMeta,
   saveUserBundleToDedicatedTables,
   type TopicRenameHint,
 } from '@/lib/studyPlannerDb';
@@ -26,6 +28,9 @@ import {
   STUDY_DIFFICULTY_OPTIONS,
   STUDY_MOOD_OPTIONS,
   STUDY_STATUS_OPTIONS,
+  type ActiveTimerState,
+  type CompletedPendingSession,
+  type PomodoroPhase,
   type StudyActivityRecord,
   type StudyActivityTopicAllocation,
   type StudyBlockType,
@@ -63,6 +68,9 @@ interface StudyPlannerStoreData {
   activitiesByUser?: Record<string, StudyActivityRecord[]>;
   questionLogsByUser?: Record<string, StudyQuestionLogItem[]>;
   questionSessionsByUser?: Record<string, StudyQuestionSessionRecord[]>;
+  activeTimerByUser?: Record<string, ActiveTimerState | null>;
+  activeTimerUpdatedAtByUser?: Record<string, string | null>;
+  pendingCompletionByUser?: Record<string, CompletedPendingSession | null>;
 }
 
 const DATA_DIR = path.join(process.cwd(), '.data');
@@ -127,6 +135,12 @@ interface UserStoreSnapshot {
   questionLogs?: StudyQuestionLogItem[];
   hadQuestionSessions: boolean;
   questionSessions?: StudyQuestionSessionRecord[];
+  hadActiveTimer: boolean;
+  activeTimer?: ActiveTimerState | null;
+  hadActiveTimerUpdatedAt: boolean;
+  activeTimerUpdatedAt?: string | null;
+  hadPendingCompletion: boolean;
+  pendingCompletion?: CompletedPendingSession | null;
 }
 
 function cloneValue<T>(value: T): T {
@@ -174,6 +188,25 @@ function snapshotUserStore(store: StudyPlannerStoreData, userId: string): UserSt
     questionSessions: store.questionSessionsByUser?.[userId]
       ? cloneValue(store.questionSessionsByUser[userId])
       : undefined,
+    hadActiveTimer: Boolean(
+      store.activeTimerByUser &&
+        Object.prototype.hasOwnProperty.call(store.activeTimerByUser, userId)
+    ),
+    activeTimer: store.activeTimerByUser?.[userId]
+      ? cloneValue(store.activeTimerByUser[userId])
+      : store.activeTimerByUser?.[userId] ?? null,
+    hadActiveTimerUpdatedAt: Boolean(
+      store.activeTimerUpdatedAtByUser &&
+        Object.prototype.hasOwnProperty.call(store.activeTimerUpdatedAtByUser, userId)
+    ),
+    activeTimerUpdatedAt: store.activeTimerUpdatedAtByUser?.[userId] ?? null,
+    hadPendingCompletion: Boolean(
+      store.pendingCompletionByUser &&
+        Object.prototype.hasOwnProperty.call(store.pendingCompletionByUser, userId)
+    ),
+    pendingCompletion: store.pendingCompletionByUser?.[userId]
+      ? cloneValue(store.pendingCompletionByUser[userId])
+      : store.pendingCompletionByUser?.[userId] ?? null,
   };
 }
 
@@ -222,6 +255,24 @@ function restoreUserStore(
       store.questionSessionsByUser[userId] = snap.questionSessions;
     } else {
       delete store.questionSessionsByUser[userId];
+    }
+  }
+  if (store.activeTimerByUser) {
+    if (snap.hadActiveTimer) store.activeTimerByUser[userId] = snap.activeTimer ?? null;
+    else delete store.activeTimerByUser[userId];
+  }
+  if (store.activeTimerUpdatedAtByUser) {
+    if (snap.hadActiveTimerUpdatedAt) {
+      store.activeTimerUpdatedAtByUser[userId] = snap.activeTimerUpdatedAt ?? null;
+    } else {
+      delete store.activeTimerUpdatedAtByUser[userId];
+    }
+  }
+  if (store.pendingCompletionByUser) {
+    if (snap.hadPendingCompletion) {
+      store.pendingCompletionByUser[userId] = snap.pendingCompletion ?? null;
+    } else {
+      delete store.pendingCompletionByUser[userId];
     }
   }
 }
@@ -274,6 +325,198 @@ function sanitizeActionType(raw: unknown, fallback: StudySessionActionType): Stu
 function sanitizeTimerMode(raw: unknown): TimerMode | undefined {
   if (raw === 'stopwatch' || raw === 'pomodoro' || raw === 'countdown') return raw;
   return undefined;
+}
+
+function sanitizeIsoString(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Date.parse(trimmed);
+  if (Number.isNaN(parsed)) return null;
+  return new Date(parsed).toISOString();
+}
+
+function sanitizePomodoroPhase(raw: unknown): PomodoroPhase {
+  if (raw === 'short_break' || raw === 'long_break') return raw;
+  return 'focus';
+}
+
+function sanitizeActiveTimerState(raw: unknown): ActiveTimerState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<ActiveTimerState>;
+  const sessionId = typeof obj.sessionId === 'string' ? obj.sessionId.trim().slice(0, 120) : '';
+  const startedAt = sanitizeIsoString(obj.startedAt);
+  if (!sessionId || !startedAt) return null;
+
+  const pauses = Array.isArray(obj.pauses)
+    ? obj.pauses
+        .filter((p) => p && typeof p.pausedAt === 'string' && sanitizeIsoString(p.pausedAt))
+        .slice(0, 200)
+        .map((p) => ({
+          pausedAt: sanitizeIsoString(p.pausedAt)!,
+          resumedAt: sanitizeIsoString(p.resumedAt),
+          reason: p.reason ? String(p.reason).slice(0, 120) : undefined,
+          kind: p.kind === 'pomodoro_break' ? ('pomodoro_break' as const) : ('manual' as const),
+        }))
+    : [];
+
+  const topicItems = Array.isArray(obj.topicItems)
+    ? normalizeTopicNames(obj.topicItems.map((t) => String(t ?? '').slice(0, 140))).slice(0, 30)
+    : undefined;
+
+  const topicTrackedSeconds: Record<string, number> | undefined =
+    obj.topicTrackedSeconds && typeof obj.topicTrackedSeconds === 'object'
+      ? Object.entries(obj.topicTrackedSeconds).reduce<Record<string, number>>(
+          (acc, [k, v]) => {
+            const cleanKey = String(k ?? '').trim().slice(0, 140);
+            if (cleanKey) acc[cleanKey] = Math.max(0, Math.round(Number(v) || 0));
+            return acc;
+          },
+          {}
+        )
+      : undefined;
+
+  const mode = sanitizeTimerMode(obj.mode) ?? 'stopwatch';
+
+  return {
+    entryId: typeof obj.entryId === 'string' && obj.entryId.trim() ? obj.entryId.trim() : null,
+    activityId:
+      typeof obj.activityId === 'string' && obj.activityId.trim() ? obj.activityId.trim() : null,
+    disciplineId:
+      typeof obj.disciplineId === 'string' && obj.disciplineId.trim()
+        ? obj.disciplineId.trim()
+        : null,
+    planId: typeof obj.planId === 'string' && obj.planId.trim() ? obj.planId.trim() : null,
+    blockType: obj.blockType ? sanitizeBlockType(obj.blockType) : undefined,
+    cycleItemId:
+      typeof obj.cycleItemId === 'string' && obj.cycleItemId.trim() ? obj.cycleItemId.trim() : null,
+    discipline: obj.discipline ? String(obj.discipline).slice(0, 120) : undefined,
+    subjectTitle: obj.subjectTitle ? String(obj.subjectTitle).slice(0, 280) : undefined,
+    ...(topicItems && topicItems.length > 0 ? { topicItems } : {}),
+    activeTopic:
+      typeof obj.activeTopic === 'string' && obj.activeTopic.trim()
+        ? obj.activeTopic.trim().slice(0, 140)
+        : null,
+    ...(topicTrackedSeconds && Object.keys(topicTrackedSeconds).length > 0
+      ? { topicTrackedSeconds }
+      : {}),
+    activeTopicStartedAt: sanitizeIsoString(obj.activeTopicStartedAt),
+    sessionId,
+    actionType: sanitizeActionType(obj.actionType, 'estudo'),
+    mode,
+    startedAt,
+    isPaused: Boolean(obj.isPaused),
+    currentPauseStartedAt: sanitizeIsoString(obj.currentPauseStartedAt),
+    ...(obj.currentPauseReason
+      ? { currentPauseReason: String(obj.currentPauseReason).slice(0, 120) }
+      : {}),
+    ...(obj.currentPauseKind === 'manual' || obj.currentPauseKind === 'pomodoro_break'
+      ? { currentPauseKind: obj.currentPauseKind }
+      : {}),
+    pauses,
+    accumulatedPauseSeconds: Math.max(0, Math.round(Number(obj.accumulatedPauseSeconds) || 0)),
+    targetSeconds: Math.max(60, Math.min(86400, Math.round(Number(obj.targetSeconds) || 3000))),
+    pomodoroFocusMinutes: Math.max(
+      1,
+      Math.min(180, Math.round(Number(obj.pomodoroFocusMinutes) || 25))
+    ),
+    pomodoroShortBreakMinutes: Math.max(
+      1,
+      Math.min(60, Math.round(Number(obj.pomodoroShortBreakMinutes) || 5))
+    ),
+    pomodoroLongBreakMinutes: Math.max(
+      1,
+      Math.min(120, Math.round(Number(obj.pomodoroLongBreakMinutes) || 15))
+    ),
+    pomodoroCyclesBeforeLongBreak: Math.max(
+      1,
+      Math.min(12, Math.round(Number(obj.pomodoroCyclesBeforeLongBreak) || 4))
+    ),
+    pomodoroPhase: sanitizePomodoroPhase(obj.pomodoroPhase),
+    pomodoroPhaseStartedAt: sanitizeIsoString(obj.pomodoroPhaseStartedAt) ?? startedAt,
+    pomodoroPhaseAccumulatedPauseSeconds: Math.max(
+      0,
+      Math.round(Number(obj.pomodoroPhaseAccumulatedPauseSeconds) || 0)
+    ),
+    pomodoroCyclesCompleted: Math.max(0, Math.round(Number(obj.pomodoroCyclesCompleted) || 0)),
+    soundEnabled: obj.soundEnabled !== false,
+    autoStartBreaks: obj.autoStartBreaks !== false,
+    updatedAt: sanitizeIsoString(obj.updatedAt) ?? new Date().toISOString(),
+  };
+}
+
+function sanitizeCompletedPendingSession(raw: unknown): CompletedPendingSession | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<CompletedPendingSession>;
+  if (!obj.session || typeof obj.session !== 'object') return null;
+  const sanitizedSession = sanitizeSessions([obj.session])[0];
+  if (!sanitizedSession) return null;
+
+  const topicItems = Array.isArray(obj.topicItems)
+    ? normalizeTopicNames(obj.topicItems.map((t) => String(t ?? '').slice(0, 140))).slice(0, 30)
+    : undefined;
+  const topicAllocations: StudyActivityTopicAllocation[] | undefined = Array.isArray(
+    obj.topicAllocations
+  )
+    ? obj.topicAllocations
+        .filter((a) => a && typeof a.name === 'string' && a.name.trim())
+        .slice(0, 30)
+        .map((a) => ({
+          name: String(a.name).trim().slice(0, 140),
+          durationSeconds: Math.max(0, Math.round(Number(a.durationSeconds) || 0)),
+          ...(a.blockType ? { blockType: sanitizeBlockType(a.blockType) } : {}),
+          ...(typeof a.parentTopic === 'string' && a.parentTopic.trim()
+            ? { parentTopic: a.parentTopic.trim().slice(0, 140) }
+            : {}),
+        }))
+    : undefined;
+
+  return {
+    session: sanitizedSession,
+    suggestedEntryId:
+      typeof obj.suggestedEntryId === 'string' && obj.suggestedEntryId.trim()
+        ? obj.suggestedEntryId.trim()
+        : null,
+    activityId:
+      typeof obj.activityId === 'string' && obj.activityId.trim() ? obj.activityId.trim() : null,
+    disciplineId:
+      typeof obj.disciplineId === 'string' && obj.disciplineId.trim()
+        ? obj.disciplineId.trim()
+        : null,
+    planId: typeof obj.planId === 'string' && obj.planId.trim() ? obj.planId.trim() : null,
+    blockType: obj.blockType ? sanitizeBlockType(obj.blockType) : undefined,
+    cycleItemId:
+      typeof obj.cycleItemId === 'string' && obj.cycleItemId.trim() ? obj.cycleItemId.trim() : null,
+    discipline: obj.discipline ? String(obj.discipline).slice(0, 120) : undefined,
+    subjectTitle: obj.subjectTitle ? String(obj.subjectTitle).slice(0, 280) : undefined,
+    ...(topicItems && topicItems.length > 0 ? { topicItems } : {}),
+    ...(topicAllocations && topicAllocations.length > 0 ? { topicAllocations } : {}),
+    ...(obj.hasLiveTopicTracking !== undefined
+      ? { hasLiveTopicTracking: Boolean(obj.hasLiveTopicTracking) }
+      : {}),
+    ...(obj.loggedQuestionsDone !== undefined
+      ? { loggedQuestionsDone: Math.max(0, Math.round(Number(obj.loggedQuestionsDone) || 0)) }
+      : {}),
+    ...(obj.loggedQuestionsCorrect !== undefined
+      ? { loggedQuestionsCorrect: Math.max(0, Math.round(Number(obj.loggedQuestionsCorrect) || 0)) }
+      : {}),
+    ...(obj.alreadySyncedQuestionsDone !== undefined
+      ? {
+          alreadySyncedQuestionsDone: Math.max(
+            0,
+            Math.round(Number(obj.alreadySyncedQuestionsDone) || 0)
+          ),
+        }
+      : {}),
+    ...(obj.alreadySyncedQuestionsCorrect !== undefined
+      ? {
+          alreadySyncedQuestionsCorrect: Math.max(
+            0,
+            Math.round(Number(obj.alreadySyncedQuestionsCorrect) || 0)
+          ),
+        }
+      : {}),
+  };
 }
 
 function toCompletedStatus(status: StudyPlanStatus): StudyPlanStatus {
@@ -815,6 +1058,9 @@ function buildUserBundle(store: StudyPlannerStoreData, userId: string) {
     activities: sortActivities(store.activitiesByUser?.[userId] ?? []),
     questionLogs: sortQuestionLogs(store.questionLogsByUser?.[userId] ?? []),
     questionSessions: sortQuestionSessions(store.questionSessionsByUser?.[userId] ?? []),
+    activeTimer: store.activeTimerByUser?.[userId] ?? null,
+    activeTimerUpdatedAt: store.activeTimerUpdatedAtByUser?.[userId] ?? null,
+    pendingCompletion: store.pendingCompletionByUser?.[userId] ?? null,
   };
 }
 
@@ -827,6 +1073,9 @@ function parseStoreObject(parsed: Partial<StudyPlannerStoreData>): StudyPlannerS
   const activitiesByUser: Record<string, StudyActivityRecord[]> = {};
   const questionLogsByUser: Record<string, StudyQuestionLogItem[]> = {};
   const questionSessionsByUser: Record<string, StudyQuestionSessionRecord[]> = {};
+  const activeTimerByUser: Record<string, ActiveTimerState | null> = {};
+  const activeTimerUpdatedAtByUser: Record<string, string | null> = {};
+  const pendingCompletionByUser: Record<string, CompletedPendingSession | null> = {};
 
   if (parsed && parsed.byUser && typeof parsed.byUser === 'object') {
     for (const [uid, list] of Object.entries(parsed.byUser)) {
@@ -894,6 +1143,33 @@ function parseStoreObject(parsed: Partial<StudyPlannerStoreData>): StudyPlannerS
     }
   }
 
+  if (parsed && parsed.activeTimerByUser && typeof parsed.activeTimerByUser === 'object') {
+    for (const [uid, timer] of Object.entries(parsed.activeTimerByUser)) {
+      const cleanUid = sanitizeUserId(uid);
+      activeTimerByUser[cleanUid] = sanitizeActiveTimerState(timer);
+    }
+  }
+  if (
+    parsed &&
+    parsed.activeTimerUpdatedAtByUser &&
+    typeof parsed.activeTimerUpdatedAtByUser === 'object'
+  ) {
+    for (const [uid, ts] of Object.entries(parsed.activeTimerUpdatedAtByUser)) {
+      const cleanUid = sanitizeUserId(uid);
+      activeTimerUpdatedAtByUser[cleanUid] = sanitizeIsoString(ts);
+    }
+  }
+  if (
+    parsed &&
+    parsed.pendingCompletionByUser &&
+    typeof parsed.pendingCompletionByUser === 'object'
+  ) {
+    for (const [uid, pending] of Object.entries(parsed.pendingCompletionByUser)) {
+      const cleanUid = sanitizeUserId(uid);
+      pendingCompletionByUser[cleanUid] = sanitizeCompletedPendingSession(pending);
+    }
+  }
+
   return {
     byUser,
     cycleByUser,
@@ -903,6 +1179,9 @@ function parseStoreObject(parsed: Partial<StudyPlannerStoreData>): StudyPlannerS
     activitiesByUser,
     questionLogsByUser,
     questionSessionsByUser,
+    activeTimerByUser,
+    activeTimerUpdatedAtByUser,
+    pendingCompletionByUser,
   };
 }
 
@@ -937,7 +1216,20 @@ function userHasAnyDataInStore(store: StudyPlannerStoreData, userId: string): bo
   const activities = store.activitiesByUser?.[userId]?.length ?? 0;
   const questionLogs = store.questionLogsByUser?.[userId]?.length ?? 0;
   const questionSessions = store.questionSessionsByUser?.[userId]?.length ?? 0;
-  return entries + cycleCount + disciplines + plans + activities + questionLogs + questionSessions > 0;
+  const hasTimer = Boolean(store.activeTimerByUser?.[userId]);
+  const hasPending = Boolean(store.pendingCompletionByUser?.[userId]);
+  return (
+    entries +
+      cycleCount +
+      disciplines +
+      plans +
+      activities +
+      questionLogs +
+      questionSessions +
+      (hasTimer ? 1 : 0) +
+      (hasPending ? 1 : 0) >
+    0
+  );
 }
 
 async function hydrateUserFromRemoteIfNeeded(
@@ -945,7 +1237,7 @@ async function hydrateUserFromRemoteIfNeeded(
   userId: string,
   authToken?: string | null,
   forceRefresh = false
-): Promise<{ remoteError: boolean; remoteErrorMessage?: string }> {
+): Promise<{ remoteError: boolean; remoteErrorMessage?: string; timerSyncError?: string }> {
   if (!globalForPlanner.__studyPlannerRemoteLoadedUsers) {
     globalForPlanner.__studyPlannerRemoteLoadedUsers = new Set();
   }
@@ -976,6 +1268,9 @@ async function hydrateUserFromRemoteIfNeeded(
     if (!store.activitiesByUser) store.activitiesByUser = {};
     if (!store.questionLogsByUser) store.questionLogsByUser = {};
     if (!store.questionSessionsByUser) store.questionSessionsByUser = {};
+    if (!store.activeTimerByUser) store.activeTimerByUser = {};
+    if (!store.activeTimerUpdatedAtByUser) store.activeTimerUpdatedAtByUser = {};
+    if (!store.pendingCompletionByUser) store.pendingCompletionByUser = {};
 
     const applyRemoteBundle = (remote: {
       entries?: Partial<StudyPlanEntry>[];
@@ -986,6 +1281,10 @@ async function hydrateUserFromRemoteIfNeeded(
       activities?: Partial<StudyActivityRecord>[];
       questionLogs?: Partial<StudyQuestionLogItem>[];
       questionSessions?: Partial<StudyQuestionSessionRecord>[];
+      activeTimer?: ActiveTimerState | null;
+      activeTimerUpdatedAt?: string | null;
+      pendingCompletion?: CompletedPendingSession | null;
+      timerColumnsMissing?: boolean;
     }) => {
       if (Array.isArray(remote.entries)) {
         store.byUser[userId] = remote.entries.map((item) => sanitizeEntry(item, userId));
@@ -1019,6 +1318,21 @@ async function hydrateUserFromRemoteIfNeeded(
           remote.questionSessions.map((s) => sanitizeQuestionSessionRecord(s))
         );
       }
+      if (!remote.timerColumnsMissing) {
+        if (remote.activeTimer !== undefined) {
+          store.activeTimerByUser![userId] = sanitizeActiveTimerState(remote.activeTimer);
+        }
+        if (remote.activeTimerUpdatedAt !== undefined) {
+          store.activeTimerUpdatedAtByUser![userId] = sanitizeIsoString(
+            remote.activeTimerUpdatedAt
+          );
+        }
+        if (remote.pendingCompletion !== undefined) {
+          store.pendingCompletionByUser![userId] = sanitizeCompletedPendingSession(
+            remote.pendingCompletion
+          );
+        }
+      }
     };
 
     // Fonte única de verdade no Supabase: tabelas dedicadas study_* (sem notion_cache_blocos)
@@ -1026,7 +1340,12 @@ async function hydrateUserFromRemoteIfNeeded(
     if (dedicatedRes.status === 'ok') {
       applyRemoteBundle(dedicatedRes.bundle);
       globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
-      return { remoteError: false };
+      return {
+        remoteError: false,
+        ...(dedicatedRes.bundle.timerSyncError
+          ? { timerSyncError: dedicatedRes.bundle.timerSyncError }
+          : {}),
+      };
     }
 
     if (dedicatedRes.status === 'empty') {
@@ -1061,7 +1380,12 @@ async function readStoreWithStatus(
   userId?: string,
   authToken?: string | null,
   forceRefresh = false
-): Promise<{ store: StudyPlannerStoreData; remoteError: boolean; remoteErrorMessage?: string }> {
+): Promise<{
+  store: StudyPlannerStoreData;
+  remoteError: boolean;
+  remoteErrorMessage?: string;
+  timerSyncError?: string;
+}> {
   if (!globalForPlanner.__studyPlannerStore) {
     const fromPrimary = await tryReadStoreFile(STORE_FILE);
     if (fromPrimary) {
@@ -1077,6 +1401,9 @@ async function readStoreWithStatus(
         activitiesByUser: {},
         questionLogsByUser: {},
         questionSessionsByUser: {},
+        activeTimerByUser: {},
+        activeTimerUpdatedAtByUser: {},
+        pendingCompletionByUser: {},
       };
     }
   }
@@ -1084,12 +1411,37 @@ async function readStoreWithStatus(
   const store = globalForPlanner.__studyPlannerStore;
   let remoteError = false;
   let remoteErrorMessage: string | undefined;
+  let timerSyncError: string | undefined;
   if (userId) {
     const res = await hydrateUserFromRemoteIfNeeded(store, userId, authToken, forceRefresh);
     remoteError = res.remoteError;
     remoteErrorMessage = res.remoteErrorMessage;
+    timerSyncError = res.timerSyncError;
   }
-  return { store, remoteError, remoteErrorMessage };
+  return { store, remoteError, remoteErrorMessage, timerSyncError };
+}
+
+async function persistStoreToDisk(store: StudyPlannerStoreData): Promise<boolean> {
+  const serialized = JSON.stringify(store, null, 2);
+  let wroteDisk = false;
+  const runWrite = async () => {
+    const wrotePrimary = await tryWriteStoreFile(STORE_FILE, serialized);
+    if (wrotePrimary) {
+      wroteDisk = true;
+      return;
+    }
+    const wroteTmp = await tryWriteStoreFile(TMP_STORE_FILE, serialized);
+    if (wroteTmp) {
+      wroteDisk = true;
+    }
+  };
+  const chain = (globalForPlanner.__studyPlannerWriteChain ?? Promise.resolve()).then(
+    runWrite,
+    runWrite
+  );
+  globalForPlanner.__studyPlannerWriteChain = chain;
+  await chain;
+  return wroteDisk;
 }
 
 async function writeStore(
@@ -1228,7 +1580,60 @@ export async function GET(req: NextRequest) {
     if (!authResult.ok) return authResult.response;
     const { userId, token: authToken } = authResult;
 
-    const { store, remoteError, remoteErrorMessage } = await readStoreWithStatus(
+    const timerOnly = req.nextUrl.searchParams.get('timerOnly') === '1';
+    if (timerOnly) {
+      const sb = getServerSupabase(authToken, userId);
+      if (sb) {
+        const res = await loadTimerStateFromDedicatedMeta(sb, userId);
+        if (res.status === 'ok') {
+          const { store } = await readStoreWithStatus(undefined, undefined, false);
+          if (!store.activeTimerByUser) store.activeTimerByUser = {};
+          if (!store.activeTimerUpdatedAtByUser) store.activeTimerUpdatedAtByUser = {};
+          if (!store.pendingCompletionByUser) store.pendingCompletionByUser = {};
+          const activeTimer = sanitizeActiveTimerState(res.activeTimer);
+          const activeTimerUpdatedAt = sanitizeIsoString(res.activeTimerUpdatedAt);
+          const pendingCompletion = sanitizeCompletedPendingSession(res.pendingCompletion);
+          store.activeTimerByUser[userId] = activeTimer;
+          store.activeTimerUpdatedAtByUser[userId] = activeTimerUpdatedAt;
+          store.pendingCompletionByUser[userId] = pendingCompletion;
+          return NextResponse.json({
+            activeTimer,
+            activeTimerUpdatedAt,
+            pendingCompletion,
+          });
+        }
+        if (res.status === 'missing_columns') {
+          return NextResponse.json(
+            { error: res.error, timerColumnsMissing: true, timerSyncError: res.error },
+            { status: 503 }
+          );
+        }
+        if (res.status === 'missing_tables') {
+          return NextResponse.json(
+            {
+              error:
+                'As tabelas dedicadas do planejamento ainda não existem no Supabase. Execute setup_study_planner_tables.sql no SQL Editor.',
+            },
+            { status: 503 }
+          );
+        }
+        return NextResponse.json({ error: res.error }, { status: 503 });
+      }
+      if (userId !== 'guest') {
+        return NextResponse.json(
+          { error: 'Conexão com o Supabase indisponível para sincronizar o cronômetro.' },
+          { status: 503 }
+        );
+      }
+      const { store } = await readStoreWithStatus(userId, authToken, false);
+      return NextResponse.json({
+        activeTimer: store.activeTimerByUser?.[userId] ?? null,
+        activeTimerUpdatedAt: store.activeTimerUpdatedAtByUser?.[userId] ?? null,
+        pendingCompletion: store.pendingCompletionByUser?.[userId] ?? null,
+      });
+    }
+
+    const { store, remoteError, remoteErrorMessage, timerSyncError } = await readStoreWithStatus(
       userId,
       authToken,
       userId !== 'guest'
@@ -1262,7 +1667,10 @@ export async function GET(req: NextRequest) {
         }
       }
     }
-    return NextResponse.json(buildUserBundle(store, userId));
+    return NextResponse.json({
+      ...buildUserBundle(store, userId),
+      ...(timerSyncError ? { timerSyncError } : {}),
+    });
   } catch {
     return NextResponse.json({ error: 'Erro ao carregar plano de estudos.' }, { status: 500 });
   }
@@ -1281,6 +1689,119 @@ export async function POST(req: NextRequest) {
     );
     if (!authResult.ok) return authResult.response;
     const { userId, token: authToken } = authResult;
+
+    // Caminho rápido e isolado para sincronizar cronômetro entre dispositivos na conta (study_planner_meta)
+    if (action === 'saveTimerState') {
+      const hasActiveTimer = Object.prototype.hasOwnProperty.call(body, 'activeTimer');
+      const hasPendingCompletion = Object.prototype.hasOwnProperty.call(
+        body,
+        'pendingCompletion'
+      );
+      if (!hasActiveTimer && !hasPendingCompletion) {
+        return NextResponse.json(
+          { error: 'Nenhum estado do cronômetro informado para salvar.' },
+          { status: 400 }
+        );
+      }
+      const nowIso = new Date().toISOString();
+      const updatedAt = sanitizeIsoString(body.updatedAt) ?? nowIso;
+      const sanitizedTimer = hasActiveTimer ? sanitizeActiveTimerState(body.activeTimer) : undefined;
+      if (sanitizedTimer && hasActiveTimer) {
+        sanitizedTimer.updatedAt = updatedAt;
+      }
+      const sanitizedPending = hasPendingCompletion
+        ? sanitizeCompletedPendingSession(body.pendingCompletion)
+        : undefined;
+
+      const sb = getServerSupabase(authToken, userId);
+      if (sb) {
+        const res = await saveTimerStateToDedicatedMeta(sb, userId, {
+          hasActiveTimer,
+          activeTimer: sanitizedTimer ?? null,
+          hasPendingCompletion,
+          pendingCompletion: sanitizedPending ?? null,
+          updatedAt,
+        });
+        if (res.status === 'missing_columns') {
+          return NextResponse.json(
+            { error: res.error, timerColumnsMissing: true },
+            { status: 503 }
+          );
+        }
+        if (res.status === 'missing_tables') {
+          return NextResponse.json(
+            {
+              error:
+                'As tabelas dedicadas do planejamento ainda não existem no Supabase. Execute setup_study_planner_tables.sql no SQL Editor.',
+            },
+            { status: 503 }
+          );
+        }
+        if (res.status === 'error') {
+          return NextResponse.json({ error: res.error }, { status: 503 });
+        }
+
+        const { store } = await readStoreWithStatus(undefined, undefined, false);
+        if (!store.activeTimerByUser) store.activeTimerByUser = {};
+        if (!store.activeTimerUpdatedAtByUser) store.activeTimerUpdatedAtByUser = {};
+        if (!store.pendingCompletionByUser) store.pendingCompletionByUser = {};
+        const finalTimer = sanitizeActiveTimerState(res.activeTimer);
+        const finalUpdatedAt = sanitizeIsoString(res.activeTimerUpdatedAt);
+        const finalPending = sanitizeCompletedPendingSession(res.pendingCompletion);
+        store.activeTimerByUser[userId] = finalTimer;
+        store.activeTimerUpdatedAtByUser[userId] = finalUpdatedAt;
+        store.pendingCompletionByUser[userId] = finalPending;
+        await persistStoreToDisk(store);
+
+        return NextResponse.json({
+          activeTimer: finalTimer,
+          activeTimerUpdatedAt: finalUpdatedAt,
+          pendingCompletion: finalPending,
+        });
+      }
+
+      if (userId !== 'guest') {
+        return NextResponse.json(
+          { error: 'Não foi possível conectar ao Supabase para salvar o cronômetro na conta.' },
+          { status: 503 }
+        );
+      }
+
+      const { store } = await readStoreWithStatus(userId, authToken, false);
+      if (!store.activeTimerByUser) store.activeTimerByUser = {};
+      if (!store.activeTimerUpdatedAtByUser) store.activeTimerUpdatedAtByUser = {};
+      if (!store.pendingCompletionByUser) store.pendingCompletionByUser = {};
+
+      const existingUpdatedAt = store.activeTimerUpdatedAtByUser[userId] ?? null;
+      const existingMs = existingUpdatedAt ? Date.parse(existingUpdatedAt) : NaN;
+      const incomingMs = Date.parse(updatedAt);
+      const keepExistingTimer =
+        hasActiveTimer &&
+        !Number.isNaN(existingMs) &&
+        !Number.isNaN(incomingMs) &&
+        existingMs > incomingMs;
+
+      if (hasActiveTimer && !keepExistingTimer) {
+        store.activeTimerByUser[userId] = sanitizedTimer ?? null;
+        store.activeTimerUpdatedAtByUser[userId] = updatedAt;
+      }
+      if (hasPendingCompletion) {
+        store.pendingCompletionByUser[userId] = sanitizedPending ?? null;
+      }
+
+      const wroteDisk = await persistStoreToDisk(store);
+      if (!wroteDisk) {
+        return NextResponse.json(
+          { error: 'Não foi possível salvar o cronômetro localmente.' },
+          { status: 500 }
+        );
+      }
+      return NextResponse.json({
+        activeTimer: store.activeTimerByUser[userId] ?? null,
+        activeTimerUpdatedAt: store.activeTimerUpdatedAtByUser[userId] ?? null,
+        pendingCompletion: store.pendingCompletionByUser[userId] ?? null,
+      });
+    }
 
     const clientTodayKey =
       sanitizeDateKey(typeof body.todayKey === 'string' ? body.todayKey : undefined) ||

@@ -22,6 +22,7 @@ import {
   RotateCcw,
   Search,
   SkipForward,
+  SlidersHorizontal,
   Square,
   Trash2,
   Unlink,
@@ -152,6 +153,16 @@ interface StudyIntelligentTimerProps {
   onRequestCompleteTimer: () => void;
   onCancelTimer: () => void;
   onToggleSound: () => void;
+  onUpdateTimerSettings?: (patch: {
+    pomodoroFocusMinutes?: number;
+    pomodoroShortBreakMinutes?: number;
+    pomodoroLongBreakMinutes?: number;
+    pomodoroCyclesBeforeLongBreak?: number;
+    autoStartBreaks?: boolean;
+    targetMinutes?: number;
+  }) => void;
+  timerSyncError?: string | null;
+  onClearTimerSyncError?: () => void;
   onLinkPendingToExistingEntry: (
     entryId: string,
     enrichedSession: StudyTimeSession,
@@ -1654,6 +1665,9 @@ export default function StudyIntelligentTimer({
   onRequestCompleteTimer,
   onCancelTimer,
   onToggleSound,
+  onUpdateTimerSettings,
+  timerSyncError,
+  onClearTimerSyncError,
   onLinkPendingToExistingEntry,
   onCreateEntryFromPendingSession,
   onSaveActivity,
@@ -1662,15 +1676,71 @@ export default function StudyIntelligentTimer({
 }: StudyIntelligentTimerProps) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  const [mode, setMode] = useState<TimerMode>('pomodoro');
+  // Sempre inicia no modo Livre (Contagem Livre)
+  const [mode, setMode] = useState<TimerMode>('stopwatch');
   const [actionType, setActionType] = useState<StudySessionActionType>('estudo');
   const [targetMinutes, setTargetMinutes] = useState<number>(50);
-  const [pomoFocus, setPomoFocus] = useState<number>(25);
-  const [pomoShortBreak, setPomoShortBreak] = useState<number>(5);
-  const [pomoLongBreak, setPomoLongBreak] = useState<number>(15);
-  const [pomoCyclesLong, setPomoCyclesLong] = useState<number>(4);
+  const [pomoFocus, setPomoFocus] = useState<number>(() => {
+    if (typeof window === 'undefined') return 25;
+    try {
+      const parsed = JSON.parse(
+        window.localStorage.getItem('study_planner_pomodoro_prefs_v1') || '{}'
+      ) as { focus?: number };
+      const v = Number(parsed.focus);
+      return Number.isFinite(v) && v >= 1 && v <= 180 ? Math.round(v) : 25;
+    } catch {
+      return 25;
+    }
+  });
+  const [pomoShortBreak, setPomoShortBreak] = useState<number>(() => {
+    if (typeof window === 'undefined') return 5;
+    try {
+      const parsed = JSON.parse(
+        window.localStorage.getItem('study_planner_pomodoro_prefs_v1') || '{}'
+      ) as { shortBreak?: number };
+      const v = Number(parsed.shortBreak);
+      return Number.isFinite(v) && v >= 1 && v <= 60 ? Math.round(v) : 5;
+    } catch {
+      return 5;
+    }
+  });
+  const [pomoLongBreak, setPomoLongBreak] = useState<number>(() => {
+    if (typeof window === 'undefined') return 15;
+    try {
+      const parsed = JSON.parse(
+        window.localStorage.getItem('study_planner_pomodoro_prefs_v1') || '{}'
+      ) as { longBreak?: number };
+      const v = Number(parsed.longBreak);
+      return Number.isFinite(v) && v >= 1 && v <= 120 ? Math.round(v) : 15;
+    } catch {
+      return 15;
+    }
+  });
+  const [pomoCyclesLong, setPomoCyclesLong] = useState<number>(() => {
+    if (typeof window === 'undefined') return 4;
+    try {
+      const parsed = JSON.parse(
+        window.localStorage.getItem('study_planner_pomodoro_prefs_v1') || '{}'
+      ) as { cyclesBeforeLong?: number };
+      const v = Number(parsed.cyclesBeforeLong);
+      return Number.isFinite(v) && v >= 1 && v <= 12 ? Math.round(v) : 4;
+    } catch {
+      return 4;
+    }
+  });
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const [autoStartBreaks, setAutoStartBreaks] = useState<boolean>(true);
+  const [autoStartBreaks, setAutoStartBreaks] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const parsed = JSON.parse(
+        window.localStorage.getItem('study_planner_pomodoro_prefs_v1') || '{}'
+      ) as { autoStartBreaks?: boolean };
+      return parsed.autoStartBreaks !== false;
+    } catch {
+      return true;
+    }
+  });
+  const [pomoSettingsOpen, setPomoSettingsOpen] = useState<boolean>(false);
 
   const [sourceKind, setSourceKind] = useState<'activity' | 'free'>('free');
   const [selectedActivityId, setSelectedActivityId] = useState<string>(() => {
@@ -1695,6 +1765,24 @@ export default function StudyIntelligentTimer({
   const [fullscreenFocus, setFullscreenFocus] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(
+        'study_planner_pomodoro_prefs_v1',
+        JSON.stringify({
+          focus: pomoFocus,
+          shortBreak: pomoShortBreak,
+          longBreak: pomoLongBreak,
+          cyclesBeforeLong: pomoCyclesLong,
+          autoStartBreaks,
+        })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [autoStartBreaks, pomoCyclesLong, pomoFocus, pomoLongBreak, pomoShortBreak]);
 
   useEffect(() => {
     const ms = activeTimer ? 1000 : 15000;
@@ -1999,18 +2087,70 @@ export default function StudyIntelligentTimer({
     const kind = parts[0];
     if (kind === 'stopwatch') {
       setMode('stopwatch');
+      setPomoSettingsOpen(false);
       return;
     }
     if (kind === 'countdown') {
       setMode('countdown');
-      setTargetMinutes(Math.max(5, Number(parts[1]) || 50));
+      setPomoSettingsOpen(false);
+      setTargetMinutes(Math.max(1, Math.min(480, Number(parts[1]) || 50)));
       return;
     }
     if (kind === 'pomodoro') {
       setMode('pomodoro');
-      setPomoFocus(Math.max(5, Number(parts[1]) || 25));
-      setPomoShortBreak(Math.max(1, Number(parts[2]) || 5));
-      setPomoLongBreak(Math.max(5, Number(parts[3]) || 15));
+      if (parts[1] !== 'custom') {
+        setPomoFocus(Math.max(1, Math.min(180, Number(parts[1]) || 25)));
+        setPomoShortBreak(Math.max(1, Math.min(60, Number(parts[2]) || 5)));
+        setPomoLongBreak(Math.max(1, Math.min(120, Number(parts[3]) || 15)));
+      }
+      setPomoSettingsOpen(true);
+    }
+  };
+
+  const isPomodoroContext = isRunning
+    ? activeTimer?.mode === 'pomodoro'
+    : mode === 'pomodoro';
+  const effectivePomoFocus =
+    isRunning && activeTimer ? activeTimer.pomodoroFocusMinutes : pomoFocus;
+  const effectivePomoShortBreak =
+    isRunning && activeTimer ? activeTimer.pomodoroShortBreakMinutes : pomoShortBreak;
+  const effectivePomoLongBreak =
+    isRunning && activeTimer ? activeTimer.pomodoroLongBreakMinutes : pomoLongBreak;
+  const effectivePomoCyclesLong =
+    isRunning && activeTimer ? activeTimer.pomodoroCyclesBeforeLongBreak : pomoCyclesLong;
+  const effectiveAutoStartBreaks =
+    isRunning && activeTimer ? activeTimer.autoStartBreaks : autoStartBreaks;
+
+  const updatePomodoroSetting = (patch: {
+    pomodoroFocusMinutes?: number;
+    pomodoroShortBreakMinutes?: number;
+    pomodoroLongBreakMinutes?: number;
+    pomodoroCyclesBeforeLongBreak?: number;
+    autoStartBreaks?: boolean;
+  }) => {
+    if (patch.pomodoroFocusMinutes !== undefined) {
+      setPomoFocus(Math.max(1, Math.min(180, Math.round(patch.pomodoroFocusMinutes || 1))));
+    }
+    if (patch.pomodoroShortBreakMinutes !== undefined) {
+      setPomoShortBreak(
+        Math.max(1, Math.min(60, Math.round(patch.pomodoroShortBreakMinutes || 1)))
+      );
+    }
+    if (patch.pomodoroLongBreakMinutes !== undefined) {
+      setPomoLongBreak(
+        Math.max(1, Math.min(120, Math.round(patch.pomodoroLongBreakMinutes || 1)))
+      );
+    }
+    if (patch.pomodoroCyclesBeforeLongBreak !== undefined) {
+      setPomoCyclesLong(
+        Math.max(1, Math.min(12, Math.round(patch.pomodoroCyclesBeforeLongBreak || 1)))
+      );
+    }
+    if (patch.autoStartBreaks !== undefined) {
+      setAutoStartBreaks(Boolean(patch.autoStartBreaks));
+    }
+    if (isRunning && activeTimer?.mode === 'pomodoro' && onUpdateTimerSettings) {
+      onUpdateTimerSettings(patch);
     }
   };
 
@@ -2089,6 +2229,22 @@ export default function StudyIntelligentTimer({
                 {litSegments}/{segmentCount}
               </span>
             </button>
+
+            {isPomodoroContext && (
+              <button
+                type="button"
+                onClick={() => setPomoSettingsOpen((v) => !v)}
+                title="Configurar tempos do Pomodoro"
+                className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  pomoSettingsOpen
+                    ? 'border-blue-500/50 bg-blue-500/15 text-blue-200'
+                    : 'border-white/[0.08] bg-[#171920] hover:bg-white/[0.06] text-slate-300'
+                }`}
+              >
+                <SlidersHorizontal size={13} />
+                <span className="hidden sm:inline">Tempos</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -2290,7 +2446,7 @@ export default function StudyIntelligentTimer({
                   </div>
                 </div>
 
-                {!isRunning && mode === 'pomodoro' && (
+                {isPomodoroContext && (
                   <div className="pt-2.5 border-t border-white/[0.07] space-y-2">
                     <div className="text-[11px] font-medium text-slate-400">
                       Tempos Pomodoro (min)
@@ -2300,11 +2456,13 @@ export default function StudyIntelligentTimer({
                         <label className="block text-[10px] text-slate-500 mb-0.5">Foco</label>
                         <input
                           type="number"
-                          min={5}
+                          min={1}
                           max={180}
-                          value={pomoFocus}
+                          value={effectivePomoFocus}
                           onChange={(e) =>
-                            setPomoFocus(Math.max(5, Number(e.target.value) || 25))
+                            updatePomodoroSetting({
+                              pomodoroFocusMinutes: Math.max(1, Number(e.target.value) || 1),
+                            })
                           }
                           className="w-full h-8 px-2 rounded bg-[#101218] border border-white/[0.09] text-xs font-mono text-white"
                         />
@@ -2317,9 +2475,14 @@ export default function StudyIntelligentTimer({
                           type="number"
                           min={1}
                           max={60}
-                          value={pomoShortBreak}
+                          value={effectivePomoShortBreak}
                           onChange={(e) =>
-                            setPomoShortBreak(Math.max(1, Number(e.target.value) || 5))
+                            updatePomodoroSetting({
+                              pomodoroShortBreakMinutes: Math.max(
+                                1,
+                                Number(e.target.value) || 1
+                              ),
+                            })
                           }
                           className="w-full h-8 px-2 rounded bg-[#101218] border border-white/[0.09] text-xs font-mono text-white"
                         />
@@ -2330,11 +2493,16 @@ export default function StudyIntelligentTimer({
                         </label>
                         <input
                           type="number"
-                          min={5}
-                          max={60}
-                          value={pomoLongBreak}
+                          min={1}
+                          max={120}
+                          value={effectivePomoLongBreak}
                           onChange={(e) =>
-                            setPomoLongBreak(Math.max(5, Number(e.target.value) || 15))
+                            updatePomodoroSetting({
+                              pomodoroLongBreakMinutes: Math.max(
+                                1,
+                                Number(e.target.value) || 1
+                              ),
+                            })
                           }
                           className="w-full h-8 px-2 rounded bg-[#101218] border border-white/[0.09] text-xs font-mono text-white"
                         />
@@ -2345,11 +2513,16 @@ export default function StudyIntelligentTimer({
                         </label>
                         <input
                           type="number"
-                          min={2}
-                          max={8}
-                          value={pomoCyclesLong}
+                          min={1}
+                          max={12}
+                          value={effectivePomoCyclesLong}
                           onChange={(e) =>
-                            setPomoCyclesLong(Math.max(2, Number(e.target.value) || 4))
+                            updatePomodoroSetting({
+                              pomodoroCyclesBeforeLongBreak: Math.max(
+                                1,
+                                Number(e.target.value) || 1
+                              ),
+                            })
                           }
                           className="w-full h-8 px-2 rounded bg-[#101218] border border-white/[0.09] text-xs font-mono text-white"
                         />
@@ -2359,8 +2532,10 @@ export default function StudyIntelligentTimer({
                     <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer pt-1">
                       <input
                         type="checkbox"
-                        checked={autoStartBreaks}
-                        onChange={(e) => setAutoStartBreaks(e.target.checked)}
+                        checked={effectiveAutoStartBreaks}
+                        onChange={(e) =>
+                          updatePomodoroSetting({ autoStartBreaks: e.target.checked })
+                        }
                         className="rounded border-white/20 bg-[#101218]"
                       />
                       <span>Troca automática foco/descanso</span>
@@ -2371,6 +2546,120 @@ export default function StudyIntelligentTimer({
             )}
           </div>
         </header>
+
+        {timerSyncError && (
+          <div className="mt-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-100 flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertTriangle size={14} className="text-amber-300 shrink-0 mt-0.5" />
+              <p className="break-words">{timerSyncError}</p>
+            </div>
+            {onClearTimerSyncError && (
+              <button
+                type="button"
+                onClick={onClearTimerSyncError}
+                className="text-amber-200/80 hover:text-white shrink-0"
+                aria-label="Fechar aviso"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Painel compacto de configuração do Pomodoro (ativo ou em preparação) */}
+        {isPomodoroContext && pomoSettingsOpen && (
+          <div className="mt-3 rounded-xl border border-white/[0.1] bg-[#16181f] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-white inline-flex items-center gap-1.5">
+                <SlidersHorizontal size={13} className="text-blue-400" />
+                <span>Tempos do Pomodoro (min)</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setPomoSettingsOpen(false)}
+                className="text-slate-400 hover:text-white"
+                aria-label="Fechar tempos Pomodoro"
+              >
+                <X size={13} />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div>
+                <label className="block text-[10.5px] text-slate-400 mb-1">Foco</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={180}
+                  value={effectivePomoFocus}
+                  onChange={(e) =>
+                    updatePomodoroSetting({
+                      pomodoroFocusMinutes: Math.max(1, Number(e.target.value) || 1),
+                    })
+                  }
+                  className="w-full h-8 px-2.5 rounded-lg bg-[#111319] border border-white/[0.09] text-xs font-mono text-white tabular-nums focus:outline-none focus:border-blue-500/60"
+                />
+              </div>
+              <div>
+                <label className="block text-[10.5px] text-slate-400 mb-1">Pausa curta</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={effectivePomoShortBreak}
+                  onChange={(e) =>
+                    updatePomodoroSetting({
+                      pomodoroShortBreakMinutes: Math.max(1, Number(e.target.value) || 1),
+                    })
+                  }
+                  className="w-full h-8 px-2.5 rounded-lg bg-[#111319] border border-white/[0.09] text-xs font-mono text-white tabular-nums focus:outline-none focus:border-blue-500/60"
+                />
+              </div>
+              <div>
+                <label className="block text-[10.5px] text-slate-400 mb-1">Pausa longa</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={120}
+                  value={effectivePomoLongBreak}
+                  onChange={(e) =>
+                    updatePomodoroSetting({
+                      pomodoroLongBreakMinutes: Math.max(1, Number(e.target.value) || 1),
+                    })
+                  }
+                  className="w-full h-8 px-2.5 rounded-lg bg-[#111319] border border-white/[0.09] text-xs font-mono text-white tabular-nums focus:outline-none focus:border-blue-500/60"
+                />
+              </div>
+              <div>
+                <label className="block text-[10.5px] text-slate-400 mb-1">
+                  Ciclos p/ longa
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={effectivePomoCyclesLong}
+                  onChange={(e) =>
+                    updatePomodoroSetting({
+                      pomodoroCyclesBeforeLongBreak: Math.max(1, Number(e.target.value) || 1),
+                    })
+                  }
+                  className="w-full h-8 px-2.5 rounded-lg bg-[#111319] border border-white/[0.09] text-xs font-mono text-white tabular-nums focus:outline-none focus:border-blue-500/60"
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer pt-0.5">
+              <input
+                type="checkbox"
+                checked={effectiveAutoStartBreaks}
+                onChange={(e) =>
+                  updatePomodoroSetting({ autoStartBreaks: e.target.checked })
+                }
+                className="rounded border-white/20 bg-[#101218]"
+              />
+              <span>Troca automática entre foco e descanso</span>
+            </label>
+          </div>
+        )}
 
         {/* Popovers opcionais acionados pelo menu */}
         {linkPickerOpen && (
@@ -2862,6 +3151,7 @@ export default function StudyIntelligentTimer({
                   onChange={(e) => handleTimePresetChange(e.target.value)}
                   className="w-full h-9 px-2.5 rounded-lg bg-[#111319] border border-white/[0.08] text-xs text-slate-200 focus:outline-none focus:border-blue-500/60"
                 >
+                  <option value="stopwatch:0">Contagem Livre</option>
                   <option value="pomodoro:25:5:15">Pomodoro 25/5</option>
                   <option value="pomodoro:50:10:20">Pomodoro 50/10</option>
                   <option value="pomodoro:45:15:25">Pomodoro 45/15</option>
@@ -2870,6 +3160,7 @@ export default function StudyIntelligentTimer({
                       Pomodoro {pomoFocus}/{pomoShortBreak}
                     </option>
                   )}
+                  <option value="pomodoro:custom">Pomodoro personalizado...</option>
                   <option value="countdown:25">Meta 25m</option>
                   <option value="countdown:50">Meta 50m</option>
                   <option value="countdown:60">Meta 60m</option>
@@ -2877,7 +3168,6 @@ export default function StudyIntelligentTimer({
                   {mode === 'countdown' && !knownTimePresetValues.has(timePresetValue) && (
                     <option value={timePresetValue}>Meta {targetMinutes}m</option>
                   )}
-                  <option value="stopwatch:0">Contagem Livre</option>
                 </select>
               </div>
 

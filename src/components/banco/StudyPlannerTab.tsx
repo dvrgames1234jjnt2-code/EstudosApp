@@ -73,6 +73,16 @@ interface StudyPlannerTabProps {
   onRequestCompleteTimer: () => void;
   onCancelTimer: () => void;
   onToggleTimerSound: () => void;
+  onUpdateTimerSettings?: (patch: {
+    pomodoroFocusMinutes?: number;
+    pomodoroShortBreakMinutes?: number;
+    pomodoroLongBreakMinutes?: number;
+    pomodoroCyclesBeforeLongBreak?: number;
+    autoStartBreaks?: boolean;
+    targetMinutes?: number;
+  }) => void;
+  timerSyncError?: string | null;
+  onClearTimerSyncError?: () => void;
   onLinkPendingToExistingEntry: (
     entryId: string,
     enrichedSession: StudyTimeSession,
@@ -128,6 +138,9 @@ export default function StudyPlannerTab({
   onRequestCompleteTimer,
   onCancelTimer,
   onToggleTimerSound,
+  onUpdateTimerSettings,
+  timerSyncError,
+  onClearTimerSyncError,
   onLinkPendingToExistingEntry,
   onCreateEntryFromPendingSession,
   onDismissPendingCompletion,
@@ -494,6 +507,9 @@ export default function StudyPlannerTab({
               onRequestCompleteTimer={onRequestCompleteTimer}
               onCancelTimer={onCancelTimer}
               onToggleSound={onToggleTimerSound}
+              onUpdateTimerSettings={onUpdateTimerSettings}
+              timerSyncError={timerSyncError}
+              onClearTimerSyncError={onClearTimerSyncError}
               onLinkPendingToExistingEntry={onLinkPendingToExistingEntry}
               onCreateEntryFromPendingSession={onCreateEntryFromPendingSession}
               onSaveActivity={handleSaveActivityAndReturn}
