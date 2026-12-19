@@ -24,6 +24,7 @@ import {
   apiDeleteActivityRecord,
   apiDeleteDiscipline,
   apiDeleteStudyPlan,
+  apiRenameDisciplineTopic,
   apiSetActiveStudyPlan,
   apiUpdateActivityRecord,
   apiUpdateDiscipline,
@@ -153,6 +154,7 @@ export default function StudyPlannerTab({
   const activePlanId =
     sharedBundle !== undefined ? sharedBundle.activePlanId : localActivePlanId;
   const activities = sharedBundle?.activities ?? localActivities;
+  const questionLogs = sharedBundle?.questionLogs ?? [];
 
   const [preselectedExecution, setPreselectedExecution] = useState<{
     planId?: string | null;
@@ -342,6 +344,7 @@ export default function StudyPlannerTab({
             <StudyBenchWorkspace
               disciplines={disciplines}
               activities={activities}
+              questionLogs={questionLogs}
               onCreateDiscipline={async (input) => {
                 const bundle = await apiCreateDiscipline(userId, input);
                 applyBundle(bundle);
@@ -349,6 +352,9 @@ export default function StudyPlannerTab({
               }}
               onUpdateDiscipline={async (id, patch) => {
                 applyBundle(await apiUpdateDiscipline(userId, id, patch));
+              }}
+              onRenameTopic={async (opts) => {
+                applyBundle(await apiRenameDisciplineTopic(userId, opts));
               }}
               onDeleteDiscipline={async (id) => {
                 applyBundle(await apiDeleteDiscipline(userId, id));
@@ -384,6 +390,9 @@ export default function StudyPlannerTab({
               }}
               onUpdateDiscipline={async (id, patch) => {
                 applyBundle(await apiUpdateDiscipline(userId, id, patch));
+              }}
+              onRenameTopic={async (opts) => {
+                applyBundle(await apiRenameDisciplineTopic(userId, opts));
               }}
               onOpenActivities={(opts) => {
                 setPreselectedExecution(opts);

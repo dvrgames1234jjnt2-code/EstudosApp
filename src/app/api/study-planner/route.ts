@@ -15,6 +15,8 @@ import {
   getDisciplineColorMeta,
   getNextAvailableDisciplineColor,
   getStatusMeta,
+  makeTrailSubtopicKey,
+  makeTrailTopicKey,
   normalizeTopicNames,
   STUDY_DIFFICULTY_OPTIONS,
   STUDY_MOOD_OPTIONS,
@@ -1608,6 +1610,265 @@ export async function POST(req: NextRequest) {
       store.disciplinesByUser[userId] = currentDisciplines;
       await writeStore(store, userId);
       return NextResponse.json({ discipline: updated, ...buildUserBundle(store, userId) });
+    }
+
+    if (action === 'renameDisciplineTopic') {
+      const disciplineId = String(body.disciplineId ?? '').trim();
+      const rawOldName = String(body.oldName ?? '').trim();
+      const cleanNewName = String(body.newName ?? '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .slice(0, 140);
+      const rawParentTopicName =
+        typeof body.parentTopicName === 'string' && body.parentTopicName.trim()
+          ? body.parentTopicName.trim()
+          : '';
+
+      const idx = currentDisciplines.findIndex((d) => d.id === disciplineId);
+      if (idx < 0) {
+        return NextResponse.json({ error: 'Disciplina não encontrada.' }, { status: 404 });
+      }
+      if (!rawOldName) {
+        return NextResponse.json({ error: 'Tópico de origem inválido.' }, { status: 400 });
+      }
+      if (!cleanNewName) {
+        return NextResponse.json({ error: 'Informe o novo nome do tópico.' }, { status: 400 });
+      }
+
+      const prev = currentDisciplines[idx];
+      const oldLower = rawOldName.toLowerCase();
+      const newLower = cleanNewName.toLowerCase();
+
+      if (rawOldName === cleanNewName) {
+        return NextResponse.json({ discipline: prev, ...buildUserBundle(store, userId) });
+      }
+
+      const replaceTokenInSubject = (rawSubject: string): string => {
+        const trimmed = rawSubject.trim();
+        if (!trimmed) return rawSubject;
+        if (trimmed.toLowerCase() === oldLower) return cleanNewName;
+        if (trimmed.includes(' · ')) {
+          const parts = trimmed.split(' · ').map((part) =>
+            part.trim().toLowerCase() === oldLower ? cleanNewName : part.trim()
+          );
+          return normalizeTopicNames(parts).join(' · ').slice(0, 280);
+        }
+        return rawSubject;
+      };
+
+      let nextSubjects = [...(prev.subjects ?? [])];
+      const nextSubtopicsMap: Record<string, string[]> = {};
+      for (const [k, list] of Object.entries(prev.subtopicsByTopic ?? {})) {
+        nextSubtopicsMap[k] = [...list];
+      }
+
+      if (rawParentTopicName) {
+        const parentLower = rawParentTopicName.toLowerCase();
+        if (newLower === parentLower) {
+          return NextResponse.json(
+            { error: 'O subtópico não pode ter o mesmo nome do tópico maior.' },
+            { status: 400 }
+          );
+        }
+        const currentSubs = nextSubtopicsMap[parentLower] ?? [];
+        const replacedSubs = currentSubs.map((s) =>
+          s.trim().toLowerCase() === oldLower ? cleanNewName : s
+        );
+        if (!replacedSubs.some((s) => s.trim().toLowerCase() === newLower)) {
+          replacedSubs.push(cleanNewName);
+        }
+        nextSubtopicsMap[parentLower] = normalizeTopicNames(replacedSubs);
+      } else {
+        const replacedSubjects = nextSubjects.map((s) =>
+          s.trim().toLowerCase() === oldLower ? cleanNewName : s
+        );
+        const hadSavedSubject = nextSubjects.some((s) => s.trim().toLowerCase() === oldLower);
+        if (!hadSavedSubject) {
+          replacedSubjects.push(cleanNewName);
+        }
+        nextSubjects = normalizeTopicNames(replacedSubjects);
+
+        if (oldLower !== newLower && Array.isArray(nextSubtopicsMap[oldLower])) {
+          const oldSubs = nextSubtopicsMap[oldLower];
+          const existingTargetSubs = nextSubtopicsMap[newLower] ?? [];
+          nextSubtopicsMap[newLower] = normalizeTopicNames([...existingTargetSubs, ...oldSubs]);
+          delete nextSubtopicsMap[oldLower];
+        }
+      }
+
+      const updatedDiscipline = sanitizeDiscipline({
+        ...prev,
+        subjects: nextSubjects,
+        subtopicsByTopic: nextSubtopicsMap,
+        updatedAt: nowIso,
+      });
+      currentDisciplines[idx] = updatedDiscipline;
+      store.disciplinesByUser[userId] = currentDisciplines;
+
+      // Atualiza planos (agenda + trilha: completedKeys e subtopicsByTopic)
+      const oldTopicKey = makeTrailTopicKey(
+        disciplineId,
+        rawParentTopicName || rawOldName
+      );
+      const newTopicKey = makeTrailTopicKey(
+        disciplineId,
+        rawParentTopicName || cleanNewName
+      );
+      const oldSubKey = rawParentTopicName
+        ? makeTrailSubtopicKey(disciplineId, rawParentTopicName, rawOldName)
+        : '';
+      const newSubKey = rawParentTopicName
+        ? makeTrailSubtopicKey(disciplineId, rawParentTopicName, cleanNewName)
+        : '';
+
+      store.plansByUser[userId] = currentPlans.map((plan) => {
+        let changed = false;
+        const nextSchedule = plan.schedule.map((item) => {
+          if (
+            item.disciplineId === disciplineId &&
+            item.subjectHint &&
+            item.subjectHint.trim().toLowerCase() === oldLower
+          ) {
+            changed = true;
+            return { ...item, subjectHint: cleanNewName };
+          }
+          return item;
+        });
+
+        let nextTrail = plan.trail;
+        if (plan.trail) {
+          const nextCompletedKeys: string[] = [];
+          for (const key of plan.trail.completedKeys ?? []) {
+            if (rawParentTopicName) {
+              if (key === oldSubKey) {
+                changed = true;
+                nextCompletedKeys.push(newSubKey);
+                continue;
+              }
+            } else if (oldTopicKey !== newTopicKey) {
+              if (key === oldTopicKey) {
+                changed = true;
+                nextCompletedKeys.push(newTopicKey);
+                continue;
+              }
+              if (key.startsWith(`${oldTopicKey}::`)) {
+                changed = true;
+                nextCompletedKeys.push(`${newTopicKey}${key.slice(oldTopicKey.length)}`);
+                continue;
+              }
+            }
+            nextCompletedKeys.push(key);
+          }
+
+          const nextTrailSubs: Record<string, string[]> = {};
+          for (const [tKey, subs] of Object.entries(plan.trail.subtopicsByTopic ?? {})) {
+            if (rawParentTopicName && tKey === oldTopicKey) {
+              const updatedSubs = normalizeTopicNames(
+                subs.map((s) => (s.trim().toLowerCase() === oldLower ? cleanNewName : s))
+              );
+              if (updatedSubs.length > 0) nextTrailSubs[tKey] = updatedSubs;
+              changed = true;
+            } else if (!rawParentTopicName && oldTopicKey !== newTopicKey && tKey === oldTopicKey) {
+              const existing = nextTrailSubs[newTopicKey] ?? [];
+              nextTrailSubs[newTopicKey] = normalizeTopicNames([...existing, ...subs]);
+              changed = true;
+            } else {
+              nextTrailSubs[tKey] = [...subs];
+            }
+          }
+
+          if (changed) {
+            nextTrail = {
+              completedKeys: Array.from(new Set(nextCompletedKeys)),
+              completedDisciplineIds: [...(plan.trail.completedDisciplineIds ?? [])],
+              subtopicsByTopic: nextTrailSubs,
+            };
+          }
+        }
+
+        if (!changed) return plan;
+        return sanitizeStudyPlan({
+          ...plan,
+          schedule: nextSchedule,
+          trail: nextTrail,
+          updatedAt: nowIso,
+        });
+      });
+
+      // Atualiza atividades históricas/programadas da disciplina
+      store.activitiesByUser[userId] = sortActivities(
+        currentActivities.map((act) => {
+          if (act.disciplineId !== disciplineId) return act;
+          let actChanged = false;
+          let nextTopics = act.topics;
+          if (Array.isArray(act.topics) && act.topics.length > 0) {
+            const mapped = act.topics.map((t) => {
+              let item = t;
+              if (item.name.trim().toLowerCase() === oldLower) {
+                item = { ...item, name: cleanNewName };
+                actChanged = true;
+              }
+              if (!rawParentTopicName && item.parentTopic?.trim().toLowerCase() === oldLower) {
+                item = { ...item, parentTopic: cleanNewName };
+                actChanged = true;
+              }
+              return item;
+            });
+            if (actChanged) {
+              nextTopics = mapped;
+            }
+          }
+          const nextSubject = replaceTokenInSubject(act.subject);
+          if (nextSubject !== act.subject) actChanged = true;
+          if (!actChanged) return act;
+          return sanitizeActivityRecord({
+            ...act,
+            subject: nextSubject,
+            ...(nextTopics ? { topics: nextTopics } : {}),
+          });
+        })
+      );
+
+      // Atualiza questionLogs
+      store.questionLogsByUser[userId] = sortQuestionLogs(
+        currentQuestionLogs.map((log) => {
+          if (
+            log.disciplineId === disciplineId &&
+            log.topic &&
+            log.topic.trim().toLowerCase() === oldLower
+          ) {
+            return { ...log, topic: cleanNewName };
+          }
+          return log;
+        })
+      );
+
+      // Atualiza questionSessions
+      store.questionSessionsByUser[userId] = sortQuestionSessions(
+        currentQuestionSessions.map((sess) => {
+          let sessChanged = false;
+          const nextBreakdown = sess.disciplineBreakdown.map((item) => {
+            if (item.disciplineId !== disciplineId) return item;
+            const nextTopics = normalizeTopicNames(
+              item.topics.map((t) => {
+                if (t.trim().toLowerCase() === oldLower) {
+                  sessChanged = true;
+                  return cleanNewName;
+                }
+                return t;
+              })
+            );
+            return { ...item, topics: nextTopics };
+          });
+          return sessChanged ? { ...sess, disciplineBreakdown: nextBreakdown } : sess;
+        })
+      );
+
+      await writeStore(store, userId);
+      return NextResponse.json({
+        discipline: updatedDiscipline,
+        ...buildUserBundle(store, userId),
+      });
     }
 
     if (action === 'deleteDiscipline') {

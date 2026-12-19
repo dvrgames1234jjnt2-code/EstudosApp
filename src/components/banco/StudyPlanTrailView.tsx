@@ -39,6 +39,12 @@ interface StudyPlanTrailViewProps {
   onUpdatePlan: (planId: string, patch: Partial<StudyPlan>) => Promise<void>;
   onDeletePlan: (planId: string) => Promise<void>;
   onUpdateDiscipline: (disciplineId: string, patch: Partial<StudyDiscipline>) => Promise<void>;
+  onRenameTopic?: (opts: {
+    disciplineId: string;
+    oldName: string;
+    newName: string;
+    parentTopicName?: string;
+  }) => Promise<void>;
   onOpenActivities: (opts: {
     planId?: string | null;
     disciplineId?: string;
@@ -85,6 +91,7 @@ export default function StudyPlanTrailView({
   onUpdatePlan,
   onDeletePlan,
   onUpdateDiscipline,
+  onRenameTopic,
   onOpenActivities,
   onGoToBench,
 }: StudyPlanTrailViewProps) {
@@ -117,6 +124,8 @@ export default function StudyPlanTrailView({
   const [newTopicInputs, setNewTopicInputs] = useState<Record<string, string>>({});
   const [addingSubtopicTargetKey, setAddingSubtopicTargetKey] = useState<string | null>(null);
   const [newSubtopicInput, setNewSubtopicInput] = useState('');
+  const [renamingTopicTargetKey, setRenamingTopicTargetKey] = useState<string | null>(null);
+  const [renameTopicValue, setRenameTopicValue] = useState('');
   const [trailBusyKey, setTrailBusyKey] = useState<string | null>(null);
   const [trailError, setTrailError] = useState<string | null>(null);
 
@@ -575,6 +584,46 @@ export default function StudyPlanTrailView({
       setNewTopicInputs((prev) => ({ ...prev, [disc.id]: '' }));
     } catch (err) {
       setTrailError(err instanceof Error ? err.message : 'Erro ao incluir tópico.');
+    } finally {
+      setTrailBusyKey(null);
+    }
+  };
+
+  const handleCommitRenameTopicInTrail = async (
+    disc: StudyDiscipline,
+    topicKey: string,
+    oldName: string
+  ) => {
+    const cleanNew = renameTopicValue.trim().replace(/\s+/g, ' ');
+    if (!cleanNew) {
+      setTrailError('Informe o novo nome do tópico.');
+      return;
+    }
+    if (cleanNew === oldName) {
+      setRenamingTopicTargetKey(null);
+      setRenameTopicValue('');
+      return;
+    }
+    setTrailBusyKey(`rename:${topicKey}`);
+    setTrailError(null);
+    try {
+      if (onRenameTopic) {
+        await onRenameTopic({
+          disciplineId: disc.id,
+          oldName,
+          newName: cleanNew,
+        });
+      } else {
+        const oldLower = oldName.trim().toLowerCase();
+        const nextSubjects = normalizeTopicNames(
+          (disc.subjects ?? []).map((s) => (s.trim().toLowerCase() === oldLower ? cleanNew : s))
+        );
+        await onUpdateDiscipline(disc.id, { subjects: nextSubjects });
+      }
+      setRenamingTopicTargetKey(null);
+      setRenameTopicValue('');
+    } catch (err) {
+      setTrailError(err instanceof Error ? err.message : 'Erro ao renomear tópico.');
     } finally {
       setTrailBusyKey(null);
     }
@@ -1309,20 +1358,73 @@ export default function StudyPlanTrailView({
                                           ) : null}
                                         </button>
 
-                                        <span
-                                          className={`truncate ${
-                                            topic.completed
-                                              ? 'text-slate-400 line-through decoration-white/20'
-                                              : 'text-slate-200'
-                                          }`}
-                                        >
-                                          {topic.name}
-                                        </span>
+                                        {renamingTopicTargetKey === topic.key ? (
+                                          <form
+                                            onSubmit={(e) => {
+                                              e.preventDefault();
+                                              void handleCommitRenameTopicInTrail(
+                                                disc,
+                                                topic.key,
+                                                topic.name
+                                              );
+                                            }}
+                                            className="flex items-center gap-1.5 flex-1 min-w-0"
+                                          >
+                                            <input
+                                              type="text"
+                                              value={renameTopicValue}
+                                              onChange={(e) => setRenameTopicValue(e.target.value)}
+                                              onKeyDown={(e) => {
+                                                if (e.key === 'Escape') {
+                                                  setRenamingTopicTargetKey(null);
+                                                  setRenameTopicValue('');
+                                                }
+                                              }}
+                                              autoFocus
+                                              disabled={trailBusyKey === `rename:${topic.key}`}
+                                              className="flex-1 min-w-[140px] max-w-xs rounded bg-[#1e1e1e] border border-blue-500/50 px-2 py-0.5 text-xs text-white focus:outline-none"
+                                            />
+                                            <button
+                                              type="submit"
+                                              disabled={
+                                                trailBusyKey === `rename:${topic.key}` ||
+                                                !renameTopicValue.trim()
+                                              }
+                                              className="p-1 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white"
+                                              title="Salvar nome"
+                                            >
+                                              <Check size={11} />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setRenamingTopicTargetKey(null);
+                                                setRenameTopicValue('');
+                                              }}
+                                              className="p-1 text-slate-400 hover:text-white"
+                                              title="Cancelar"
+                                            >
+                                              <X size={11} />
+                                            </button>
+                                          </form>
+                                        ) : (
+                                          <>
+                                            <span
+                                              className={`truncate ${
+                                                topic.completed
+                                                  ? 'text-slate-400 line-through decoration-white/20'
+                                                  : 'text-slate-200'
+                                              }`}
+                                            >
+                                              {topic.name}
+                                            </span>
 
-                                        {topic.subtopics.length > 0 && (
-                                          <span className="text-[10.5px] text-[#8b92a0] tabular-nums shrink-0">
-                                            {topic.completedSubCount}/{topic.subtopics.length} sub
-                                          </span>
+                                            {topic.subtopics.length > 0 && (
+                                              <span className="text-[10.5px] text-[#8b92a0] tabular-nums shrink-0">
+                                                {topic.completedSubCount}/{topic.subtopics.length} sub
+                                              </span>
+                                            )}
+                                          </>
                                         )}
                                       </div>
                                     </td>
@@ -1392,6 +1494,18 @@ export default function StudyPlanTrailView({
                                           title="Adicionar subtópico"
                                         >
                                           + Subtópico
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setRenamingTopicTargetKey(topic.key);
+                                            setRenameTopicValue(topic.name);
+                                          }}
+                                          className="text-[#8b92a0] hover:text-blue-300 transition-colors"
+                                          title="Renomear tópico"
+                                          aria-label={`Renomear tópico ${topic.name}`}
+                                        >
+                                          <Pencil size={12} />
                                         </button>
                                         <button
                                           type="button"

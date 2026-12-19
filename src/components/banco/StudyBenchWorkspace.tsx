@@ -1,46 +1,133 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Archive,
   ArrowUpRight,
+  BarChart3,
   BookOpen,
+  CalendarClock,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   FolderInput,
   ImagePlus,
   Layers,
   Palette,
+  Pencil,
   Plus,
   RotateCcw,
   Save,
   SlidersHorizontal,
   Tag,
+  Target,
   Trash2,
   X,
 } from 'lucide-react';
+import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
   BOOK_COVER_STYLE_OPTIONS,
   DISCIPLINE_COLOR_OPTIONS,
+  STUDY_BLOCK_OPTIONS,
   findDisciplineUsingColor,
+  formatDateBrShort,
   formatDurationSeconds,
   getActivityTopics,
   getActivityWeakPoints,
   getDisciplineColorMeta,
   getDisciplineSubtopics,
   getNextAvailableDisciplineColor,
+  getStudyBlockMeta,
   normalizeTopicNames,
   type StudyActivityRecord,
+  type StudyBlockType,
   type StudyBookCoverStyle,
   type StudyDiscipline,
+  type StudyQuestionLogItem,
 } from '@/types/studyPlanner';
 import StudyDesk3DCarousel from './StudyDesk3DCarousel';
+
+type StatsPopoverTarget =
+  | {
+      kind: 'discipline';
+      disciplineId: string;
+      name: string;
+    }
+  | {
+      kind: 'topic';
+      disciplineId: string;
+      name: string;
+    }
+  | {
+      kind: 'subtopic';
+      disciplineId: string;
+      parentTopicName: string;
+      name: string;
+    };
+
+interface StatsPopoverAnchor {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+interface ComputedItemStats {
+  kind: 'discipline' | 'topic' | 'subtopic';
+  title: string;
+  subtitle: string;
+  disciplineId: string;
+  disciplineName: string;
+  subjectHint?: string;
+  colorDotCls: string;
+  completedSessions: number;
+  plannedCount: number;
+  totalSeconds: number;
+  avgSeconds: number;
+  lastActualDate: string | null;
+  nextPlannedDate: string | null;
+  avgFocus: number | null;
+  blockCounts: Record<StudyBlockType, { count: number; seconds: number }>;
+  questionsTotal: number;
+  questionsCorrect: number;
+  questionsWrong: number;
+  weakPoints: { name: string; count: number }[];
+  childrenSummary?: {
+    label: string;
+    total: number;
+    studied: number;
+  };
+}
+
+function formatRelativeDayLabel(dateKey: string, todayKey: string): string {
+  const [y1, m1, d1] = todayKey.split('-').map(Number);
+  const [y2, m2, d2] = dateKey.split('-').map(Number);
+  if ([y1, m1, d1, y2, m2, d2].some((n) => Number.isNaN(n))) return formatDateBrShort(dateKey);
+  const t1 = new Date(y1, (m1 || 1) - 1, d1 || 1, 12, 0, 0).getTime();
+  const t2 = new Date(y2, (m2 || 1) - 1, d2 || 1, 12, 0, 0).getTime();
+  const diffDays = Math.round((t2 - t1) / 86400000);
+  if (diffDays === 0) return 'Hoje';
+  if (diffDays === -1) return 'Ontem';
+  if (diffDays === 1) return 'Amanhã';
+  if (diffDays < 0) return `há ${Math.abs(diffDays)} dias`;
+  return `em ${diffDays} dias`;
+}
 
 interface StudyBenchWorkspaceProps {
   disciplines: StudyDiscipline[];
   activities: StudyActivityRecord[];
+  questionLogs?: StudyQuestionLogItem[];
   onCreateDiscipline: (input: {
     name: string;
     color?: string;
@@ -52,6 +139,12 @@ interface StudyBenchWorkspaceProps {
     planId?: string | null;
   }) => Promise<StudyDiscipline | void>;
   onUpdateDiscipline: (id: string, patch: Partial<StudyDiscipline>) => Promise<void>;
+  onRenameTopic?: (opts: {
+    disciplineId: string;
+    oldName: string;
+    newName: string;
+    parentTopicName?: string;
+  }) => Promise<void>;
   onDeleteDiscipline: (id: string) => Promise<void>;
   onImportBankDisciplines?: () => Promise<number>;
   onOpenDisciplineActivities: (opts: { disciplineId?: string; subjectHint?: string }) => void;
@@ -60,8 +153,10 @@ interface StudyBenchWorkspaceProps {
 export default function StudyBenchWorkspace({
   disciplines,
   activities,
+  questionLogs = [],
   onCreateDiscipline,
   onUpdateDiscipline,
+  onRenameTopic,
   onDeleteDiscipline,
   onImportBankDisciplines,
   onOpenDisciplineActivities,
@@ -101,9 +196,122 @@ export default function StudyBenchWorkspace({
   const [addingSubtopicFor, setAddingSubtopicFor] = useState<string | null>(null);
   const [newSubtopicInput, setNewSubtopicInput] = useState('');
   const [groupingTopicName, setGroupingTopicName] = useState<string | null>(null);
+  const [renamingItem, setRenamingItem] = useState<{
+    kind: 'topic' | 'subtopic';
+    oldName: string;
+    parentTopicName?: string;
+  } | null>(null);
+  const [renameValue, setRenameValue] = useState('');
   const [newWeakPointInput, setNewWeakPointInput] = useState('');
   const [weakPointBusy, setWeakPointBusy] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
+
+  // Tooltip/Card flutuante de estatísticas (disciplina / tópico / subtópico)
+  const [statsPopover, setStatsPopover] = useState<{
+    target: StatsPopoverTarget;
+    anchor: StatsPopoverAnchor;
+  } | null>(null);
+  const statsPopoverRef = useRef<HTMLDivElement>(null);
+  const statsAnchorElRef = useRef<HTMLElement | null>(null);
+  const [statsPopoverHeight, setStatsPopoverHeight] = useState<number>(420);
+
+  const todayKey = useMemo(() => formatLocalDateKey(new Date()), []);
+
+  const makeTargetKey = (t: StatsPopoverTarget) =>
+    t.kind === 'subtopic'
+      ? `sub:${t.disciplineId}:${t.parentTopicName.trim().toLowerCase()}:${t.name.trim().toLowerCase()}`
+      : `${t.kind}:${t.disciplineId}:${t.name.trim().toLowerCase()}`;
+
+  const toggleStatsPopover = useCallback(
+    (target: StatsPopoverTarget, el: HTMLElement | null) => {
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const nextKey = makeTargetKey(target);
+      setStatsPopover((prev) => {
+        if (prev && makeTargetKey(prev.target) === nextKey) {
+          statsAnchorElRef.current = null;
+          return null;
+        }
+        statsAnchorElRef.current = el;
+        return {
+          target,
+          anchor: {
+            top: rect.top,
+            bottom: rect.bottom,
+            left: rect.left,
+            right: rect.right,
+          },
+        };
+      });
+    },
+    []
+  );
+
+  useLayoutEffect(() => {
+    if (!statsPopover || !statsPopoverRef.current) return;
+    const measured = Math.ceil(statsPopoverRef.current.getBoundingClientRect().height);
+    if (measured > 0 && Math.abs(measured - statsPopoverHeight) > 4) {
+      setStatsPopoverHeight(measured);
+    }
+  }, [statsPopover, statsPopoverHeight]);
+
+  useEffect(() => {
+    if (!statsPopover) return;
+    const syncAnchorOrClose = () => {
+      const anchorEl = statsAnchorElRef.current;
+      if (!anchorEl || !anchorEl.isConnected) {
+        setStatsPopover(null);
+        return;
+      }
+      const rect = anchorEl.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        setStatsPopover(null);
+        return;
+      }
+      setStatsPopover((prev) =>
+        prev
+          ? {
+              ...prev,
+              anchor: {
+                top: rect.top,
+                bottom: rect.bottom,
+                left: rect.left,
+                right: rect.right,
+              },
+            }
+          : null
+      );
+    };
+    const handlePointerDown = (event: PointerEvent) => {
+      const targetNode = event.target as HTMLElement | null;
+      if (!targetNode) return;
+      if (statsPopoverRef.current?.contains(targetNode)) return;
+      if (targetNode.closest('[data-stats-trigger="true"]')) return;
+      statsAnchorElRef.current = null;
+      setStatsPopover(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        statsAnchorElRef.current = null;
+        setStatsPopover(null);
+      }
+    };
+    const handleScroll = (event: Event) => {
+      const targetNode = event.target as Node | null;
+      if (targetNode && statsPopoverRef.current?.contains(targetNode)) return;
+      syncAnchorOrClose();
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', syncAnchorOrClose);
+    window.addEventListener('scroll', handleScroll, { capture: true, passive: true });
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', syncAnchorOrClose);
+      window.removeEventListener('scroll', handleScroll, { capture: true });
+    };
+  }, [statsPopover]);
 
   const resizeImageFileToDataUrl = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -407,6 +615,129 @@ export default function StudyBenchWorkspace({
     await handleAddSubtopic(parentTopicName, looseTopicName);
   };
 
+  const startRenamingTopic = (topicName: string) => {
+    setPanelError(null);
+    setGroupingTopicName(null);
+    setRenamingItem({ kind: 'topic', oldName: topicName });
+    setRenameValue(topicName);
+  };
+
+  const startRenamingSubtopic = (parentTopicName: string, subtopicName: string) => {
+    setPanelError(null);
+    setGroupingTopicName(null);
+    setRenamingItem({ kind: 'subtopic', oldName: subtopicName, parentTopicName });
+    setRenameValue(subtopicName);
+  };
+
+  const handleCommitRename = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!selectedDiscipline || !renamingItem) return;
+    const cleanNew = renameValue.trim().replace(/\s+/g, ' ');
+    if (!cleanNew) {
+      setPanelError('Informe o novo nome do tópico.');
+      return;
+    }
+    if (cleanNew === renamingItem.oldName) {
+      setRenamingItem(null);
+      setRenameValue('');
+      return;
+    }
+
+    const oldLower = renamingItem.oldName.trim().toLowerCase();
+    const newLower = cleanNew.toLowerCase();
+    setPanelError(null);
+    setSubjectBusy(true);
+    try {
+      if (onRenameTopic) {
+        await onRenameTopic({
+          disciplineId: selectedDiscipline.id,
+          oldName: renamingItem.oldName,
+          newName: cleanNew,
+          ...(renamingItem.kind === 'subtopic' && renamingItem.parentTopicName
+            ? { parentTopicName: renamingItem.parentTopicName }
+            : {}),
+        });
+      } else if (renamingItem.kind === 'subtopic' && renamingItem.parentTopicName) {
+        const parentKey = renamingItem.parentTopicName.trim().toLowerCase();
+        const subs = getDisciplineSubtopics(selectedDiscipline, renamingItem.parentTopicName).map(
+          (s) => (s.trim().toLowerCase() === oldLower ? cleanNew : s)
+        );
+        await onUpdateDiscipline(selectedDiscipline.id, {
+          subtopicsByTopic: {
+            ...(selectedDiscipline.subtopicsByTopic ?? {}),
+            [parentKey]: normalizeTopicNames(subs),
+          },
+        });
+      } else {
+        const nextSubjects = normalizeTopicNames(
+          (selectedDiscipline.subjects ?? []).map((s) =>
+            s.trim().toLowerCase() === oldLower ? cleanNew : s
+          )
+        );
+        const nextMap = { ...(selectedDiscipline.subtopicsByTopic ?? {}) };
+        if (oldLower !== newLower && Array.isArray(nextMap[oldLower])) {
+          nextMap[newLower] = normalizeTopicNames([
+            ...(nextMap[newLower] ?? []),
+            ...nextMap[oldLower],
+          ]);
+          delete nextMap[oldLower];
+        }
+        await onUpdateDiscipline(selectedDiscipline.id, {
+          subjects: nextSubjects,
+          subtopicsByTopic: nextMap,
+        });
+      }
+
+      if (renamingItem.kind === 'topic') {
+        setExpandedTopics((prev) => {
+          if (!prev.has(oldLower)) return prev;
+          const next = new Set(prev);
+          next.delete(oldLower);
+          next.add(newLower);
+          return next;
+        });
+        if (addingSubtopicFor && addingSubtopicFor.trim().toLowerCase() === oldLower) {
+          setAddingSubtopicFor(cleanNew);
+        }
+      }
+
+      setStatsPopover((prev) => {
+        if (!prev || prev.target.disciplineId !== selectedDiscipline.id) return prev;
+        if (
+          renamingItem.kind === 'topic' &&
+          prev.target.kind === 'topic' &&
+          prev.target.name.trim().toLowerCase() === oldLower
+        ) {
+          return { ...prev, target: { ...prev.target, name: cleanNew } };
+        }
+        if (
+          renamingItem.kind === 'topic' &&
+          prev.target.kind === 'subtopic' &&
+          prev.target.parentTopicName.trim().toLowerCase() === oldLower
+        ) {
+          return { ...prev, target: { ...prev.target, parentTopicName: cleanNew } };
+        }
+        if (
+          renamingItem.kind === 'subtopic' &&
+          prev.target.kind === 'subtopic' &&
+          prev.target.name.trim().toLowerCase() === oldLower &&
+          prev.target.parentTopicName.trim().toLowerCase() ===
+            (renamingItem.parentTopicName ?? '').trim().toLowerCase()
+        ) {
+          return { ...prev, target: { ...prev.target, name: cleanNew } };
+        }
+        return prev;
+      });
+
+      setRenamingItem(null);
+      setRenameValue('');
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : 'Erro ao renomear tópico.');
+    } finally {
+      setSubjectBusy(false);
+    }
+  };
+
   const handleAddWeakPoint = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDiscipline) return;
@@ -585,6 +916,251 @@ export default function StudyBenchWorkspace({
   const selectedColorMeta = selectedDiscipline
     ? getDisciplineColorMeta(selectedDiscipline.color)
     : null;
+
+  const activeItemStats = useMemo<ComputedItemStats | null>(() => {
+    if (!statsPopover) return null;
+    const { target } = statsPopover;
+    const disc = disciplines.find((d) => d.id === target.disciplineId);
+    if (!disc) return null;
+
+    const colorMeta = getDisciplineColorMeta(disc.color);
+    const matchNamesLower = new Set<string>();
+    let subtitle = disc.name;
+    let subjectHint: string | undefined;
+
+    if (target.kind === 'topic') {
+      const tLower = target.name.trim().toLowerCase();
+      matchNamesLower.add(tLower);
+      for (const sub of getDisciplineSubtopics(disc, target.name)) {
+        const sLower = sub.trim().toLowerCase();
+        if (sLower) matchNamesLower.add(sLower);
+      }
+      subtitle = `Tópico · ${disc.name}`;
+      subjectHint = target.name;
+    } else if (target.kind === 'subtopic') {
+      matchNamesLower.add(target.name.trim().toLowerCase());
+      subtitle = `Subtópico de ${target.parentTopicName} · ${disc.name}`;
+      subjectHint = target.name;
+    } else {
+      subtitle = disc.code ? `Disciplina · ${disc.code}` : 'Disciplina';
+      subjectHint = undefined;
+    }
+
+    const blockCounts: Record<StudyBlockType, { count: number; seconds: number }> = {
+      revisao: { count: 0, seconds: 0 },
+      estudo: { count: 0, seconds: 0 },
+      questoes: { count: 0, seconds: 0 },
+      retomada: { count: 0, seconds: 0 },
+    };
+
+    let completedSessions = 0;
+    let plannedCount = 0;
+    let totalSeconds = 0;
+    let lastActualDate: string | null = null;
+    let nextPlannedDate: string | null = null;
+    let focusSum = 0;
+    let focusCount = 0;
+    let questionsTotal = 0;
+    let questionsCorrect = 0;
+    const matchedActIdsWithQuestions = new Set<string>();
+    const weakPointMap = new Map<string, { name: string; count: number }>();
+
+    const targetTopicLower = target.kind === 'topic' ? target.name.trim().toLowerCase() : '';
+    const topicLogActIds = new Set<string>();
+    if (target.kind !== 'discipline') {
+      for (const log of questionLogs) {
+        if (log.disciplineId !== disc.id) continue;
+        if (log.activityId && log.topic && log.topic.trim()) {
+          topicLogActIds.add(log.activityId);
+        }
+      }
+    }
+
+    for (const act of activities) {
+      if (act.disciplineId !== disc.id) continue;
+
+      let matched = false;
+      let allItemsMatched = true;
+      let matchedSeconds = 0;
+      const matchedBlockSeconds: Partial<Record<StudyBlockType, number>> = {};
+      const matchedBlocksInAct = new Set<StudyBlockType>();
+
+      if (target.kind === 'discipline') {
+        matched = true;
+        matchedSeconds = Math.max(0, act.durationSeconds || 0);
+        matchedBlocksInAct.add(act.blockType);
+        matchedBlockSeconds[act.blockType] = matchedSeconds;
+      } else {
+        const topics = getActivityTopics(act);
+        const items =
+          topics.length > 0
+            ? topics
+            : act.subject.trim()
+            ? [
+                {
+                  name: act.subject.trim(),
+                  durationSeconds: act.durationSeconds || 0,
+                  blockType: act.blockType,
+                  parentTopic: undefined,
+                },
+              ]
+            : [];
+        if (items.length === 0) {
+          allItemsMatched = false;
+        }
+        for (const item of items) {
+          const key = item.name.trim().toLowerCase();
+          const parentLower = item.parentTopic?.trim().toLowerCase() ?? '';
+          const itemMatches =
+            matchNamesLower.has(key) ||
+            (target.kind === 'topic' && Boolean(parentLower) && parentLower === targetTopicLower);
+          if (!itemMatches) {
+            allItemsMatched = false;
+            continue;
+          }
+          matched = true;
+          const itemBlock = item.blockType ?? act.blockType;
+          const dur =
+            item.durationSeconds > 0
+              ? item.durationSeconds
+              : items.length === 1
+              ? Math.max(0, act.durationSeconds || 0)
+              : 0;
+          matchedSeconds += dur;
+          matchedBlocksInAct.add(itemBlock);
+          matchedBlockSeconds[itemBlock] = (matchedBlockSeconds[itemBlock] ?? 0) + dur;
+        }
+      }
+
+      if (!matched) continue;
+
+      if (act.actualDate) {
+        completedSessions += 1;
+        totalSeconds += matchedSeconds;
+        for (const blk of matchedBlocksInAct) {
+          blockCounts[blk].count += 1;
+          blockCounts[blk].seconds += matchedBlockSeconds[blk] ?? 0;
+        }
+        if (!lastActualDate || act.actualDate > lastActualDate) {
+          lastActualDate = act.actualDate;
+        }
+        if (typeof act.focus === 'number' && act.focus >= 1 && act.focus <= 5) {
+          focusSum += act.focus;
+          focusCount += 1;
+        }
+        const shouldCountActQuestions =
+          typeof act.questionsDone === 'number' &&
+          act.questionsDone > 0 &&
+          (target.kind === 'discipline' || (!topicLogActIds.has(act.id) && allItemsMatched));
+        if (shouldCountActQuestions) {
+          questionsTotal += act.questionsDone ?? 0;
+          questionsCorrect += Math.max(0, act.questionsCorrect ?? 0);
+          matchedActIdsWithQuestions.add(act.id);
+        }
+      } else {
+        plannedCount += 1;
+        if (act.plannedDate) {
+          if (!nextPlannedDate || act.plannedDate < nextPlannedDate) {
+            nextPlannedDate = act.plannedDate;
+          }
+        }
+      }
+
+      for (const wp of getActivityWeakPoints(act)) {
+        const wpKey = wp.trim().toLowerCase();
+        if (!wpKey) continue;
+        const prev = weakPointMap.get(wpKey);
+        if (prev) prev.count += 1;
+        else weakPointMap.set(wpKey, { name: wp.trim(), count: 1 });
+      }
+    }
+
+    // Complementa com questionLogs que não estejam já contabilizados via activity.questionsDone
+    for (const log of questionLogs) {
+      if (log.disciplineId !== disc.id) continue;
+      if (log.activityId && matchedActIdsWithQuestions.has(log.activityId)) continue;
+      if (target.kind !== 'discipline') {
+        const logTopic = String(log.topic ?? '').trim().toLowerCase();
+        if (!logTopic || !matchNamesLower.has(logTopic)) continue;
+      }
+      questionsTotal += 1;
+      if (log.isCorrect) questionsCorrect += 1;
+    }
+
+    let childrenSummary: ComputedItemStats['childrenSummary'];
+    if (target.kind === 'topic') {
+      const subs = getDisciplineSubtopics(disc, target.name);
+      if (subs.length > 0) {
+        const studiedSet = new Set<string>();
+        for (const act of activities) {
+          if (act.disciplineId !== disc.id || !act.actualDate) continue;
+          for (const t of getActivityTopics(act)) {
+            studiedSet.add(t.name.trim().toLowerCase());
+          }
+          if (act.subject.trim()) studiedSet.add(act.subject.trim().toLowerCase());
+        }
+        const studiedCount = subs.filter((s) => studiedSet.has(s.trim().toLowerCase())).length;
+        childrenSummary = {
+          label: 'Subtópicos estudados',
+          total: subs.length,
+          studied: studiedCount,
+        };
+      }
+    } else if (target.kind === 'discipline') {
+      const savedTopics = disc.subjects ?? [];
+      if (savedTopics.length > 0) {
+        const studiedSet = new Set<string>();
+        for (const act of activities) {
+          if (act.disciplineId !== disc.id || !act.actualDate) continue;
+          for (const t of getActivityTopics(act)) {
+            studiedSet.add(t.name.trim().toLowerCase());
+          }
+          if (act.subject.trim()) studiedSet.add(act.subject.trim().toLowerCase());
+        }
+        const studiedCount = savedTopics.filter((tp) => {
+          const tpLower = tp.trim().toLowerCase();
+          if (studiedSet.has(tpLower)) return true;
+          return getDisciplineSubtopics(disc, tp).some((s) =>
+            studiedSet.has(s.trim().toLowerCase())
+          );
+        }).length;
+        childrenSummary = {
+          label: 'Tópicos estudados',
+          total: savedTopics.length,
+          studied: studiedCount,
+        };
+      }
+    }
+
+    const weakPoints = Array.from(weakPointMap.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 4);
+
+    return {
+      kind: target.kind,
+      title: target.name,
+      subtitle,
+      disciplineId: disc.id,
+      disciplineName: disc.name,
+      subjectHint,
+      colorDotCls: colorMeta.dotCls,
+      completedSessions,
+      plannedCount,
+      totalSeconds,
+      avgSeconds: completedSessions > 0 ? Math.round(totalSeconds / completedSessions) : 0,
+      lastActualDate,
+      nextPlannedDate,
+      avgFocus: focusCount > 0 ? Number((focusSum / focusCount).toFixed(1)) : null,
+      blockCounts,
+      questionsTotal,
+      questionsCorrect,
+      questionsWrong: Math.max(0, questionsTotal - questionsCorrect),
+      weakPoints,
+      childrenSummary,
+    };
+  }, [statsPopover, disciplines, activities, questionLogs]);
+
+  const activeStatsKey = statsPopover ? makeTargetKey(statsPopover.target) : null;
 
   // Card à direita da bancada 3D: Configurar identidade e capa da disciplina selecionada
   const configureDisciplineCard = (
@@ -1180,18 +1756,30 @@ export default function StudyBenchWorkspace({
                 const isSelected = disc.id === selectedDiscipline?.id;
                 const colorMeta = getDisciplineColorMeta(disc.color);
                 const topicCount = (disc.subjects ?? []).length;
+                const discStatsKey = `discipline:${disc.id}:${disc.name.trim().toLowerCase()}`;
+                const isStatsOpen = activeStatsKey === discStatsKey;
                 return (
-                  <button
+                  <div
                     key={disc.id}
-                    type="button"
-                    onClick={() => setSelectedDisciplineId(disc.id)}
-                    className={`w-full text-left rounded-lg px-3 py-2 border text-xs flex items-center justify-between gap-2 transition-colors ${
+                    className={`w-full rounded-lg px-2.5 py-2 border text-xs flex items-center justify-between gap-2 transition-colors ${
                       isSelected
                         ? 'bg-[#2a2a2a] border-blue-500/45 text-white'
                         : 'bg-[#141414] border-white/[0.06] text-slate-300 hover:bg-[#1b1b1b] hover:text-white'
                     }`}
                   >
-                    <span className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      data-stats-trigger="true"
+                      onClick={(e) => {
+                        setSelectedDisciplineId(disc.id);
+                        toggleStatsPopover(
+                          { kind: 'discipline', disciplineId: disc.id, name: disc.name },
+                          e.currentTarget.parentElement ?? e.currentTarget
+                        );
+                      }}
+                      className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                      title="Selecionar disciplina e ver estatísticas"
+                    >
                       <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`} />
                       <span className="truncate font-medium">{disc.name}</span>
                       {disc.code && (
@@ -1199,11 +1787,34 @@ export default function StudyBenchWorkspace({
                           {disc.code}
                         </span>
                       )}
-                    </span>
-                    <span className="text-[11px] text-[#8b92a0] tabular-nums shrink-0">
-                      {topicCount} {topicCount === 1 ? 'tópico' : 'tópicos'}
-                    </span>
-                  </button>
+                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[11px] text-[#8b92a0] tabular-nums">
+                        {topicCount} {topicCount === 1 ? 'tópico' : 'tópicos'}
+                      </span>
+                      <button
+                        type="button"
+                        data-stats-trigger="true"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedDisciplineId(disc.id);
+                          toggleStatsPopover(
+                            { kind: 'discipline', disciplineId: disc.id, name: disc.name },
+                            e.currentTarget.closest('div.rounded-lg') as HTMLElement | null
+                          );
+                        }}
+                        className={`p-1 rounded transition-colors ${
+                          isStatsOpen
+                            ? 'bg-blue-500/20 text-blue-300'
+                            : 'text-slate-500 hover:text-blue-300 hover:bg-white/[0.06]'
+                        }`}
+                        title="Ver estatísticas da disciplina"
+                        aria-label={`Estatísticas de ${disc.name}`}
+                      >
+                        <BarChart3 size={12} />
+                      </button>
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -1259,9 +1870,60 @@ export default function StudyBenchWorkspace({
                     const otherParents = selectedTopicsAndWeakPoints.topicRows.filter(
                       (t) => t.name !== topic.name
                     );
+                    const isTopicStatsOpen =
+                      activeStatsKey === `topic:${selectedDiscipline.id}:${topicKey}`;
+                    const isRenamingTopic =
+                      renamingItem?.kind === 'topic' &&
+                      renamingItem.oldName.trim().toLowerCase() === topicKey;
                     return (
                       <div key={topic.name} className="bg-transparent">
-                        <div className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-white/[0.03] transition-colors text-xs">
+                        {isRenamingTopic ? (
+                          <form
+                            onSubmit={(e) => void handleCommitRename(e)}
+                            className="flex items-center gap-1.5 px-3 py-2 bg-[#181b22] text-xs"
+                          >
+                            <input
+                              type="text"
+                              value={renameValue}
+                              onChange={(e) => setRenameValue(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  setRenamingItem(null);
+                                  setRenameValue('');
+                                }
+                              }}
+                              placeholder="Novo nome do tópico..."
+                              autoFocus
+                              disabled={subjectBusy}
+                              className="flex-1 min-w-0 rounded bg-[#111318] border border-blue-500/50 px-2 py-1 text-xs text-white focus:outline-none focus:border-blue-400"
+                            />
+                            <button
+                              type="submit"
+                              disabled={subjectBusy || !renameValue.trim()}
+                              className="p-1.5 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white shrink-0"
+                              title="Salvar novo nome"
+                            >
+                              <Check size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={subjectBusy}
+                              onClick={() => {
+                                setRenamingItem(null);
+                                setRenameValue('');
+                              }}
+                              className="p-1.5 rounded bg-white/[0.05] hover:bg-white/[0.1] text-slate-400 hover:text-white shrink-0"
+                              title="Cancelar"
+                            >
+                              <X size={12} />
+                            </button>
+                          </form>
+                        ) : (
+                        <div
+                          className={`flex items-center justify-between gap-2 px-3 py-2 transition-colors text-xs ${
+                            isTopicStatsOpen ? 'bg-blue-500/10' : 'hover:bg-white/[0.03]'
+                          }`}
+                        >
                           <div className="flex items-center gap-1.5 min-w-0 flex-1">
                             {topic.subtopics.length > 0 ? (
                               <button
@@ -1289,39 +1951,64 @@ export default function StudyBenchWorkspace({
 
                             <button
                               type="button"
-                              onClick={() =>
-                                onOpenDisciplineActivities({
-                                  disciplineId: selectedDiscipline.id,
-                                  subjectHint: topic.name,
-                                })
+                              data-stats-trigger="true"
+                              onClick={(e) =>
+                                toggleStatsPopover(
+                                  {
+                                    kind: 'topic',
+                                    disciplineId: selectedDiscipline.id,
+                                    name: topic.name,
+                                  },
+                                  e.currentTarget
+                                )
                               }
-                              className="min-w-0 flex-1 text-left truncate text-slate-200 hover:text-blue-400 transition-colors"
-                              title="Abrir atividades deste tópico"
+                              className={`min-w-0 flex-1 text-left truncate transition-colors cursor-pointer inline-flex items-center gap-1.5 group ${
+                                isTopicStatsOpen
+                                  ? 'text-blue-300 font-medium'
+                                  : 'text-slate-200 hover:text-blue-400'
+                              }`}
+                              title="Ver estatísticas deste tópico"
                             >
-                              <span>{topic.name}</span>
+                              <span className="truncate">{topic.name}</span>
                               {topic.subtopics.length > 0 && (
-                                <span className="ml-1.5 text-[10.5px] text-sky-400/90 tabular-nums">
+                                <span className="text-[10.5px] text-sky-400/90 tabular-nums shrink-0">
                                   ({topic.subtopics.length} sub)
                                 </span>
                               )}
+                              <BarChart3
+                                size={11}
+                                className={`shrink-0 transition-opacity ${
+                                  isTopicStatsOpen
+                                    ? 'opacity-100 text-blue-300'
+                                    : 'opacity-0 group-hover:opacity-70 text-blue-400'
+                                }`}
+                              />
                             </button>
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
                             {topic.totalSessions > 0 && (
-                              <span
-                                className="text-[11px] text-emerald-300/90 tabular-nums"
-                                title={
-                                  topic.totalSeconds > 0
-                                    ? `Total acumulado: ${formatDurationSeconds(topic.totalSeconds)}`
-                                    : undefined
+                              <button
+                                type="button"
+                                data-stats-trigger="true"
+                                onClick={(e) =>
+                                  toggleStatsPopover(
+                                    {
+                                      kind: 'topic',
+                                      disciplineId: selectedDiscipline.id,
+                                      name: topic.name,
+                                    },
+                                    e.currentTarget
+                                  )
                                 }
+                                className="text-[11px] text-emerald-300/90 hover:text-emerald-200 tabular-nums transition-colors cursor-pointer"
+                                title="Ver estatísticas deste tópico"
                               >
                                 {topic.totalSessions}x
                                 {topic.totalSeconds > 0
                                   ? ` · ${Math.round(topic.totalSeconds / 60)}m`
                                   : ''}
-                              </span>
+                              </button>
                             )}
                             <button
                               type="button"
@@ -1336,6 +2023,16 @@ export default function StudyBenchWorkspace({
                               title="Adicionar subtópico dentro deste tópico"
                             >
                               + Sub
+                            </button>
+                            <button
+                              type="button"
+                              disabled={subjectBusy}
+                              onClick={() => startRenamingTopic(topic.name)}
+                              className="p-0.5 text-slate-400 hover:text-blue-300 transition-colors"
+                              title="Renomear tópico"
+                              aria-label={`Renomear tópico ${topic.name}`}
+                            >
+                              <Pencil size={12} />
                             </button>
                             {topic.subtopics.length === 0 && otherParents.length > 0 && (
                               <button
@@ -1374,6 +2071,7 @@ export default function StudyBenchWorkspace({
                             )}
                           </div>
                         </div>
+                        )}
 
                         {/* Seletor para agrupar tópico solto dentro de um tópico maior */}
                         {groupingTopicName === topic.name && otherParents.length > 0 && (
@@ -1407,34 +2105,132 @@ export default function StudyBenchWorkspace({
                         {/* Lista de subtópicos + input inline */}
                         {isExpanded && (
                           <div className="pl-7 pr-3 pb-2 space-y-1 bg-[#111318]/60 border-t border-white/[0.04]">
-                            {topic.subtopics.map((sub) => (
+                            {topic.subtopics.map((sub) => {
+                              const subLower = sub.name.trim().toLowerCase();
+                              const isSubStatsOpen =
+                                activeStatsKey ===
+                                `sub:${selectedDiscipline.id}:${topicKey}:${subLower}`;
+                              const isRenamingSub =
+                                renamingItem?.kind === 'subtopic' &&
+                                renamingItem.oldName.trim().toLowerCase() === subLower &&
+                                (renamingItem.parentTopicName ?? '').trim().toLowerCase() === topicKey;
+                              return isRenamingSub ? (
+                                <form
+                                  key={sub.name}
+                                  onSubmit={(e) => void handleCommitRename(e)}
+                                  className="flex items-center gap-1.5 py-1 text-[11.5px]"
+                                >
+                                  <span className="text-slate-600">↳</span>
+                                  <input
+                                    type="text"
+                                    value={renameValue}
+                                    onChange={(e) => setRenameValue(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Escape') {
+                                        setRenamingItem(null);
+                                        setRenameValue('');
+                                      }
+                                    }}
+                                    placeholder="Novo nome do subtópico..."
+                                    autoFocus
+                                    disabled={subjectBusy}
+                                    className="flex-1 min-w-0 rounded bg-[#181b22] border border-sky-500/50 px-2 py-0.5 text-[11px] text-white focus:outline-none focus:border-sky-400"
+                                  />
+                                  <button
+                                    type="submit"
+                                    disabled={subjectBusy || !renameValue.trim()}
+                                    className="p-1 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white shrink-0"
+                                    title="Salvar novo nome"
+                                  >
+                                    <Check size={11} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={subjectBusy}
+                                    onClick={() => {
+                                      setRenamingItem(null);
+                                      setRenameValue('');
+                                    }}
+                                    className="p-1 rounded bg-white/[0.05] hover:bg-white/[0.1] text-slate-400 hover:text-white shrink-0"
+                                    title="Cancelar"
+                                  >
+                                    <X size={11} />
+                                  </button>
+                                </form>
+                              ) : (
                               <div
                                 key={sub.name}
-                                className="flex items-center justify-between gap-2 py-1 text-[11.5px] text-slate-300"
+                                className={`flex items-center justify-between gap-2 py-1 px-1.5 -mx-1.5 rounded text-[11.5px] transition-colors ${
+                                  isSubStatsOpen ? 'bg-sky-500/12 text-sky-200' : 'text-slate-300'
+                                }`}
                               >
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    onOpenDisciplineActivities({
-                                      disciplineId: selectedDiscipline.id,
-                                      subjectHint: sub.name,
-                                    })
+                                  data-stats-trigger="true"
+                                  onClick={(e) =>
+                                    toggleStatsPopover(
+                                      {
+                                        kind: 'subtopic',
+                                        disciplineId: selectedDiscipline.id,
+                                        parentTopicName: topic.name,
+                                        name: sub.name,
+                                      },
+                                      e.currentTarget
+                                    )
                                   }
-                                  className="min-w-0 flex-1 text-left truncate hover:text-sky-300 transition-colors flex items-center gap-1.5"
-                                  title="Abrir atividades deste subtópico"
+                                  className={`min-w-0 flex-1 text-left truncate transition-colors flex items-center gap-1.5 cursor-pointer group ${
+                                    isSubStatsOpen
+                                      ? 'text-sky-300 font-medium'
+                                      : 'hover:text-sky-300'
+                                  }`}
+                                  title="Ver estatísticas deste subtópico"
                                 >
                                   <span className="text-slate-600">↳</span>
                                   <span className="truncate">{sub.name}</span>
+                                  <BarChart3
+                                    size={10}
+                                    className={`shrink-0 transition-opacity ${
+                                      isSubStatsOpen
+                                        ? 'opacity-100 text-sky-300'
+                                        : 'opacity-0 group-hover:opacity-70 text-sky-400'
+                                    }`}
+                                  />
                                 </button>
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   {sub.sessions > 0 && (
-                                    <span className="text-[10.5px] text-[#8b92a0] tabular-nums">
+                                    <button
+                                      type="button"
+                                      data-stats-trigger="true"
+                                      onClick={(e) =>
+                                        toggleStatsPopover(
+                                          {
+                                            kind: 'subtopic',
+                                            disciplineId: selectedDiscipline.id,
+                                            parentTopicName: topic.name,
+                                            name: sub.name,
+                                          },
+                                          e.currentTarget
+                                        )
+                                      }
+                                      className="text-[10.5px] text-[#8b92a0] hover:text-sky-300 tabular-nums transition-colors cursor-pointer"
+                                      title="Ver estatísticas deste subtópico"
+                                    >
                                       {sub.sessions}x
                                       {sub.seconds > 0
                                         ? ` · ${Math.round(sub.seconds / 60)}m`
                                         : ''}
-                                    </span>
+                                    </button>
                                   )}
+                                  <button
+                                    type="button"
+                                    disabled={subjectBusy}
+                                    onClick={() => startRenamingSubtopic(topic.name, sub.name)}
+                                    className="text-slate-500 hover:text-sky-300 transition-colors"
+                                    title="Renomear subtópico"
+                                    aria-label={`Renomear subtópico ${sub.name}`}
+                                  >
+                                    <Pencil size={10} />
+                                  </button>
                                   <button
                                     type="button"
                                     disabled={subjectBusy}
@@ -1457,7 +2253,8 @@ export default function StudyBenchWorkspace({
                                   </button>
                                 </div>
                               </div>
-                            ))}
+                              );
+                            })}
 
                             {addingSubtopicFor === topic.name && (
                               <form
@@ -1570,6 +2367,326 @@ export default function StudyBenchWorkspace({
           )}
         </section>
       </div>
+
+      {/* ── TOOLTIP / CARD FLUTUANTE DE ESTATÍSTICAS (DISCIPLINA / TÓPICO / SUBTÓPICO) ── */}
+      {statsPopover &&
+        activeItemStats &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          (() => {
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const width = Math.min(340, Math.max(260, vw - 24));
+            const estHeight = Math.min(statsPopoverHeight || 420, vh - 24);
+            const { anchor } = statsPopover;
+
+            let left: number;
+            let top: number;
+            if (anchor.right + 12 + width <= vw - 12) {
+              left = anchor.right + 12;
+              top = anchor.top - 12;
+            } else if (anchor.left - 12 - width >= 12) {
+              left = anchor.left - 12 - width;
+              top = anchor.top - 12;
+            } else {
+              left = Math.min(Math.max(12, anchor.left), Math.max(12, vw - width - 12));
+              const spaceBelow = vh - anchor.bottom - 12;
+              const spaceAbove = anchor.top - 12;
+              if (spaceBelow >= estHeight || spaceBelow >= spaceAbove) {
+                top = anchor.bottom + 8;
+              } else {
+                top = Math.max(12, anchor.top - estHeight - 8);
+              }
+            }
+
+            if (top + estHeight > vh - 12) {
+              top = Math.max(12, vh - estHeight - 12);
+            }
+            if (top < 12) top = 12;
+
+            const accuracyPct =
+              activeItemStats.questionsTotal > 0
+                ? Math.round(
+                    (activeItemStats.questionsCorrect / activeItemStats.questionsTotal) * 100
+                  )
+                : null;
+
+            const totalBlockSessions = Math.max(
+              1,
+              STUDY_BLOCK_OPTIONS.reduce(
+                (sum, opt) => sum + activeItemStats.blockCounts[opt.id].count,
+                0
+              )
+            );
+            const hasAnyBlock = STUDY_BLOCK_OPTIONS.some(
+              (opt) => activeItemStats.blockCounts[opt.id].count > 0
+            );
+
+            return (
+              <div
+                ref={statsPopoverRef}
+                role="dialog"
+                aria-label={`Estatísticas de ${activeItemStats.title}`}
+                style={{
+                  position: 'fixed',
+                  top: `${Math.round(top)}px`,
+                  left: `${Math.round(left)}px`,
+                  width: `${width}px`,
+                }}
+                className="z-[130] max-h-[calc(100vh-24px)] overflow-y-auto custom-scrollbar rounded-xl bg-[#18191e] border border-white/[0.12] shadow-2xl p-4 space-y-3.5 text-slate-200 font-sans"
+              >
+                {/* Cabeçalho */}
+                <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${activeItemStats.colorDotCls}`}
+                      />
+                      <h4 className="text-[13.5px] font-medium text-white truncate">
+                        {activeItemStats.title}
+                      </h4>
+                    </div>
+                    <p className="text-[11px] text-[#8b92a0] truncate pl-3.5">
+                      {activeItemStats.subtitle}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStatsPopover(null)}
+                    aria-label="Fechar estatísticas"
+                    className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.07] shrink-0 transition-colors"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+
+                {/* Grade principal de métricas */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-lg bg-[#121317] border border-white/[0.06] px-2.5 py-2 space-y-0.5">
+                    <span className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-500">
+                      <CheckCircle2 size={10} className="text-emerald-400" />
+                      Sessões
+                    </span>
+                    <p className="text-[15px] font-semibold text-white tabular-nums leading-tight">
+                      {activeItemStats.completedSessions}
+                      {activeItemStats.plannedCount > 0 && (
+                        <span className="ml-1.5 text-[11px] font-normal text-amber-300">
+                          +{activeItemStats.plannedCount} prog.
+                        </span>
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg bg-[#121317] border border-white/[0.06] px-2.5 py-2 space-y-0.5">
+                    <span className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-500">
+                      <Clock size={10} className="text-sky-400" />
+                      Tempo total
+                    </span>
+                    <p className="text-[15px] font-semibold text-white tabular-nums leading-tight">
+                      {activeItemStats.totalSeconds > 0
+                        ? formatDurationSeconds(activeItemStats.totalSeconds)
+                        : '—'}
+                    </p>
+                    {activeItemStats.avgSeconds > 0 && activeItemStats.completedSessions > 1 && (
+                      <p className="text-[10px] text-slate-400 tabular-nums">
+                        Média {formatDurationSeconds(activeItemStats.avgSeconds)}/sessão
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg bg-[#121317] border border-white/[0.06] px-2.5 py-2 space-y-0.5">
+                    <span className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-500">
+                      <CalendarClock size={10} className="text-slate-400" />
+                      Último estudo
+                    </span>
+                    <p className="text-[12.5px] font-medium text-slate-200 tabular-nums leading-tight">
+                      {activeItemStats.lastActualDate
+                        ? formatDateBrShort(activeItemStats.lastActualDate)
+                        : 'Nunca'}
+                    </p>
+                    {activeItemStats.lastActualDate && (
+                      <p className="text-[10px] text-slate-400">
+                        {formatRelativeDayLabel(activeItemStats.lastActualDate, todayKey)}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg bg-[#121317] border border-white/[0.06] px-2.5 py-2 space-y-0.5">
+                    <span className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-500">
+                      <Target size={10} className="text-amber-400" />
+                      {activeItemStats.avgFocus !== null ? 'Foco médio' : 'Próxima'}
+                    </span>
+                    {activeItemStats.avgFocus !== null ? (
+                      <p className="text-[13.5px] font-semibold text-white tabular-nums leading-tight">
+                        {activeItemStats.avgFocus}/5
+                      </p>
+                    ) : (
+                      <p className="text-[12.5px] font-medium text-slate-200 tabular-nums leading-tight">
+                        {activeItemStats.nextPlannedDate
+                          ? formatDateBrShort(activeItemStats.nextPlannedDate)
+                          : '—'}
+                      </p>
+                    )}
+                    {activeItemStats.avgFocus !== null && activeItemStats.nextPlannedDate && (
+                      <p className="text-[10px] text-amber-300/90 tabular-nums">
+                        Próx: {formatDateBrShort(activeItemStats.nextPlannedDate)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Progresso de subtópicos/tópicos filhos */}
+                {activeItemStats.childrenSummary && (
+                  <div className="rounded-lg bg-[#121317] border border-white/[0.06] px-3 py-2 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-400">
+                        {activeItemStats.childrenSummary.label}
+                      </span>
+                      <span className="font-mono text-slate-200 tabular-nums">
+                        {activeItemStats.childrenSummary.studied}/
+                        {activeItemStats.childrenSummary.total}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
+                      <div
+                        className="h-full bg-sky-400/90 transition-all"
+                        style={{
+                          width: `${Math.round(
+                            (activeItemStats.childrenSummary.studied /
+                              Math.max(1, activeItemStats.childrenSummary.total)) *
+                              100
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Desempenho em questões */}
+                <div className="rounded-lg bg-[#121317] border border-white/[0.06] px-3 py-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">Questões registradas</span>
+                    {activeItemStats.questionsTotal > 0 ? (
+                      <span className="font-mono tabular-nums text-slate-200">
+                        <span className="text-emerald-300">
+                          {activeItemStats.questionsCorrect}✓
+                        </span>{' '}
+                        <span className="text-rose-300">{activeItemStats.questionsWrong}✕</span>{' '}
+                        <span className="text-slate-400">({accuracyPct}%)</span>
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">Sem registros</span>
+                    )}
+                  </div>
+                  {accuracyPct !== null && (
+                    <div className="h-1.5 rounded-full bg-rose-500/30 overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-400/90 transition-all"
+                        style={{ width: `${accuracyPct}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Distribuição por bloco */}
+                {hasAnyBlock && (
+                  <div className="space-y-1.5">
+                    <span className="block text-[10px] uppercase tracking-wider text-slate-500">
+                      Distribuição por bloco
+                    </span>
+                    <div className="space-y-1.5">
+                      {STUDY_BLOCK_OPTIONS.filter(
+                        (opt) => activeItemStats.blockCounts[opt.id].count > 0
+                      ).map((opt) => {
+                        const bc = activeItemStats.blockCounts[opt.id];
+                        const pct = Math.max(8, Math.round((bc.count / totalBlockSessions) * 100));
+                        const barCls =
+                          opt.id === 'revisao'
+                            ? 'bg-amber-400/90'
+                            : opt.id === 'estudo'
+                            ? 'bg-sky-400/90'
+                            : opt.id === 'questoes'
+                            ? 'bg-indigo-400/90'
+                            : 'bg-orange-400/90';
+                        const blockMeta = getStudyBlockMeta(opt.id);
+                        return (
+                          <div
+                            key={opt.id}
+                            className="grid grid-cols-[72px_1fr_auto] items-center gap-2 text-[11px]"
+                          >
+                            <span className="text-slate-300 truncate">{blockMeta.label}</span>
+                            <div className="h-1.5 rounded-full bg-white/[0.07] overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${barCls}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <span className="font-mono text-[10.5px] text-slate-400 tabular-nums whitespace-nowrap">
+                              {bc.count}x
+                              {bc.seconds > 0 ? ` · ${Math.round(bc.seconds / 60)}m` : ''}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Pontos fracos relacionados */}
+                {activeItemStats.weakPoints.length > 0 && (
+                  <div className="space-y-1">
+                    <span className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-amber-300/80">
+                      <AlertTriangle size={10} />
+                      Pontos fracos registrados
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeItemStats.weakPoints.map((wp) => (
+                        <span
+                          key={wp.name}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-[10.5px] text-amber-200"
+                        >
+                          <span>{wp.name}</span>
+                          {wp.count > 1 && (
+                            <span className="font-mono text-amber-300/90">{wp.count}x</span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Ação opcional para abrir atividades */}
+                <div className="pt-2 border-t border-white/[0.07] flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] text-slate-500">
+                    {activeItemStats.completedSessions === 0 &&
+                    activeItemStats.plannedCount === 0
+                      ? 'Nenhuma atividade registrada ainda.'
+                      : `${
+                          activeItemStats.completedSessions + activeItemStats.plannedCount
+                        } registro(s) no histórico`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetDiscId = activeItemStats.disciplineId;
+                      const targetHint = activeItemStats.subjectHint;
+                      setStatsPopover(null);
+                      onOpenDisciplineActivities({
+                        disciplineId: targetDiscId,
+                        subjectHint: targetHint,
+                      });
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-blue-600/25 border border-white/[0.09] hover:border-blue-500/40 text-[11px] font-medium text-slate-200 hover:text-blue-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <span>Ver atividades</span>
+                    <ArrowUpRight size={12} />
+                  </button>
+                </div>
+              </div>
+            );
+          })(),
+          document.body
+        )}
     </div>
   );
 }

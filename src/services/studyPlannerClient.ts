@@ -651,6 +651,24 @@ export async function apiUpdateDiscipline(
   return postPlannerAction(userId, { action: 'updateDiscipline', disciplineId, patch });
 }
 
+export async function apiRenameDisciplineTopic(
+  userId: string | null | undefined,
+  opts: {
+    disciplineId: string;
+    oldName: string;
+    newName: string;
+    parentTopicName?: string;
+  }
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, {
+    action: 'renameDisciplineTopic',
+    disciplineId: opts.disciplineId,
+    oldName: opts.oldName,
+    newName: opts.newName,
+    ...(opts.parentTopicName ? { parentTopicName: opts.parentTopicName } : {}),
+  });
+}
+
 export async function apiDeleteDiscipline(
   userId: string | null | undefined,
   disciplineId: string
