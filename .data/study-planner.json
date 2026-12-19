@@ -4,20 +4,25 @@
   },
   "cycleByUser": {},
   "disciplinesByUser": {
-    "smoke_test_user": []
+    "smoke_test_user": [],
+    "guest": []
   },
   "plansByUser": {
-    "smoke_test_user": []
+    "smoke_test_user": [],
+    "guest": []
   },
   "activePlanIdByUser": {},
   "activitiesByUser": {
-    "__smoke_sess__": []
+    "__smoke_sess__": [],
+    "guest": []
   },
   "questionLogsByUser": {
     "__smoke_qlog__": [],
-    "__smoke_sess__": []
+    "__smoke_sess__": [],
+    "guest": []
   },
   "questionSessionsByUser": {
-    "__smoke_sess__": []
+    "__smoke_sess__": [],
+    "guest": []
   }
 }

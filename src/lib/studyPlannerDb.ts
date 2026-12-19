@@ -47,7 +47,7 @@ type PostgrestErrorLike = {
   details?: string;
 } | null;
 
-const TABLE_CACHE_RETRY_MS = 30_000;
+const TABLE_CACHE_RETRY_MS = 5_000;
 const globalForDb = globalThis as typeof globalThis & {
   __studyPlannerDedicatedTablesState?: {
     available: boolean;
@@ -69,6 +69,36 @@ function isMissingTableError(error: PostgrestErrorLike): boolean {
 
 function makeShortId(prefix: string): string {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+}
+
+function safeIsoTimestamp(value: string | null | undefined, fallback: string): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (!trimmed) return fallback;
+  const parsed = Date.parse(trimmed);
+  if (Number.isNaN(parsed)) return fallback;
+  return new Date(parsed).toISOString();
+}
+
+function formatPostgrestError(step: string, err: PostgrestErrorLike): string {
+  const code = String(err?.code ?? '').trim();
+  const rawMsg = String(err?.message ?? '').replace(/\s+/g, ' ').trim().slice(0, 180);
+  const codeTag = code ? ` [${code}]` : '';
+  let hint = '';
+  if (code === '42501') {
+    hint = ' — verifique as permissões/RLS no Supabase (execute setup_study_planner_tables.sql).';
+  } else if (code === '42P01' || code === 'PGRST205') {
+    hint = ' — tabela ausente no Supabase (execute setup_study_planner_tables.sql).';
+  } else if (code === '42703' || code === 'PGRST204') {
+    hint = ' — coluna ausente no Supabase (atualize o schema com setup_study_planner_tables.sql).';
+  } else if (code === '23505') {
+    hint = ' — já existe um registro com o mesmo nome/identificador.';
+  } else if (code === '23503') {
+    hint = ' — vínculo inválido entre disciplina, tópico ou subtópico.';
+  } else if (code === '22P02' || code === '22007') {
+    hint = ' — formato de dado ou data inválido.';
+  }
+  return `Falha em ${step}${codeTag}${rawMsg ? `: ${rawMsg}` : ''}${hint}`;
 }
 
 async function fetchAllUserRows<T>(
@@ -259,7 +289,7 @@ export async function loadUserBundleFromDedicatedTables(
   userId: string
 ): Promise<
   | { status: 'missing_tables' }
-  | { status: 'error' }
+  | { status: 'error'; error: string }
   | { status: 'empty' }
   | { status: 'ok'; bundle: DedicatedPlannerBundle }
 > {
@@ -298,12 +328,9 @@ export async function loadUserBundleFromDedicatedTables(
   }
   if (errors.some((e) => Boolean(e))) {
     const firstErr = errors.find(Boolean);
-    console.error(
-      '[studyPlannerDb] Erro ao carregar tabelas dedicadas:',
-      firstErr?.code,
-      firstErr?.message
-    );
-    return { status: 'error' };
+    const formatted = formatPostgrestError('leitura das tabelas dedicadas', firstErr ?? null);
+    console.error('[studyPlannerDb]', formatted);
+    return { status: 'error', error: formatted };
   }
 
   globalForDb.__studyPlannerDedicatedTablesState = {
@@ -561,14 +588,11 @@ export async function saveUserBundleToDedicatedTables(
   }
   if (readErrors.some((e) => Boolean(e))) {
     const firstErr = readErrors.find(Boolean);
-    console.error(
-      '[studyPlannerDb] Erro ao ler registros existentes para sincronização:',
-      firstErr?.code,
-      firstErr?.message
-    );
+    const formatted = formatPostgrestError('leitura de sincronização', firstErr ?? null);
+    console.error('[studyPlannerDb]', formatted);
     return {
       status: 'error',
-      error: firstErr?.message || 'Erro ao ler registros existentes no banco de dados.',
+      error: formatted,
     };
   }
 
@@ -621,8 +645,8 @@ export async function saveUserBundleToDedicatedTables(
     hide_cover_title: Boolean(d.hideCoverTitle),
     archived: Boolean(d.archived),
     weak_points: Array.isArray(d.weakPoints) ? d.weakPoints : [],
-    created_at: d.createdAt || nowIso,
-    updated_at: d.updatedAt || nowIso,
+    created_at: safeIsoTimestamp(d.createdAt, nowIso),
+    updated_at: safeIsoTimestamp(d.updatedAt, nowIso),
   }));
 
   const topicRows: Record<string, unknown>[] = [];
@@ -691,10 +715,11 @@ export async function saveUserBundleToDedicatedTables(
   }
 
   const fail = (step: string, err: PostgrestErrorLike) => {
-    console.error(`[studyPlannerDb] Falha em ${step}:`, err?.code, err?.message);
+    const formatted = formatPostgrestError(step, err);
+    console.error('[studyPlannerDb]', formatted);
     return {
       status: 'error' as const,
-      error: err?.message || `Falha ao salvar ${step} no banco de dados.`,
+      error: formatted,
     };
   };
 
@@ -753,8 +778,8 @@ export async function saveUserBundleToDedicatedTables(
     cycle: p.cycle ?? {},
     schedule: Array.isArray(p.schedule) ? p.schedule : [],
     trail: p.trail ?? { completedKeys: [], completedDisciplineIds: [], subtopicsByTopic: {} },
-    created_at: p.createdAt || nowIso,
-    updated_at: p.updatedAt || nowIso,
+    created_at: safeIsoTimestamp(p.createdAt, nowIso),
+    updated_at: safeIsoTimestamp(p.updatedAt, nowIso),
   }));
   const keepPlanIds = new Set(bundle.plans.map((p) => p.id));
   if (planRows.length > 0) {
@@ -784,14 +809,14 @@ export async function saveUserBundleToDedicatedTables(
     objective: a.objective ?? null,
     planned_date: a.plannedDate ?? null,
     actual_date: a.actualDate ?? null,
-    started_at: a.startedAt || nowIso,
-    ended_at: a.endedAt || nowIso,
+    started_at: safeIsoTimestamp(a.startedAt, nowIso),
+    ended_at: safeIsoTimestamp(a.endedAt, nowIso),
     notes: a.notes ?? null,
     weak_points: Array.isArray(a.weakPoints) && a.weakPoints.length > 0 ? a.weakPoints : null,
     cycle_round: a.cycleRound ?? null,
     questions_done: a.questionsDone ?? null,
     questions_correct: a.questionsCorrect ?? null,
-    created_at: a.createdAt || nowIso,
+    created_at: safeIsoTimestamp(a.createdAt, nowIso),
   }));
   const keepActIds = new Set(bundle.activities.map((a) => a.id));
   if (actRows.length > 0) {
@@ -816,7 +841,7 @@ export async function saveUserBundleToDedicatedTables(
     activity_id: q.activityId ?? null,
     session_id: q.sessionId ?? null,
     date_key: q.dateKey,
-    created_at: q.createdAt || nowIso,
+    created_at: safeIsoTimestamp(q.createdAt, nowIso),
   }));
   const keepQlogIds = new Set(bundle.questionLogs.map((q) => q.id));
   if (qlogRows.length > 0) {
@@ -835,8 +860,8 @@ export async function saveUserBundleToDedicatedTables(
     id: s.id,
     title: s.title || 'Sessão de questões',
     date_key: s.dateKey,
-    started_at: s.startedAt || nowIso,
-    ended_at: s.endedAt || nowIso,
+    started_at: safeIsoTimestamp(s.startedAt, nowIso),
+    ended_at: safeIsoTimestamp(s.endedAt, nowIso),
     duration_seconds: Math.max(0, Math.round(Number(s.durationSeconds) || 0)),
     total_questions: Math.max(0, Math.round(Number(s.totalQuestions) || 0)),
     correct_count: Math.max(0, Math.round(Number(s.correctCount) || 0)),
@@ -845,7 +870,7 @@ export async function saveUserBundleToDedicatedTables(
     notes: s.notes ?? null,
     activity_ids: Array.isArray(s.activityIds) && s.activityIds.length > 0 ? s.activityIds : null,
     timer_session_id: s.timerSessionId ?? null,
-    created_at: s.createdAt || nowIso,
+    created_at: safeIsoTimestamp(s.createdAt, nowIso),
   }));
   const keepQsessIds = new Set(bundle.questionSessions.map((s) => s.id));
   if (qsessRows.length > 0) {

@@ -943,14 +943,16 @@ function userHasAnyDataInStore(store: StudyPlannerStoreData, userId: string): bo
 async function hydrateUserFromRemoteIfNeeded(
   store: StudyPlannerStoreData,
   userId: string,
-  authToken?: string | null
-): Promise<{ remoteError: boolean }> {
+  authToken?: string | null,
+  forceRefresh = false
+): Promise<{ remoteError: boolean; remoteErrorMessage?: string }> {
   if (!globalForPlanner.__studyPlannerRemoteLoadedUsers) {
     globalForPlanner.__studyPlannerRemoteLoadedUsers = new Set();
   }
   if (
-    globalForPlanner.__studyPlannerRemoteLoadedUsers.has(userId) ||
-    userHasAnyDataInStore(store, userId)
+    !forceRefresh &&
+    (globalForPlanner.__studyPlannerRemoteLoadedUsers.has(userId) ||
+      userHasAnyDataInStore(store, userId))
   ) {
     return { remoteError: false };
   }
@@ -958,7 +960,13 @@ async function hydrateUserFromRemoteIfNeeded(
   try {
     const sb = getServerSupabase(authToken, userId);
     if (!sb) {
-      // Sem cliente Supabase disponível para este contexto; permite tentar de novo caso configurado depois.
+      if (userId !== 'guest') {
+        return {
+          remoteError: true,
+          remoteErrorMessage:
+            'Conexão com o Supabase indisponível no servidor para carregar seus dados de estudo.',
+        };
+      }
       return { remoteError: false };
     }
 
@@ -1013,7 +1021,7 @@ async function hydrateUserFromRemoteIfNeeded(
       }
     };
 
-    // 1. Tenta carregar das tabelas dedicadas primeiro
+    // Fonte única de verdade no Supabase: tabelas dedicadas study_* (sem notion_cache_blocos)
     const dedicatedRes = await loadUserBundleFromDedicatedTables(sb, userId);
     if (dedicatedRes.status === 'ok') {
       applyRemoteBundle(dedicatedRes.bundle);
@@ -1021,77 +1029,39 @@ async function hydrateUserFromRemoteIfNeeded(
       return { remoteError: false };
     }
 
-    // 2. Fallback / migração automática a partir de notion_cache_blocos (legado)
-    const { data, error } = await sb
-      .from('notion_cache_blocos')
-      .select('data_json')
-      .eq('block_id', `study_planner_u_${userId}`)
-      .maybeSingle();
-
-    if (error) {
-      console.error(
-        '[study-planner] Falha ao ler dados remotos (legado):',
-        error.code,
-        error.message
-      );
-      return { remoteError: dedicatedRes.status === 'error' || Boolean(error) };
-    }
-
-    if (!data?.data_json) {
-      if (dedicatedRes.status === 'error') {
-        // Não marca como carregado para permitir nova tentativa na próxima requisição
-        return { remoteError: true };
-      }
-      globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
-      return { remoteError: false };
-    }
-
-    const rawBundle =
-      typeof data.data_json === 'string' ? JSON.parse(data.data_json) : data.data_json;
-    if (!rawBundle || typeof rawBundle !== 'object') {
-      globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
-      return { remoteError: false };
-    }
-
-    applyRemoteBundle(
-      rawBundle as {
-        entries?: Partial<StudyPlanEntry>[];
-        cycleConfig?: Partial<StudyCycleConfig>;
-        disciplines?: Partial<StudyDiscipline>[];
-        plans?: Partial<StudyPlan>[];
-        activePlanId?: string | null;
-        activities?: Partial<StudyActivityRecord>[];
-        questionLogs?: Partial<StudyQuestionLogItem>[];
-        questionSessions?: Partial<StudyQuestionSessionRecord>[];
-      }
-    );
-    globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
-
-    // Se as tabelas dedicadas já existem mas estavam vazias para este usuário, migra agora
     if (dedicatedRes.status === 'empty') {
-      const migrateRes = await saveUserBundleToDedicatedTables(
-        sb,
-        userId,
-        buildUserBundle(store, userId)
-      );
-      if (migrateRes.status === 'error') {
-        console.error('[study-planner] Falha na migração automática:', migrateRes.error);
-      }
+      globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
+      return { remoteError: false };
     }
-    return { remoteError: false };
+
+    if (dedicatedRes.status === 'missing_tables') {
+      return {
+        remoteError: true,
+        remoteErrorMessage:
+          'As tabelas dedicadas do planejamento (study_disciplines, study_topics, study_subtopics, etc.) ainda não existem no Supabase. Execute setup_study_planner_tables.sql no SQL Editor.',
+      };
+    }
+
+    return {
+      remoteError: true,
+      remoteErrorMessage:
+        dedicatedRes.error || 'Não foi possível carregar suas tabelas de estudo no Supabase.',
+    };
   } catch (err) {
-    console.error(
-      '[study-planner] Erro inesperado ao hidratar dados remotos:',
-      err instanceof Error ? err.message : String(err)
-    );
-    return { remoteError: true };
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[study-planner] Erro inesperado ao hidratar dados remotos:', msg);
+    return {
+      remoteError: true,
+      remoteErrorMessage: `Erro inesperado ao consultar as tabelas de estudo: ${msg}`,
+    };
   }
 }
 
 async function readStoreWithStatus(
   userId?: string,
-  authToken?: string | null
-): Promise<{ store: StudyPlannerStoreData; remoteError: boolean }> {
+  authToken?: string | null,
+  forceRefresh = false
+): Promise<{ store: StudyPlannerStoreData; remoteError: boolean; remoteErrorMessage?: string }> {
   if (!globalForPlanner.__studyPlannerStore) {
     const fromPrimary = await tryReadStoreFile(STORE_FILE);
     if (fromPrimary) {
@@ -1113,11 +1083,13 @@ async function readStoreWithStatus(
 
   const store = globalForPlanner.__studyPlannerStore;
   let remoteError = false;
+  let remoteErrorMessage: string | undefined;
   if (userId) {
-    const res = await hydrateUserFromRemoteIfNeeded(store, userId, authToken);
+    const res = await hydrateUserFromRemoteIfNeeded(store, userId, authToken, forceRefresh);
     remoteError = res.remoteError;
+    remoteErrorMessage = res.remoteErrorMessage;
   }
-  return { store, remoteError };
+  return { store, remoteError, remoteErrorMessage };
 }
 
 async function writeStore(
@@ -1126,8 +1098,9 @@ async function writeStore(
   renameHint?: TopicRenameHint,
   authToken?: string | null
 ): Promise<void> {
-  // 1. Quando o usuário está conectado ao Supabase, grava primeiro no banco remoto
-  //    e lança erro se falhar — evitando que a UI mostre sucesso falso que reverte ao recarregar.
+  let wroteRemote = false;
+  // 1. Para contas autenticadas, grava exclusivamente nas tabelas dedicadas study_* do Supabase
+  //    (sem notion_cache_blocos) e lança erro com diagnóstico sanitizado se falhar.
   if (userId) {
     const sb = getServerSupabase(authToken, userId);
     if (sb) {
@@ -1136,41 +1109,35 @@ async function writeStore(
       if (dedicatedSave.status === 'error') {
         console.error('[study-planner] Falha ao persistir nas tabelas dedicadas:', dedicatedSave.error);
         throw new StudyPlannerPersistenceError(
-          'Não foi possível salvar as alterações no banco de dados. Verifique sua conexão e tente novamente.'
+          `Não foi possível salvar no banco de dados. ${dedicatedSave.error}`
         );
       }
       if (dedicatedSave.status === 'missing_tables') {
-        // Fallback temporário enquanto o SQL setup_study_planner_tables.sql não foi executado
-        const { error: legacyErr } = await sb.from('notion_cache_blocos').upsert(
-          {
-            block_id: `study_planner_u_${userId}`,
-            data_json: bundle,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'block_id' }
+        throw new StudyPlannerPersistenceError(
+          'As tabelas dedicadas do planejamento (study_disciplines, study_topics, study_subtopics, etc.) ainda não existem no Supabase. Execute setup_study_planner_tables.sql no SQL Editor.'
         );
-        if (legacyErr) {
-          console.error(
-            '[study-planner] Falha ao persistir no fallback notion_cache_blocos:',
-            legacyErr.code,
-            legacyErr.message
-          );
-          throw new StudyPlannerPersistenceError(
-            'Não foi possível salvar as alterações no banco de dados. Verifique suas permissões ou execute o SQL de migração.'
-          );
-        }
       }
+      wroteRemote = true;
+    } else if (userId !== 'guest') {
+      throw new StudyPlannerPersistenceError(
+        'Não foi possível conectar ao Supabase para salvar suas alterações. Faça login novamente e verifique a configuração do banco.'
+      );
     }
   }
 
   // 2. Confirma em memória e espelha em disco local após o banco aceitar (ou em modo visitante local)
-  globalForPlanner.__studyPlannerStore = store;
   const serialized = JSON.stringify(store, null, 2);
+  let wroteDisk = false;
 
   const runWrite = async () => {
     const wrotePrimary = await tryWriteStoreFile(STORE_FILE, serialized);
-    if (!wrotePrimary) {
-      await tryWriteStoreFile(TMP_STORE_FILE, serialized);
+    if (wrotePrimary) {
+      wroteDisk = true;
+      return;
+    }
+    const wroteTmp = await tryWriteStoreFile(TMP_STORE_FILE, serialized);
+    if (wroteTmp) {
+      wroteDisk = true;
     }
   };
 
@@ -1180,6 +1147,14 @@ async function writeStore(
   );
   globalForPlanner.__studyPlannerWriteChain = chain;
   await chain;
+
+  if (!wroteRemote && !wroteDisk) {
+    throw new StudyPlannerPersistenceError(
+      'Não foi possível salvar as alterações localmente nem no Supabase. Verifique a conexão com o banco.'
+    );
+  }
+
+  globalForPlanner.__studyPlannerStore = store;
 }
 
 function sortEntries(entries: StudyPlanEntry[]): StudyPlanEntry[] {
@@ -1253,10 +1228,18 @@ export async function GET(req: NextRequest) {
     if (!authResult.ok) return authResult.response;
     const { userId, token: authToken } = authResult;
 
-    const { store, remoteError } = await readStoreWithStatus(userId, authToken);
-    if (remoteError && !userHasAnyDataInStore(store, userId)) {
+    const { store, remoteError, remoteErrorMessage } = await readStoreWithStatus(
+      userId,
+      authToken,
+      userId !== 'guest'
+    );
+    if (remoteError) {
       return NextResponse.json(
-        { error: 'Não foi possível carregar seus dados do banco agora. Tente novamente.' },
+        {
+          error:
+            remoteErrorMessage ||
+            'Não foi possível carregar seus dados do banco agora. Tente novamente.',
+        },
         { status: 503 }
       );
     }
@@ -1926,7 +1909,7 @@ export async function POST(req: NextRequest) {
       let nextSubjects = [...(prev.subjects ?? [])];
       const nextSubtopicsMap: Record<string, string[]> = {};
       for (const [k, list] of Object.entries(prev.subtopicsByTopic ?? {})) {
-        nextSubtopicsMap[k] = [...list];
+        nextSubtopicsMap[k.trim().toLowerCase()] = [...list];
       }
 
       if (rawParentTopicName) {

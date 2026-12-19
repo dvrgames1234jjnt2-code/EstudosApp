@@ -166,6 +166,7 @@ export interface StudyPlannerBundle {
   activity?: StudyActivityRecord;
   questionLog?: StudyQuestionLogItem;
   questionSession?: StudyQuestionSessionRecord;
+  loadError?: string;
 }
 
 export function readDisciplinesCache(userId?: string | null): StudyDiscipline[] {
@@ -361,6 +362,10 @@ export async function fetchStudyPlannerBundle(
       headers,
     });
     if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      const loadError =
+        (errBody as { error?: string }).error ||
+        `Erro ${res.status} ao carregar dados do planejamento no Supabase.`;
       return {
         entries: localEntries,
         cycleConfig: localCycle,
@@ -370,6 +375,7 @@ export async function fetchStudyPlannerBundle(
         activities: localActivities,
         questionLogs: localQuestionLogs,
         questionSessions: localQuestionSessions,
+        loadError,
       };
     }
     const data = (await res.json()) as Partial<StudyPlannerBundle>;
@@ -426,7 +432,7 @@ export async function fetchStudyPlannerBundle(
     };
     persistBundleCaches(uid, bundle);
     return bundle;
-  } catch {
+  } catch (err) {
     return {
       entries: localEntries,
       cycleConfig: localCycle,
@@ -436,6 +442,10 @@ export async function fetchStudyPlannerBundle(
       activities: localActivities,
       questionLogs: localQuestionLogs,
       questionSessions: localQuestionSessions,
+      loadError:
+        err instanceof Error
+          ? `Falha de conexão ao carregar dados de estudo: ${err.message}`
+          : 'Falha de conexão ao carregar dados de estudo.',
     };
   }
 }
@@ -608,7 +618,7 @@ export async function apiSyncStudyPlannerBundle(
       cycleConfig,
       ...(extra ?? {}),
     });
-  } catch {
+  } catch (err) {
     return {
       entries,
       cycleConfig,
@@ -618,6 +628,10 @@ export async function apiSyncStudyPlannerBundle(
       activities: extra?.activities,
       questionLogs: extra?.questionLogs,
       questionSessions: extra?.questionSessions,
+      loadError:
+        err instanceof Error
+          ? `Não foi possível sincronizar os dados locais com o Supabase: ${err.message}`
+          : 'Não foi possível sincronizar os dados locais com o Supabase.',
     };
   }
 }

@@ -104,6 +104,8 @@ interface StudyPlannerTabProps {
     questionLogs?: StudyQuestionLogItem[];
     questionSessions?: StudyQuestionSessionRecord[];
   }) => void;
+  loadError?: string | null;
+  onClearLoadError?: () => void;
 }
 
 export default function StudyPlannerTab({
@@ -131,6 +133,8 @@ export default function StudyPlannerTab({
   onDismissPendingCompletion,
   sharedBundle,
   onSharedBundleChange,
+  loadError,
+  onClearLoadError,
 }: StudyPlannerTabProps) {
   const [internalSubTab, setInternalSubTab] = useState<PlannerSubTab>('bench');
   const subTab = activeSubTab ?? internalSubTab;
@@ -166,6 +170,9 @@ export default function StudyPlannerTab({
     cycleRound?: number | null;
   } | null>(null);
 
+  const [localLoadError, setLocalLoadError] = useState<string | null>(null);
+  const activeLoadError = loadError ?? localLoadError;
+
   useEffect(() => {
     if (sharedBundle) return;
     let active = true;
@@ -175,6 +182,7 @@ export default function StudyPlannerTab({
       if (Array.isArray(bundle.plans)) setLocalPlans(bundle.plans);
       if (bundle.activePlanId !== undefined) setLocalActivePlanId(bundle.activePlanId ?? null);
       if (Array.isArray(bundle.activities)) setLocalActivities(bundle.activities);
+      setLocalLoadError(bundle.loadError ?? null);
     });
     return () => {
       active = false;
@@ -189,6 +197,8 @@ export default function StudyPlannerTab({
     questionLogs?: StudyQuestionLogItem[];
     questionSessions?: StudyQuestionSessionRecord[];
   }) => {
+    setLocalLoadError(null);
+    onClearLoadError?.();
     if (sharedBundle && onSharedBundleChange) {
       onSharedBundleChange(bundle);
       return;
@@ -341,6 +351,27 @@ export default function StudyPlannerTab({
     <div className="w-full max-w-none mx-auto pb-6 font-sans">
       <div className="rounded-2xl border border-white/[0.06] overflow-hidden bg-[#191919]">
         <main className="w-full min-w-0 space-y-4 p-3 sm:p-5 lg:p-6 bg-[#191919]">
+          {activeLoadError && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 flex items-start justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-medium text-rose-300">
+                  Erro ao conectar às tabelas de estudo no Supabase
+                </p>
+                <p className="text-rose-200/90 break-words">{activeLoadError}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalLoadError(null);
+                  onClearLoadError?.();
+                }}
+                className="text-rose-300/70 hover:text-white shrink-0 text-xs px-1.5"
+                aria-label="Fechar aviso de erro"
+              >
+                ✕
+              </button>
+            </div>
+          )}
           {/* ── SUB-ABA: BANCADA UNIFICADA (3D + DISCIPLINAS) ── */}
           {subTab === 'bench' && (
             <StudyBenchWorkspace

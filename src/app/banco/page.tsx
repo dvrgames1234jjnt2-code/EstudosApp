@@ -330,6 +330,7 @@ export default function BancoPage() {
   const [studyEntries, setStudyEntries] = useState<StudyPlanEntry[]>([]);
   const [cycleConfig, setCycleConfig] = useState<StudyCycleConfig>(DEFAULT_STUDY_CYCLE_CONFIG);
   const [loadingStudyEntries, setLoadingStudyEntries] = useState(false);
+  const [plannerLoadError, setPlannerLoadError] = useState<string | null>(null);
   const [plannerDisciplines, setPlannerDisciplines] = useState<StudyDiscipline[]>([]);
   const [plannerPlans, setPlannerPlans] = useState<StudyPlan[]>([]);
   const [plannerActivePlanId, setPlannerActivePlanId] = useState<string | null>(null);
@@ -508,6 +509,7 @@ export default function BancoPage() {
       if (cancelled) return;
       setStudyEntries(bundle.entries);
       setCycleConfig(bundle.cycleConfig);
+      setPlannerLoadError(bundle.loadError ?? null);
       setPlannerDisciplines(
         Array.isArray(bundle.disciplines)
           ? bundle.disciplines
@@ -3191,6 +3193,8 @@ export default function BancoPage() {
                 questionLogs,
               }}
               onSharedBundleChange={handleSharedPlannerBundleChange}
+              loadError={plannerLoadError}
+              onClearLoadError={() => setPlannerLoadError(null)}
             />
           )}
 

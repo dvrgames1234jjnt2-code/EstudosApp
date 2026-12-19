@@ -414,8 +414,17 @@ export default function StudyBenchWorkspace({
     [activeDisciplines, selectedDisciplineId]
   );
 
+  const lastSyncedDisciplineIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!selectedDiscipline) return;
+    if (!selectedDiscipline) {
+      lastSyncedDisciplineIdRef.current = null;
+      return;
+    }
+    const switchedDiscipline = lastSyncedDisciplineIdRef.current !== selectedDiscipline.id;
+    lastSyncedDisciplineIdRef.current = selectedDiscipline.id;
+    if (!switchedDiscipline) return;
+
     setEditName(selectedDiscipline.name);
     setEditCode(selectedDiscipline.code ?? '');
     setEditCoverStyle(selectedDiscipline.coverStyle ?? 'classic');
@@ -1907,8 +1916,16 @@ export default function StudyBenchWorkspace({
       {configureDisciplineCard}
 
       {panelError && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
-          {panelError}
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300 flex items-start justify-between gap-3">
+          <span className="break-words">{panelError}</span>
+          <button
+            type="button"
+            onClick={() => setPanelError(null)}
+            className="text-rose-300/70 hover:text-white shrink-0"
+            aria-label="Fechar erro"
+          >
+            <X size={13} />
+          </button>
         </div>
       )}
 
