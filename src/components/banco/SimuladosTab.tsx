@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import {
   ArrowLeft,
   BarChart3,
@@ -16,7 +16,7 @@ import {
   PlayCircle,
   Search,
   X,
-  Ban,
+  Lock,
   Printer,
   Sparkles,
   LayoutGrid,
@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import type { BancoQuestion } from "./QuestionsTable";
 import { PrintSimuladoModal } from "./PrintSimuladoModal";
-import { getQuestaoBloqueioMeta, getQuestaoStatusBloqueio, isQuestaoBloqueada, sortQuestoesByOrdem } from "../../lib/questionService";
+import { isQuestaoAnulada, sortQuestoesByOrdem } from "../../lib/questionService";
 import {
   DEFAULT_SIMULADOS_CONFIG,
   shouldShowBookInLibrary,
@@ -34,8 +34,25 @@ import {
 export interface SimuladoUserAnswer {
   isCorrect: boolean;
   lastAnswer: string;
+  outcome?: "acerto" | "erro" | "nao_sei";
   errorCount: number;
   timestamp: number;
+}
+
+function getAnswerOutcome(ans?: SimuladoUserAnswer): "acerto" | "erro" | "nao_sei" | null {
+  if (!ans) return null;
+  if (ans.outcome === "nao_sei") return "nao_sei";
+  const raw = String(ans.lastAnswer ?? "").toLowerCase();
+  if (
+    raw.includes("não sei") ||
+    raw.includes("nao sei") ||
+    raw.includes("não soube") ||
+    raw.includes("nao soube")
+  ) {
+    return "nao_sei";
+  }
+  if (ans.outcome === "acerto" || ans.isCorrect) return "acerto";
+  return "erro";
 }
 
 interface SimuladosTabProps {
@@ -66,6 +83,7 @@ interface SimuladoBook {
   answered: number;
   correct: number;
   errors: number;
+  dontKnow: number;
   remaining: number;
   progress: number;
   accuracy: number;
@@ -82,64 +100,92 @@ interface BancaShelf {
 }
 
 interface CoverPalette {
-  coverBg: string;
-  spineBg: string;
+  coverTop: string;
+  coverMid: string;
+  coverBottom: string;
+  spineColor: string;
+  rimHighlight: string;
   stickerStripe: string;
+  stickerLabel: string;
   bancaText: string;
   accentBorder: string;
   softGlow: string;
 }
 
 const SIGNATURE_BLUE_PALETTE: CoverPalette = {
-  coverBg: "from-blue-500 via-blue-600 to-blue-700",
-  spineBg: "bg-blue-700",
-  stickerStripe: "bg-blue-500",
+  coverTop: "#3b82f6",
+  coverMid: "#2563eb",
+  coverBottom: "#1e3a8a",
+  spineColor: "#172554",
+  rimHighlight: "#93c5fd",
+  stickerStripe: "#2563eb",
+  stickerLabel: "#1d4ed8",
   bancaText: "text-blue-400",
   accentBorder: "border-blue-400/35",
-  softGlow: "bg-blue-500/15",
+  softGlow: "bg-blue-500/12",
 };
 
 const COVER_PALETTES: CoverPalette[] = [
   SIGNATURE_BLUE_PALETTE,
   {
-    coverBg: "from-sky-500 via-blue-500 to-blue-600",
-    spineBg: "bg-blue-700",
-    stickerStripe: "bg-sky-500",
-    bancaText: "text-blue-400",
+    coverTop: "#38bdf8",
+    coverMid: "#0284c7",
+    coverBottom: "#0c4a6e",
+    spineColor: "#082f49",
+    rimHighlight: "#7dd3fc",
+    stickerStripe: "#0284c7",
+    stickerLabel: "#0369a1",
+    bancaText: "text-sky-400",
     accentBorder: "border-sky-400/35",
-    softGlow: "bg-blue-500/15",
+    softGlow: "bg-sky-500/12",
   },
   {
-    coverBg: "from-indigo-500 via-blue-600 to-indigo-700",
-    spineBg: "bg-indigo-800",
-    stickerStripe: "bg-indigo-500",
-    bancaText: "text-blue-400",
+    coverTop: "#818cf8",
+    coverMid: "#4f46e5",
+    coverBottom: "#312e81",
+    spineColor: "#1e1b4b",
+    rimHighlight: "#a5b4fc",
+    stickerStripe: "#4f46e5",
+    stickerLabel: "#4338ca",
+    bancaText: "text-indigo-400",
     accentBorder: "border-indigo-400/35",
-    softGlow: "bg-blue-500/15",
+    softGlow: "bg-indigo-500/12",
   },
   {
-    coverBg: "from-cyan-500 via-sky-600 to-blue-600",
-    spineBg: "bg-sky-700",
-    stickerStripe: "bg-cyan-500",
-    bancaText: "text-blue-400",
+    coverTop: "#22d3ee",
+    coverMid: "#0891b2",
+    coverBottom: "#164e63",
+    spineColor: "#083344",
+    rimHighlight: "#67e8f9",
+    stickerStripe: "#0891b2",
+    stickerLabel: "#0e7490",
+    bancaText: "text-cyan-400",
     accentBorder: "border-cyan-400/35",
-    softGlow: "bg-blue-500/15",
+    softGlow: "bg-cyan-500/12",
   },
   {
-    coverBg: "from-blue-400 via-blue-500 to-indigo-600",
-    spineBg: "bg-blue-700",
-    stickerStripe: "bg-blue-400",
+    coverTop: "#60a5fa",
+    coverMid: "#3b82f6",
+    coverBottom: "#3730a3",
+    spineColor: "#1e1b4b",
+    rimHighlight: "#bfdbfe",
+    stickerStripe: "#3b82f6",
+    stickerLabel: "#1d4ed8",
     bancaText: "text-blue-400",
     accentBorder: "border-blue-400/35",
-    softGlow: "bg-blue-500/15",
+    softGlow: "bg-blue-500/12",
   },
   {
-    coverBg: "from-slate-500 via-blue-600 to-slate-700",
-    spineBg: "bg-slate-700",
-    stickerStripe: "bg-blue-500",
-    bancaText: "text-blue-400",
-    accentBorder: "border-blue-400/35",
-    softGlow: "bg-blue-500/15",
+    coverTop: "#64748b",
+    coverMid: "#334155",
+    coverBottom: "#0f172a",
+    spineColor: "#020617",
+    rimHighlight: "#94a3b8",
+    stickerStripe: "#3b82f6",
+    stickerLabel: "#334155",
+    bancaText: "text-slate-300",
+    accentBorder: "border-slate-400/35",
+    softGlow: "bg-slate-400/10",
   },
 ];
 
@@ -174,6 +220,250 @@ function getQuestionSnippet(q: BancoQuestion): string {
   return cleaned || "Questão sem enunciado";
 }
 
+function ClosedCadernoCover({
+  book,
+  palette,
+}: {
+  book: SimuladoBook;
+  palette: CoverPalette;
+}) {
+  const reactId = useId();
+  const safeId = reactId.replace(/[^a-zA-Z0-9_-]/g, "");
+  const coverGradId = `caderno-cover-${safeId}`;
+  const sheenGradId = `caderno-sheen-${safeId}`;
+  const ringGradId = `caderno-ring-${safeId}`;
+  const isConcluido = book.status === "concluido";
+  const isEmAndamento = book.status === "em_andamento";
+  const titleLines = useMemo(() => {
+    const clean = book.displayTitle.replace(/\s*[•·\-–—]\s*/g, " • ").trim();
+    const maxLen = 11;
+    if (clean.length <= maxLen) return [clean];
+    const words = clean.split(/\s+/).filter(Boolean);
+    const lines: string[] = [];
+    let current = "";
+    for (const w of words) {
+      const next = current ? `${current} ${w}` : w;
+      if (next.length <= maxLen) {
+        current = next;
+      } else {
+        if (current) lines.push(current);
+        current = w.length > maxLen ? `${w.slice(0, maxLen - 1)}…` : w;
+        if (lines.length === 1) break;
+      }
+    }
+    if (lines.length < 2 && current) lines.push(current);
+    const consumed = lines.join(" ").length;
+    if (lines.length === 2 && clean.length > consumed + 2 && !lines[1].endsWith("…")) {
+      lines[1] = `${lines[1].slice(0, Math.max(1, maxLen - 1)).trim()}…`;
+    }
+    return lines.slice(0, 2);
+  }, [book.displayTitle]);
+  const subLabel = [book.ano, `${book.questions.length}q`].filter(Boolean).join(" · ");
+
+  return (
+    <div className="relative w-full py-2 flex flex-col items-center justify-center">
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute w-20 h-20 rounded-full ${palette.softGlow} blur-xl opacity-65 group-hover:opacity-100 transition-opacity duration-200`}
+      />
+
+      <div className="relative transition-transform duration-200 ease-out group-hover:-translate-y-1 group-hover:-rotate-[1.5deg]">
+        <svg
+          viewBox="0 0 112 132"
+          className="w-[82px] sm:w-[90px] h-auto drop-shadow-[0_10px_18px_rgba(0,0,0,0.42)]"
+          role="img"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id={coverGradId} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor={palette.coverTop} />
+              <stop offset="52%" stopColor={palette.coverMid} />
+              <stop offset="100%" stopColor={palette.coverBottom} />
+            </linearGradient>
+            <linearGradient id={sheenGradId} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
+              <stop offset="45%" stopColor="#ffffff" stopOpacity="0.04" />
+              <stop offset="100%" stopColor="#000000" stopOpacity="0.18" />
+            </linearGradient>
+            <linearGradient id={ringGradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#f8fafc" />
+              <stop offset="48%" stopColor="#cbd5e1" />
+              <stop offset="100%" stopColor="#64748b" />
+            </linearGradient>
+          </defs>
+
+          {/* Contracapa / sombra lateral das páginas */}
+          <rect
+            x="22"
+            y="10"
+            width="80"
+            height="112"
+            rx="10"
+            fill={palette.spineColor}
+          />
+
+          {/* Bloco de folhas creme aparecendo discretamente na borda direita e inferior */}
+          <path
+            d="M 90 14 H 97 A 4 4 0 0 1 101 18 V 114 A 4 4 0 0 1 97 118 H 28 V 112 H 94 V 14 Z"
+            fill="#f4efe4"
+          />
+          <line x1="96" y1="18" x2="96" y2="114" stroke="#ddd5c4" strokeWidth="1" />
+          <line x1="98.5" y1="19" x2="98.5" y2="113" stroke="#cfc5b2" strokeWidth="0.9" />
+
+          {/* Capa frontal dura */}
+          <rect
+            x="16"
+            y="8"
+            width="79"
+            height="111"
+            rx="9"
+            fill={`url(#${coverGradId})`}
+            stroke={palette.rimHighlight}
+            strokeOpacity="0.38"
+            strokeWidth="1"
+          />
+          <rect
+            x="16"
+            y="8"
+            width="79"
+            height="111"
+            rx="9"
+            fill={`url(#${sheenGradId})`}
+          />
+
+          {/* Faixa vertical suave da lombada */}
+          <rect
+            x="16"
+            y="8"
+            width="12"
+            height="111"
+            rx="4"
+            fill="#0f172a"
+            fillOpacity="0.22"
+          />
+          <line
+            x1="28.5"
+            y1="10"
+            x2="28.5"
+            y2="117"
+            stroke="#000000"
+            strokeOpacity="0.2"
+            strokeWidth="1"
+          />
+          <line
+            x1="29.6"
+            y1="10"
+            x2="29.6"
+            y2="117"
+            stroke="#ffffff"
+            strokeOpacity="0.16"
+            strokeWidth="0.8"
+          />
+
+          {/* Fita marcadora (quando em andamento ou concluído) */}
+          {(isConcluido || isEmAndamento) && (
+            <path
+              d="M 79 8 H 87 V 26 L 83 22.5 L 79 26 Z"
+              fill={isConcluido ? "#34d399" : "#fbbf24"}
+            />
+          )}
+
+          {/* Etiqueta creme central limpa */}
+          <rect
+            x="35"
+            y="34"
+            width="52"
+            height="58"
+            rx="6"
+            fill="#fcfaf5"
+            stroke="#e2e8f0"
+            strokeWidth="0.8"
+          />
+          <path
+            d="M 35 40 A 6 6 0 0 1 41 34 H 81 A 6 6 0 0 1 87 40 V 42 H 35 Z"
+            fill={palette.stickerStripe}
+          />
+
+          <text
+            x="61"
+            y="54"
+            textAnchor="middle"
+            fontSize="6.5"
+            fontWeight="700"
+            fill={palette.stickerLabel}
+            letterSpacing="0.5"
+          >
+            {book.banca.length > 11 ? `${book.banca.slice(0, 10)}…` : book.banca}
+          </text>
+
+          <line x1="43" y1="59" x2="79" y2="59" stroke="#e2e8f0" strokeWidth="0.9" />
+
+          <text
+            x="61"
+            y={titleLines.length > 1 ? 69.5 : 73}
+            textAnchor="middle"
+            fontSize="7"
+            fontWeight="700"
+            fill="#1e293b"
+          >
+            {titleLines[0]}
+          </text>
+          {titleLines.length > 1 && (
+            <text
+              x="61"
+              y="77.8"
+              textAnchor="middle"
+              fontSize="6.4"
+              fontWeight="600"
+              fill="#334155"
+            >
+              {titleLines[1]}
+            </text>
+          )}
+
+          <text
+            x="61"
+            y="87.2"
+            textAnchor="middle"
+            fontSize="5.6"
+            fontWeight="500"
+            fill="#64748b"
+          >
+            {subLabel}
+          </text>
+
+          {/* Detalhe de elástico/linha discreta na base */}
+          <line x1="40" y1="106" x2="82" y2="106" stroke="#ffffff" strokeOpacity="0.22" strokeWidth="1" strokeLinecap="round" />
+
+          {/* Argolas metálicas alinhadas na lombada esquerda */}
+          {[22, 38, 54, 70, 86, 102].map((y) => (
+            <g key={y}>
+              <circle cx="21" cy={y} r="3" fill="#0f172a" fillOpacity="0.55" />
+              <rect
+                x="7"
+                y={y - 2.3}
+                width="15"
+                height="4.6"
+                rx="2.3"
+                fill={`url(#${ringGradId})`}
+                stroke="#475569"
+                strokeOpacity="0.45"
+                strokeWidth="0.6"
+              />
+            </g>
+          ))}
+        </svg>
+      </div>
+
+      {/* Sombra ambiente suave */}
+      <div
+        aria-hidden="true"
+        className="mt-0.5 w-16 h-1.5 rounded-full bg-black/35 blur-[3px] group-hover:w-14 group-hover:opacity-70 transition-all duration-200"
+      />
+    </div>
+  );
+}
+
 function Ebook3DCard({
   book,
   palette,
@@ -196,7 +486,7 @@ function Ebook3DCard({
       className="group relative w-full text-left flex flex-col rounded-2xl bg-[#222222] hover:bg-[#272727] border border-white/[0.08] hover:border-blue-400/40 p-3 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
     >
       {/* ── Selo compacto de status no canto superior ── */}
-      <div className="flex items-center justify-between gap-1.5 mb-1.5 min-h-[20px]">
+      <div className="flex items-center justify-between gap-1.5 mb-1 min-h-[20px]">
         <span className="text-[10px] font-mono text-slate-400 tabular-nums">
           {editionCode}
         </span>
@@ -213,170 +503,13 @@ function Ebook3DCard({
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 text-blue-300 bg-blue-500/15 px-1.5 py-0.5 rounded-md text-[10px] font-normal">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
             <span>Novo</span>
           </span>
         )}
       </div>
 
-      {/* ── Palco do Caderninho 3D Azul ── */}
-      <div className="relative w-full py-2 flex flex-col items-center justify-center overflow-visible">
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute w-20 h-20 rounded-full ${palette.softGlow} blur-xl opacity-70 group-hover:opacity-100 transition-opacity duration-300`}
-        />
-
-        {/* Lift hover separado do palco perspective 3D (Chromium-safe) */}
-        <div className="transition-transform duration-300 ease-out group-hover:-translate-y-1">
-          <div
-            className="relative mx-auto w-[68px] sm:w-[74px] h-[86px] sm:h-[94px]"
-            style={{ perspective: "750px" }}
-          >
-            {/* Caderninho 3D inclinado gentilmente (entreabre no hover) */}
-            <div
-              style={{ transformStyle: "preserve-3d" }}
-              className="relative w-full h-full transition-transform duration-300 ease-out [transform:rotateX(5deg)_rotateY(-18deg)] group-hover:[transform:rotateX(2deg)_rotateY(-8deg)]"
-            >
-              {/* 1. Contracapa (z = -5px) */}
-              <div
-                aria-hidden="true"
-                style={{ transform: "translateZ(-5px)" }}
-                className={`absolute inset-0 rounded-r-[9px] rounded-l-[3px] bg-gradient-to-br ${palette.coverBg} border border-blue-300/30`}
-              />
-
-              {/* 2. Lombada / lateral esquerda (x = 0) */}
-              <div
-                aria-hidden="true"
-                style={{ transform: "rotateY(-90deg)" }}
-                className={`absolute top-[1px] bottom-[1px] -left-[5px] w-[10px] rounded-l-[2px] ${palette.spineBg} border-y border-blue-300/25`}
-              />
-
-              {/* 3. Bloco direito de folhas creme */}
-              <div
-                aria-hidden="true"
-                style={{
-                  transform: "translateZ(-1px) rotateY(90deg)",
-                  backgroundImage:
-                    "repeating-linear-gradient(to right, #fffcf5 0px, #fffcf5 1.5px, #e6dcc7 1.5px, #e6dcc7 3px)",
-                }}
-                className="absolute top-[4px] bottom-[4px] -right-[4px] w-[8px] rounded-[1px]"
-              />
-
-              {/* 4. Topo das folhas creme */}
-              <div
-                aria-hidden="true"
-                style={{
-                  transform: "translateZ(-1px) rotateX(90deg)",
-                  backgroundImage:
-                    "repeating-linear-gradient(to bottom, #fffcf5 0px, #fffcf5 1.5px, #e6dcc7 1.5px, #e6dcc7 3px)",
-                }}
-                className="absolute left-[3px] right-[3px] -top-[2px] h-[8px]"
-              />
-
-              {/* 5. Base das folhas creme */}
-              <div
-                aria-hidden="true"
-                style={{
-                  transform: "translateZ(-1px) rotateX(-90deg)",
-                  backgroundImage:
-                    "repeating-linear-gradient(to bottom, #f5efe2 0px, #f5efe2 1.5px, #dcd1b9 1.5px, #dcd1b9 3px)",
-                }}
-                className="absolute left-[3px] right-[3px] -bottom-[2px] h-[8px]"
-              />
-
-              {/* 6. Folha pautada interna (aparece quando a capa entreabre no hover) */}
-              <div
-                aria-hidden="true"
-                style={{ transform: "translateZ(2px)" }}
-                className="absolute inset-y-[3px] left-[3px] right-[2px] rounded-r-[7px] bg-[#fffdf8] border border-stone-200 p-1.5 flex flex-col justify-between overflow-hidden"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-[5.5px] font-mono text-stone-500 border-b border-blue-200 pb-0.5">
-                    <span>Q.01</span>
-                    <span>{book.questions.length}Q</span>
-                  </div>
-                  <div className="h-[1.5px] w-full bg-blue-200/80 rounded-full" />
-                  <div className="h-[1.5px] w-5/6 bg-blue-200/70 rounded-full" />
-                  <div className="h-[1.5px] w-4/5 bg-blue-200/70 rounded-full" />
-                  <div className="h-[1.5px] w-3/4 bg-blue-200/60 rounded-full" />
-                </div>
-                <div className="flex items-center justify-end gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500/80" />
-                  <span className="text-[5px] font-mono text-stone-400">p. 01</span>
-                </div>
-              </div>
-
-              {/* 7. Capa frontal articulada com etiqueta clara */}
-              <div
-                style={{
-                  transformOrigin: "left center",
-                  transformStyle: "preserve-3d",
-                }}
-                className="relative w-full h-full transition-transform duration-300 ease-out [transform:translateZ(4px)] group-hover:[transform:translateZ(4px)_rotateY(-22deg)]"
-              >
-                <div
-                  className={`relative w-full h-full rounded-r-[9px] rounded-l-[3px] bg-gradient-to-br ${palette.coverBg} border border-blue-300/40 shadow-[2px_4px_10px_rgba(0,0,0,0.22)] p-1.5 pl-2.5 flex flex-col justify-between overflow-hidden`}
-                >
-                  {/* Reflexo sutil */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-white/25"
-                  />
-
-                  {/* Fita marcadora */}
-                  {book.status !== "nao_iniciado" && (
-                    <div
-                      aria-hidden="true"
-                      style={{
-                        clipPath: "polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%)",
-                      }}
-                      className={`absolute top-0 right-1.5 w-2 h-3 shadow-sm ${
-                        isConcluido ? "bg-emerald-300" : "bg-amber-300"
-                      }`}
-                    />
-                  )}
-
-                  {/* Etiqueta creme de caderno no centro */}
-                  <div className="relative my-auto mx-0.5 rounded-[5px] bg-[#fffdf8] shadow-sm border border-blue-100 overflow-hidden">
-                    <div className={`h-1 w-full ${palette.stickerStripe}`} />
-                    <div className="px-1.5 py-1 text-center space-y-0.5">
-                      <div className="text-[5.5px] font-semibold uppercase tracking-wider text-blue-600 truncate">
-                        {book.banca}
-                      </div>
-                      <div className="text-[6.5px] font-semibold text-slate-800 leading-[1.15] line-clamp-2">
-                        {book.displayTitle}
-                      </div>
-                      <div className="text-[5.5px] font-mono text-slate-400">
-                        {book.ano || `${book.questions.length}q`}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 8. Arames espirais prateados na lombada esquerda */}
-              <div
-                aria-hidden="true"
-                style={{ transform: "translateZ(6px)" }}
-                className="pointer-events-none absolute inset-y-2 -left-[4px] flex flex-col justify-between py-0.5"
-              >
-                {[0, 1, 2, 3, 4].map((ring) => (
-                  <div
-                    key={ring}
-                    className="w-[9px] h-[4px] rounded-full bg-gradient-to-b from-white via-slate-200 to-slate-400 border border-slate-400/50 shadow-[0_1px_2px_rgba(0,0,0,0.3)]"
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Sombra ambiente leve */}
-        <div
-          aria-hidden="true"
-          className="mt-1.5 w-14 h-1.5 rounded-full bg-black/25 blur-[3px] group-hover:w-12 group-hover:opacity-60 transition-all duration-300"
-        />
-      </div>
+      {/* ── Capa vetorial limpa do caderno fechado ── */}
+      <ClosedCadernoCover book={book} palette={palette} />
 
       {/* ── Informações organizadas, compactas e informativas ── */}
       <div className="w-full pt-2 border-t border-white/[0.07] flex flex-col gap-1.5 flex-1 justify-between">
@@ -449,10 +582,12 @@ function OpenCadernoIllustration({
   const sampleDots = useMemo(() => {
     const slice = book.questions.slice(0, 15);
     return slice.map((q) => {
-      const ans = userAnswers[String(q.id)];
-      if (isQuestaoBloqueada(q)) return "#fbbf24";
-      if (!ans) return "#cbd5e1";
-      return ans.isCorrect ? "#34d399" : "#fb7185";
+      const outcome = getAnswerOutcome(userAnswers[String(q.id)]);
+      if (isQuestaoAnulada(q)) return "#64748b";
+      if (!outcome) return "#cbd5e1";
+      if (outcome === "acerto") return "#34d399";
+      if (outcome === "nao_sei") return "#fbbf24";
+      return "#ef4444";
     });
   }, [book.questions, userAnswers]);
 
@@ -735,7 +870,9 @@ export default function SimuladosTab({
   const [expandedBancas, setExpandedBancas] = useState<Record<string, boolean>>({});
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [detailDisciplina, setDetailDisciplina] = useState<string>("todas");
-  const [detailQFilter, setDetailQFilter] = useState<"todas" | "pendentes" | "erradas" | "acertos" | "bloqueadas">("todas");
+  const [detailQFilter, setDetailQFilter] = useState<
+    "todas" | "pendentes" | "nao_sei" | "erradas" | "acertos"
+  >("todas");
   const [detailViewMode, setDetailViewMode] = useState<"grade" | "lista">("grade");
   const [hoveredQuestionIdx, setHoveredQuestionIdx] = useState<number | null>(null);
 
@@ -810,14 +947,18 @@ export default function SimuladosTab({
 
         let answered = 0;
         let correct = 0;
+        let dontKnow = 0;
+        let errors = 0;
         const discCounts = new Map<string, number>();
         const anoCounts = new Map<string, number>();
 
         for (const q of orderedQuestions) {
-          const ans = userAnswers[String(q.id)];
-          if (ans) {
+          const outcome = getAnswerOutcome(userAnswers[String(q.id)]);
+          if (outcome) {
             answered += 1;
-            if (ans.isCorrect) correct += 1;
+            if (outcome === "acerto") correct += 1;
+            else if (outcome === "nao_sei") dontKnow += 1;
+            else errors += 1;
           }
           const d = getDisciplinaName(q);
           discCounts.set(d, (discCounts.get(d) || 0) + 1);
@@ -832,9 +973,8 @@ export default function SimuladosTab({
 
         const total = orderedQuestions.length;
         const answerableTotal = orderedQuestions.filter(
-          (q) => !isQuestaoBloqueada(q) || Boolean(userAnswers[String(q.id)])
+          (q) => !isQuestaoAnulada(q) || Boolean(userAnswers[String(q.id)])
         ).length;
-        const errors = answered - correct;
         const remaining = Math.max(0, answerableTotal - answered);
         const progress =
           answerableTotal > 0
@@ -877,6 +1017,7 @@ export default function SimuladosTab({
           answered,
           correct,
           errors,
+          dontKnow,
           remaining,
           progress,
           accuracy,
@@ -1002,6 +1143,7 @@ export default function SimuladosTab({
       string,
       { name: string; total: number; answered: number; correct: number; errors: number }
     >();
+    // Preserva a ordem oficial de aparição das matérias na prova
     for (const q of selectedBook.questions) {
       const name = getDisciplinaName(q);
       const ans = userAnswers[String(q.id)];
@@ -1014,15 +1156,14 @@ export default function SimuladosTab({
       }
       map.set(name, cur);
     }
-    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+    return Array.from(map.values());
   }, [selectedBook, userAnswers]);
 
   if (selectedBook) {
     const palette = getPaletteForBanca(selectedBook.banca, selectedBook.paletteIndex);
     const nextUnansweredIdx = selectedBook.questions.findIndex(
-      (q) => !isQuestaoBloqueada(q) && !userAnswers[String(q.id)]
+      (q) => !isQuestaoAnulada(q) && !userAnswers[String(q.id)]
     );
-    const blockedCount = selectedBook.questions.filter((q) => isQuestaoBloqueada(q)).length;
     const startIdx =
       selectedBook.status === "concluido" || nextUnansweredIdx < 0
         ? 0
@@ -1038,12 +1179,12 @@ export default function SimuladosTab({
         if (activeDiscFilter !== "todas" && getDisciplinaName(q) !== activeDiscFilter) {
           return false;
         }
-        const ans = userAnswers[String(q.id)];
-        const bloqueada = isQuestaoBloqueada(q);
-        if (detailQFilter === "pendentes") return !ans && !bloqueada;
-        if (detailQFilter === "erradas") return Boolean(ans && !ans.isCorrect);
-        if (detailQFilter === "acertos") return Boolean(ans && ans.isCorrect);
-        if (detailQFilter === "bloqueadas") return bloqueada;
+        const outcome = getAnswerOutcome(userAnswers[String(q.id)]);
+        const anulada = isQuestaoAnulada(q);
+        if (detailQFilter === "pendentes") return !outcome && !anulada;
+        if (detailQFilter === "nao_sei") return outcome === "nao_sei";
+        if (detailQFilter === "erradas") return outcome === "erro";
+        if (detailQFilter === "acertos") return outcome === "acerto";
         return true;
       });
 
@@ -1320,12 +1461,10 @@ export default function SimuladosTab({
                   [
                     { id: "todas", label: `Todas (${selectedBook.questions.length})` },
                     { id: "pendentes", label: `Pendentes (${selectedBook.remaining})` },
+                    { id: "nao_sei", label: `Não soube (${selectedBook.dontKnow})` },
                     { id: "erradas", label: `Erradas (${selectedBook.errors})` },
                     { id: "acertos", label: `Acertos (${selectedBook.correct})` },
-                    ...(blockedCount > 0
-                      ? [{ id: "bloqueadas", label: `Desat./Inat./Anul. (${blockedCount})` }]
-                      : []),
-                  ] as { id: "todas" | "pendentes" | "erradas" | "acertos" | "bloqueadas"; label: string }[]
+                  ] as const
                 ).map((opt) => (
                   <button
                     key={opt.id}
@@ -1384,185 +1523,381 @@ export default function SimuladosTab({
               Nenhuma questão corresponde aos filtros selecionados.
             </div>
           ) : detailViewMode === "grade" ? (
-            <>
-              {/* ── Grade Tátil Limpa ── */}
-              <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2">
-                {filteredDetailQuestions.map(({ q, qi }) => {
-                  const ans = userAnswers[String(q.id)];
-                  const bloqueioStatus = getQuestaoStatusBloqueio(q);
-                  const bloqueioMeta = bloqueioStatus ? getQuestaoBloqueioMeta(bloqueioStatus) : null;
-                  const bloqueada = bloqueioStatus !== null;
-                  const isNextUp = qi === nextUnansweredIdx && !bloqueada && !ans;
-                  const ordemNum = q.Ordem ?? q.ordem;
-                  const rawNum =
-                    ordemNum !== undefined && ordemNum !== null && String(ordemNum).trim() !== ""
-                      ? String(ordemNum).trim()
-                      : String(qi + 1);
-                  const paddedNum = /^\d+$/.test(rawNum) ? rawNum.padStart(2, "0") : rawNum;
-                  const disc = getDisciplinaName(q);
+            (() => {
+              // Divide as questões em colunas contíguas por matéria, preservando a ordem oficial da prova
+              const columns: Array<{
+                key: string;
+                disciplina: string;
+                items: Array<{ q: BancoQuestion; qi: number; rawNum: string; paddedNum: string }>;
+                correct: number;
+                errors: number;
+                dontKnow: number;
+                pending: number;
+                annulled: number;
+              }> = [];
 
-                  const userLetter = ans?.lastAnswer
-                    ? String(ans.lastAnswer).trim().charAt(0).toUpperCase()
-                    : "";
-                  const rawGab = q.respostaCorreta || q.Gabarito || "";
-                  const gabLetter = rawGab ? String(rawGab).trim().charAt(0).toUpperCase() : "";
+              for (const entry of filteredDetailQuestions) {
+                const disc = getDisciplinaName(entry.q);
+                const ordemNum = entry.q.Ordem ?? entry.q.ordem;
+                const rawNum =
+                  ordemNum !== undefined && ordemNum !== null && String(ordemNum).trim() !== ""
+                    ? String(ordemNum).trim()
+                    : String(entry.qi + 1);
+                const paddedNum = /^\d+$/.test(rawNum) ? rawNum.padStart(2, "0") : rawNum;
+                const outcome = getAnswerOutcome(userAnswers[String(entry.q.id)]);
+                const anulada = isQuestaoAnulada(entry.q);
 
-                  const tileCls = bloqueioStatus === "desatualizada"
-                    ? "bg-amber-500/[0.08] border-amber-500/25 hover:bg-amber-500/[0.14] hover:border-amber-400/50"
-                    : bloqueioStatus === "inativa"
-                    ? "bg-white/[0.04] border-white/[0.12] hover:bg-white/[0.08]"
-                    : bloqueioStatus === "anulada"
-                    ? "bg-rose-500/[0.08] border-rose-500/25 hover:bg-rose-500/[0.14] hover:border-rose-400/50"
-                    : ans
-                    ? ans.isCorrect
-                      ? "bg-emerald-500/[0.08] border-emerald-500/25 hover:bg-emerald-500/[0.14] hover:border-emerald-400/50"
-                      : "bg-rose-500/[0.08] border-rose-500/25 hover:bg-rose-500/[0.14] hover:border-rose-400/50"
-                    : isNextUp
-                    ? "bg-blue-500/[0.14] border-blue-400/60 hover:bg-blue-500/[0.20] shadow-[0_0_0_1px_rgba(96,165,250,0.18)]"
-                    : "bg-[#181818] border-white/[0.07] hover:bg-[#1e2430] hover:border-blue-400/45";
+                let lastCol = columns[columns.length - 1];
+                if (!lastCol || lastCol.disciplina !== disc) {
+                  lastCol = {
+                    key: `${disc}-${entry.qi}`,
+                    disciplina: disc,
+                    items: [],
+                    correct: 0,
+                    errors: 0,
+                    dontKnow: 0,
+                    pending: 0,
+                    annulled: 0,
+                  };
+                  columns.push(lastCol);
+                }
 
-                  const numCls = bloqueioStatus === "desatualizada"
-                    ? "text-amber-200"
-                    : bloqueioStatus === "inativa"
-                    ? "text-slate-300"
-                    : bloqueioStatus === "anulada"
-                    ? "text-rose-200"
-                    : ans
-                    ? ans.isCorrect
-                      ? "text-emerald-200"
-                      : "text-rose-200"
-                    : isNextUp
-                    ? "text-blue-200"
-                    : "text-slate-200 group-hover:text-white";
+                lastCol.items.push({ ...entry, rawNum, paddedNum });
+                if (anulada) lastCol.annulled += 1;
+                else if (!outcome) lastCol.pending += 1;
+                else if (outcome === "acerto") lastCol.correct += 1;
+                else if (outcome === "nao_sei") lastCol.dontKnow += 1;
+                else lastCol.errors += 1;
+              }
 
-                  return (
-                    <button
-                      key={q.id}
-                      type="button"
-                      onClick={() => onStartSimulado(selectedBook.questions, qi)}
-                      onMouseEnter={() => setHoveredQuestionIdx(qi)}
-                      onMouseLeave={() => setHoveredQuestionIdx((prev) => (prev === qi ? null : prev))}
-                      onFocus={() => setHoveredQuestionIdx(qi)}
-                      onBlur={() => setHoveredQuestionIdx((prev) => (prev === qi ? null : prev))}
-                      title={`Questão ${rawNum} · ${disc}${
-                        userLetter ? ` · Marcada: ${userLetter}` : ""
-                      }${bloqueioMeta ? ` · ${bloqueioMeta.label}` : ""}`}
-                      className={`group min-h-[58px] rounded-xl border px-2.5 py-2 flex flex-col justify-between text-left transition-all duration-150 ${tileCls}`}
-                    >
-                      <div className="w-full flex items-center justify-between gap-1">
-                        <span className={`font-mono text-[13px] font-medium tabular-nums leading-none ${numCls}`}>
-                          {paddedNum}
-                        </span>
+              const totalAnnulledInBook = selectedBook.questions.some((q) => isQuestaoAnulada(q));
+              const hoveredQ =
+                hoveredQuestionIdx !== null ? selectedBook.questions[hoveredQuestionIdx] : undefined;
 
-                        {bloqueada ? (
-                          <Ban size={12} className={bloqueioStatus === "inativa" ? "text-slate-400 shrink-0" : bloqueioStatus === "anulada" ? "text-rose-400 shrink-0" : "text-amber-400 shrink-0"} />
-                        ) : ans ? (
-                          ans.isCorrect ? (
-                            <Check size={13} className="text-emerald-400 shrink-0" />
-                          ) : (
-                            <X size={13} className="text-rose-400 shrink-0" />
-                          )
-                        ) : isNextUp ? (
-                          <PlayCircle size={13} className="text-blue-400 shrink-0" />
-                        ) : null}
-                      </div>
+              return (
+                <>
+                  {/* ── Cartão em Colunas por Matéria com Bolinhas por Status ── */}
+                  <div className="flex flex-col md:flex-row md:flex-wrap items-stretch gap-3">
+                    {columns.map((col) => {
+                      const firstNum = col.items[0]?.paddedNum ?? "";
+                      const lastNum = col.items[col.items.length - 1]?.paddedNum ?? "";
+                      const rangeLabel =
+                        col.items.length > 1 ? `${firstNum}–${lastNum}` : firstNum;
+                      const isColFocused = activeDiscFilter === col.disciplina;
+                      const totalInCol = col.items.length;
+                      const correctPct = totalInCol > 0 ? (col.correct / totalInCol) * 100 : 0;
+                      const errorsPct = totalInCol > 0 ? (col.errors / totalInCol) * 100 : 0;
+                      const dontKnowPct = totalInCol > 0 ? (col.dontKnow / totalInCol) * 100 : 0;
 
-                      <div className="w-full flex items-center justify-between gap-1 leading-none">
-                        {bloqueioMeta ? (
-                          <span className={`text-[10px] truncate ${bloqueioStatus === "inativa" ? "text-slate-300" : bloqueioStatus === "anulada" ? "text-rose-200/90" : "text-amber-200/90"}`}>
-                            {bloqueioMeta.label}
-                          </span>
-                        ) : ans ? (
-                          ans.isCorrect ? (
-                            <span className="text-[10.5px] font-mono text-emerald-300/90 tabular-nums">
-                              Resp. {userLetter || "✓"}
-                            </span>
-                          ) : (
-                            <span className="text-[10.5px] font-mono tabular-nums inline-flex items-center gap-1">
-                              <span className="text-rose-300">{userLetter || "✗"}</span>
-                              {gabLetter && gabLetter !== userLetter && (
-                                <>
-                                  <span className="text-slate-500">→</span>
-                                  <span className="text-emerald-300 font-medium">{gabLetter}</span>
-                                </>
+                      // Proporção balanceada para que colunas curtas (10q) e longas (40q) fiquem harmônicas
+                      const flexWeight =
+                        columns.length === 1
+                          ? 1
+                          : Math.max(1.15, Math.min(3.6, totalInCol / 10));
+                      const minBasisPx =
+                        columns.length === 1
+                          ? 260
+                          : totalInCol >= 25
+                          ? 280
+                          : totalInCol >= 12
+                          ? 210
+                          : 175;
+
+                      return (
+                        <div
+                          key={col.key}
+                          style={{
+                            flex: `${flexWeight} 1 ${minBasisPx}px`,
+                          }}
+                          className={`min-w-0 rounded-xl border p-3 sm:p-3.5 flex flex-col gap-3 transition-colors ${
+                            isColFocused
+                              ? "bg-blue-500/[0.06] border-blue-400/35"
+                              : "bg-[#181818] border-white/[0.07]"
+                          }`}
+                        >
+                          {/* Cabeçalho da Coluna da Matéria */}
+                          <div className="space-y-2 pb-2.5 border-b border-white/[0.06]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDetailDisciplina(
+                                  isColFocused ? "todas" : col.disciplina
+                                )
+                              }
+                              title={`Filtrar apenas ${col.disciplina}`}
+                              className="w-full text-left group/hdr flex items-start justify-between gap-2"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-medium text-slate-100 group-hover/hdr:text-blue-300 transition-colors leading-snug truncate">
+                                  {col.disciplina}
+                                </div>
+                                <div className="text-[10.5px] font-mono text-slate-400 tabular-nums mt-0.5 flex items-center gap-1.5">
+                                  <span>{rangeLabel}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span>
+                                    {totalInCol} {totalInCol === 1 ? "questão" : "questões"}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="shrink-0 flex items-center gap-1.5 text-[10.5px] font-mono tabular-nums pt-0.5">
+                                {col.correct > 0 && (
+                                  <span className="text-emerald-400" title={`${col.correct} acertos`}>
+                                    {col.correct}✓
+                                  </span>
+                                )}
+                                {col.errors > 0 && (
+                                  <span className="text-red-400" title={`${col.errors} erros`}>
+                                    {col.errors}✗
+                                  </span>
+                                )}
+                                {col.dontKnow > 0 && (
+                                  <span className="text-amber-300" title={`${col.dontKnow} não soube responder`}>
+                                    {col.dontKnow}?
+                                  </span>
+                                )}
+                                {col.pending > 0 && (
+                                  <span className="text-slate-400" title={`${col.pending} pendentes`}>
+                                    {col.pending}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+
+                            {/* Barra fina proporcional Verde / Vermelho / Amarelo (sobre trilho cinza de pendentes) */}
+                            <div
+                              className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden flex"
+                              aria-hidden="true"
+                            >
+                              {col.correct > 0 && (
+                                <div
+                                  className="h-full bg-emerald-500 transition-all duration-300"
+                                  style={{ width: `${correctPct}%` }}
+                                />
                               )}
-                            </span>
-                          )
-                        ) : isNextUp ? (
-                          <span className="text-[10px] font-medium text-blue-300">
-                            Próxima
+                              {col.errors > 0 && (
+                                <div
+                                  className="h-full bg-red-500 transition-all duration-300"
+                                  style={{ width: `${errorsPct}%` }}
+                                />
+                              )}
+                              {col.dontKnow > 0 && (
+                                <div
+                                  className="h-full bg-amber-400 transition-all duration-300"
+                                  style={{ width: `${dontKnowPct}%` }}
+                                />
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Grade de Bolinhas na Ordem Oficial */}
+                          <div className="flex flex-wrap gap-2 content-start">
+                            {col.items.map(({ q, qi, rawNum, paddedNum }) => {
+                              const ans = userAnswers[String(q.id)];
+                              const outcome = getAnswerOutcome(ans);
+                              const anulada = isQuestaoAnulada(q);
+                              const isNextUp = qi === nextUnansweredIdx && !anulada && !outcome;
+
+                              const userLetter = ans?.lastAnswer
+                                ? String(ans.lastAnswer).trim().charAt(0).toUpperCase()
+                                : "";
+                              const rawGab = q.respostaCorreta || q.Gabarito || "";
+                              const gabLetter = rawGab
+                                ? String(rawGab).trim().charAt(0).toUpperCase()
+                                : "";
+
+                              const bubbleCls = anulada
+                                ? "bg-slate-800/75 border-dashed border-slate-500/80 text-slate-300 hover:bg-slate-700/80 hover:border-slate-400"
+                                : outcome === "acerto"
+                                ? "bg-emerald-500 border-emerald-300/70 text-emerald-950 hover:bg-emerald-400 shadow-[0_1px_4px_rgba(16,185,129,0.28)]"
+                                : outcome === "erro"
+                                ? "bg-red-500 border-red-300/70 text-white hover:bg-red-400 shadow-[0_1px_4px_rgba(239,68,68,0.28)]"
+                                : outcome === "nao_sei"
+                                ? "bg-amber-400 border-amber-200/80 text-amber-950 hover:bg-amber-300 shadow-[0_1px_4px_rgba(251,191,36,0.28)]"
+                                : "bg-white/[0.03] border-dashed border-slate-500/75 text-slate-300 hover:bg-white/[0.08] hover:border-slate-300 hover:text-white";
+
+                              const statusText = anulada
+                                ? "Anulada"
+                                : outcome === "acerto"
+                                ? `Acerto${userLetter ? ` (${userLetter})` : ""}`
+                                : outcome === "nao_sei"
+                                ? "Não soube responder"
+                                : outcome === "erro"
+                                ? `Erro${userLetter ? ` (${userLetter}` : ""}${
+                                    gabLetter && gabLetter !== userLetter
+                                      ? ` → Gab. ${gabLetter}`
+                                      : ""
+                                  }${userLetter ? ")" : ""}`
+                                : isNextUp
+                                ? "Pendente · Próxima"
+                                : "Pendente";
+
+                              return (
+                                <button
+                                  key={q.id}
+                                  type="button"
+                                  onClick={() => onStartSimulado(selectedBook.questions, qi)}
+                                  onMouseEnter={() => setHoveredQuestionIdx(qi)}
+                                  onMouseLeave={() =>
+                                    setHoveredQuestionIdx((prev) => (prev === qi ? null : prev))
+                                  }
+                                  onFocus={() => setHoveredQuestionIdx(qi)}
+                                  onBlur={() =>
+                                    setHoveredQuestionIdx((prev) => (prev === qi ? null : prev))
+                                  }
+                                  title={`Questão ${rawNum} · ${col.disciplina} · ${statusText}`}
+                                  aria-label={`Questão ${rawNum}, ${col.disciplina}, ${statusText}`}
+                                  className={`w-8 h-8 sm:w-[34px] sm:h-[34px] rounded-full border font-mono text-[11px] font-semibold tabular-nums flex items-center justify-center transition-all duration-150 hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#181818] ${bubbleCls} ${
+                                    isNextUp
+                                      ? "ring-2 ring-blue-400 ring-offset-2 ring-offset-[#181818]"
+                                      : ""
+                                  }`}
+                                >
+                                  {anulada ? (
+                                    <span
+                                      className="relative inline-flex items-center justify-center"
+                                      aria-hidden="true"
+                                    >
+                                      <Lock size={13} className="text-slate-300" />
+                                      <X
+                                        size={10}
+                                        strokeWidth={3}
+                                        className="absolute -bottom-1 -right-1.5 text-red-400 bg-[#181818] rounded-full p-[0.5px]"
+                                      />
+                                    </span>
+                                  ) : (
+                                    paddedNum
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Barra inferior viva: legenda discreta ou prévia instantânea da questão em foco */}
+                  {hoveredQ && hoveredQuestionIdx !== null ? (
+                    (() => {
+                      const rawNum =
+                        hoveredQ.Ordem ?? hoveredQ.ordem ?? String(hoveredQuestionIdx + 1);
+                      const disc = getDisciplinaName(hoveredQ);
+                      const snippet = getQuestionSnippet(hoveredQ);
+                      const outcome = getAnswerOutcome(userAnswers[String(hoveredQ.id)]);
+                      const anulada = isQuestaoAnulada(hoveredQ);
+                      const statusLabel = anulada
+                        ? "Anulada"
+                        : outcome === "acerto"
+                        ? "Acerto"
+                        : outcome === "nao_sei"
+                        ? "Não soube responder"
+                        : outcome === "erro"
+                        ? "Erro"
+                        : "Pendente";
+                      const statusCls = anulada
+                        ? "text-slate-300"
+                        : outcome === "acerto"
+                        ? "text-emerald-400"
+                        : outcome === "nao_sei"
+                        ? "text-amber-300"
+                        : outcome === "erro"
+                        ? "text-red-400"
+                        : "text-slate-400";
+
+                      return (
+                        <div className="pt-3 border-t border-white/[0.06] flex items-center gap-2 text-xs text-slate-300 min-w-0">
+                          <span className="font-mono text-blue-400 shrink-0 tabular-nums">
+                            Q.{String(rawNum).padStart(2, "0")}
                           </span>
-                        ) : selectedBookDisciplines.length > 1 ? (
-                          <span className="text-[10px] text-slate-500 group-hover:text-slate-300 truncate transition-colors">
+                          <span className="text-slate-500 shrink-0" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className={`font-medium shrink-0 ${statusCls}`}>
+                            {statusLabel}
+                          </span>
+                          <span className="text-slate-500 shrink-0" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="text-slate-300 font-medium shrink-0 max-w-[180px] truncate">
                             {disc}
                           </span>
-                        ) : (
-                          <span className="text-[10.5px] font-mono text-slate-600 group-hover:text-blue-400 transition-colors">
+                          <span className="text-slate-500 shrink-0" aria-hidden="true">
                             —
                           </span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Barra inferior viva: legenda discreta ou prévia instantânea da questão em foco */}
-              {(() => {
-                const hoveredQ =
-                  hoveredQuestionIdx !== null ? selectedBook.questions[hoveredQuestionIdx] : undefined;
-                if (hoveredQ && hoveredQuestionIdx !== null) {
-                  const rawNum =
-                    hoveredQ.Ordem ?? hoveredQ.ordem ?? String(hoveredQuestionIdx + 1);
-                  const disc = getDisciplinaName(hoveredQ);
-                  const snippet = getQuestionSnippet(hoveredQ);
-                  return (
-                    <div className="pt-3 border-t border-white/[0.06] flex items-center gap-2 text-xs text-slate-300 min-w-0">
-                      <span className="font-mono text-blue-400 shrink-0 tabular-nums">
-                        Q.{String(rawNum).padStart(2, "0")}
+                          <span className="text-slate-400 truncate">{snippet}</span>
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-400">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="w-3 h-3 rounded-full bg-emerald-500 border border-emerald-300/70 inline-block"
+                        />
+                        <span>Acerto</span>
                       </span>
-                      <span className="text-slate-500 shrink-0" aria-hidden="true">
-                        ·
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="w-3 h-3 rounded-full bg-red-500 border border-red-300/70 inline-block"
+                        />
+                        <span>Erro</span>
                       </span>
-                      <span className="text-slate-300 font-medium shrink-0 max-w-[180px] truncate">
-                        {disc}
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="w-3 h-3 rounded-full bg-amber-400 border border-amber-200/80 inline-block"
+                        />
+                        <span>Não soube</span>
                       </span>
-                      <span className="text-slate-500 shrink-0" aria-hidden="true">
-                        —
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="w-3 h-3 rounded-full bg-white/[0.03] border border-dashed border-slate-500/80 inline-block"
+                        />
+                        <span>Pendente</span>
                       </span>
-                      <span className="text-slate-400 truncate">{snippet}</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="w-3 h-3 rounded-full bg-white/[0.03] border border-dashed border-slate-500/80 ring-2 ring-blue-400 ring-offset-1 ring-offset-[#202020] inline-block"
+                        />
+                        <span>Próxima</span>
+                      </span>
+                      {totalAnnulledInBook && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            aria-hidden="true"
+                            className="w-4 h-4 rounded-full bg-slate-800/75 border border-dashed border-slate-500/80 inline-flex items-center justify-center relative"
+                          >
+                            <Lock size={9} className="text-slate-300" />
+                            <X
+                              size={7}
+                              strokeWidth={3}
+                              className="absolute -bottom-0.5 -right-0.5 text-red-400 bg-[#202020] rounded-full"
+                            />
+                          </span>
+                          <span>Anulada</span>
+                        </span>
+                      )}
+                      <span className="text-slate-500">
+                        Passe o mouse sobre uma bolinha para ver a prévia
+                      </span>
                     </div>
-                  );
-                }
-                return (
-                  <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
-                    <span className="inline-flex items-center gap-1.5">
-                      <PlayCircle size={11} className="text-blue-400" />
-                      <span>Próxima da fila</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <Check size={11} className="text-emerald-400" />
-                      <span>Acerto</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <X size={11} className="text-rose-400" />
-                      <span>Erro (sua → gabarito)</span>
-                    </span>
-                    <span className="text-slate-500">
-                      Passe o mouse sobre um número para ver a prévia da questão
-                    </span>
-                  </div>
-                );
-              })()}
-            </>
+                  )}
+                </>
+              );
+            })()
           ) : (
             /* ── Lista Legível (Estilo Notion, sem truncamento apertado) ── */
             <div className="rounded-xl border border-white/[0.07] bg-[#181818] divide-y divide-white/[0.06] overflow-hidden">
               {filteredDetailQuestions.map(({ q, qi }) => {
                 const ans = userAnswers[String(q.id)];
-                const bloqueioStatus = getQuestaoStatusBloqueio(q);
-                const bloqueioMeta = bloqueioStatus ? getQuestaoBloqueioMeta(bloqueioStatus) : null;
-                const isNextUp = qi === nextUnansweredIdx && !bloqueioStatus && !ans;
+                const outcome = getAnswerOutcome(ans);
+                const anulada = isQuestaoAnulada(q);
+                const isNextUp = qi === nextUnansweredIdx && !anulada && !outcome;
                 const ordemNum = q.Ordem ?? q.ordem;
                 const rawNum =
                   ordemNum !== undefined && ordemNum !== null && String(ordemNum).trim() !== ""
@@ -1579,15 +1914,17 @@ export default function SimuladosTab({
                 const rawGab = q.respostaCorreta || q.Gabarito || "";
                 const gabLetter = rawGab ? String(rawGab).trim().charAt(0).toUpperCase() : "";
 
-                const badgeCls = bloqueioMeta
-                  ? bloqueioMeta.badgeClass
-                  : ans
-                  ? ans.isCorrect
-                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                    : "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                const badgeCls = anulada
+                  ? "bg-slate-800/75 text-slate-300 border-dashed border-slate-500/80"
+                  : outcome === "acerto"
+                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                  : outcome === "nao_sei"
+                  ? "bg-amber-400/20 text-amber-300 border-amber-400/45"
+                  : outcome === "erro"
+                  ? "bg-red-500/15 text-red-300 border-red-500/30"
                   : isNextUp
-                  ? "bg-blue-600 text-white border-blue-400"
-                  : "bg-[#222222] text-slate-300 border-white/[0.08] group-hover:border-blue-400/40 group-hover:text-white";
+                  ? "bg-blue-600/25 text-blue-200 border-dashed border-blue-400"
+                  : "bg-white/[0.03] text-slate-300 border-dashed border-slate-500/70 group-hover:border-slate-300 group-hover:text-white";
 
                 return (
                   <button
@@ -1599,9 +1936,20 @@ export default function SimuladosTab({
                     }`}
                   >
                     <span
-                      className={`w-8 h-8 rounded-lg border font-mono text-xs font-medium tabular-nums flex items-center justify-center shrink-0 transition-colors ${badgeCls}`}
+                      className={`w-8 h-8 rounded-full border font-mono text-xs font-medium tabular-nums flex items-center justify-center shrink-0 transition-colors ${badgeCls}`}
                     >
-                      {paddedNum}
+                      {anulada ? (
+                        <span className="relative inline-flex items-center justify-center" aria-hidden="true">
+                          <Lock size={13} className="text-slate-300" />
+                          <X
+                            size={10}
+                            strokeWidth={3}
+                            className="absolute -bottom-1 -right-1.5 text-red-400 bg-[#181818] rounded-full p-[0.5px]"
+                          />
+                        </span>
+                      ) : (
+                        paddedNum
+                      )}
                     </span>
 
                     <div className="min-w-0 flex-1 space-y-0.5">
@@ -1614,28 +1962,29 @@ export default function SimuladosTab({
                     </div>
 
                     <div className="shrink-0 flex items-center gap-2.5 text-xs tabular-nums">
-                      {bloqueioMeta ? (
-                        <span className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md ${bloqueioMeta.badgeClass}`}>
-                          <Ban size={11} />
-                          <span className="hidden sm:inline">{bloqueioMeta.label}</span>
+                      {anulada ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-300">
+                          <span className="hidden sm:inline">Anulada</span>
                         </span>
-                      ) : ans ? (
-                        ans.isCorrect ? (
-                          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-emerald-300">
-                            <span>Resp. {userLetter || "✓"}</span>
-                            <Check size={13} className="text-emerald-400" />
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono">
-                            <span className="text-rose-300">Marcou {userLetter || "✗"}</span>
-                            {gabLetter && gabLetter !== userLetter && (
-                              <span className="hidden sm:inline text-emerald-300">
-                                · Gab. {gabLetter}
-                              </span>
-                            )}
-                            <X size={13} className="text-rose-400" />
-                          </span>
-                        )
+                      ) : outcome === "acerto" ? (
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-emerald-300">
+                          <span>Resp. {userLetter || "✓"}</span>
+                          <Check size={13} className="text-emerald-400" />
+                        </span>
+                      ) : outcome === "nao_sei" ? (
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-amber-300 font-medium">
+                          <span>Não soube</span>
+                        </span>
+                      ) : outcome === "erro" ? (
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-mono">
+                          <span className="text-red-300">Marcou {userLetter || "✗"}</span>
+                          {gabLetter && gabLetter !== userLetter && (
+                            <span className="hidden sm:inline text-emerald-300">
+                              · Gab. {gabLetter}
+                            </span>
+                          )}
+                          <X size={13} className="text-red-400" />
+                        </span>
                       ) : isNextUp ? (
                         <span className="text-[11px] font-medium text-blue-400">
                           Próxima

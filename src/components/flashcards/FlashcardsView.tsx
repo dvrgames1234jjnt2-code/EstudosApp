@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import {
   PanelLeft,
   X,
@@ -18,6 +19,7 @@ import {
   MoreHorizontal,
   GitFork,
   Layers,
+  Building2,
 } from 'lucide-react';
 import {
   DeckRecord,
@@ -823,6 +825,15 @@ export default function FlashcardsView() {
               <span className="sm:hidden">3D</span>
             </button>
           </div>
+
+          <Link
+            href="/hotel"
+            title="Abrir Hotel dos Flashcards"
+            className="h-8 px-2.5 rounded-lg border border-amber-400/25 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-medium text-amber-200 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+          >
+            <Building2 size={13} className="text-amber-300" />
+            <span>Hotel</span>
+          </Link>
 
           <div aria-hidden="true" className="hidden sm:block h-5 w-px bg-white/[0.08] shrink-0" />
 
