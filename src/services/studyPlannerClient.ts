@@ -884,9 +884,14 @@ export async function apiStartNextPlanRound(
 
 export async function apiCreateActivityRecord(
   userId: string | null | undefined,
-  activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>
+  activity: Omit<StudyActivityRecord, 'id' | 'createdAt'>,
+  options?: { markTopicCompleted?: boolean }
 ): Promise<StudyPlannerBundle> {
-  return postPlannerAction(userId, { action: 'createActivityRecord', activity });
+  return postPlannerAction(userId, {
+    action: 'createActivityRecord',
+    activity,
+    markTopicCompleted: Boolean(options?.markTopicCompleted),
+  });
 }
 
 export async function apiUpdateActivityRecord(

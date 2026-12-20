@@ -3164,113 +3164,154 @@ export default function BancoPage() {
           />
           <aside
             aria-label="Navegação principal mobile"
-            className="relative z-10 w-60 max-w-[82vw] h-full bg-[#16171b] border-r border-white/[0.08] shadow-2xl flex flex-col select-none"
+            className="relative z-10 w-64 max-w-[84vw] h-full bg-[#14161B] border-r border-white/[0.08] shadow-2xl flex flex-col select-none"
           >
-            <div className="h-12 px-3 flex items-center justify-between border-b border-white/[0.06] shrink-0">
-              <div className="flex items-center gap-2">
-                <div className="w-6 h-6 bg-blue-600 rounded-lg flex items-center justify-center shrink-0">
-                  <GraduationCap size={13} className="text-white" />
+            <div className="h-14 px-4 flex items-center justify-between border-b border-white/[0.07] shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 bg-blue-600 rounded-lg flex items-center justify-center shrink-0">
+                  <GraduationCap size={14} className="text-white" />
                 </div>
-                <span className="text-xs font-medium text-white tracking-tight">
-                  Navegação
+                <span className="text-sm font-semibold text-[#F1F5F9] tracking-tight">
+                  Menu
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setNavMenuOpen(false)}
                 aria-label="Fechar menu"
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9AA5B4] hover:text-white hover:bg-white/[0.07] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
 
-            <nav className="flex flex-col gap-0.5 p-2 flex-1 overflow-y-auto no-scrollbar">
-              {navTabs.map((tab) => {
-                const Icon = tab.icon;
-                const isSelected = effectiveTab === tab.id;
-                const isDisabled = tab.id === "resolver" && !selectedQuestion;
+            <nav className="flex flex-col gap-4 p-3 flex-1 overflow-y-auto no-scrollbar">
+              {(
+                [
+                  {
+                    label: "Estudo",
+                    ids: ["planejamento", "resolver", "simulados"] as ActiveTab[],
+                  },
+                  {
+                    label: "Biblioteca",
+                    ids: ["notion", "cadernos"] as ActiveTab[],
+                  },
+                  ...(isAdmin
+                    ? [
+                        {
+                          label: "Gestão",
+                          ids: ["flashcards", "verificador", "admin"] as ActiveTab[],
+                        },
+                      ]
+                    : []),
+                ]
+              ).map((group, groupIdx) => {
+                const items = group.ids
+                  .map((id) => navTabs.find((t) => t.id === id))
+                  .filter((t): t is NonNullable<typeof t> => Boolean(t));
+                if (items.length === 0) return null;
 
                 return (
-                  <Fragment key={tab.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isDisabled) return;
-                        if (!isAdmin && ADMIN_ONLY_TABS.includes(tab.id)) return;
-                        setActiveTab(tab.id);
-                        setNavMenuOpen(false);
-                      }}
-                      disabled={isDisabled}
-                      aria-current={isSelected ? "page" : undefined}
-                      className={`group/item h-8 px-2.5 rounded-lg flex items-center gap-2 transition-colors disabled:opacity-30 disabled:cursor-not-allowed shrink-0 whitespace-nowrap ${
-                        isSelected
-                          ? "bg-blue-500/15 text-blue-200 border border-blue-400/25"
-                          : "text-slate-300 hover:text-white hover:bg-white/[0.05] border border-transparent"
-                      }`}
-                    >
-                      <Icon
-                        size={14}
-                        className={`shrink-0 transition-colors ${
-                          isSelected
-                            ? "text-blue-400"
-                            : "text-slate-400 group-hover/item:text-slate-100"
-                        }`}
-                      />
-                      <span className="flex items-center justify-between flex-1 min-w-0">
-                        <span className="text-xs font-normal truncate">{tab.label}</span>
-                        {tab.count !== undefined && (
-                          <span
-                            className={`ml-1.5 text-[10px] tabular-nums shrink-0 ${
-                              isSelected ? "text-blue-300" : "text-slate-500"
+                  <div
+                    key={group.label}
+                    className={groupIdx > 0 ? "pt-3 border-t border-white/[0.06] space-y-1" : "space-y-1"}
+                  >
+                    <p className="px-2.5 pb-1 text-[11px] font-medium text-[#7E8999]">
+                      {group.label}
+                    </p>
+                    {items.map((tab) => {
+                      const Icon = tab.icon;
+                      const isSelected = effectiveTab === tab.id;
+                      const isDisabled = tab.id === "resolver" && !selectedQuestion;
+
+                      return (
+                        <Fragment key={tab.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isDisabled) return;
+                              if (!isAdmin && ADMIN_ONLY_TABS.includes(tab.id)) return;
+                              setActiveTab(tab.id);
+                              setNavMenuOpen(false);
+                            }}
+                            disabled={isDisabled}
+                            aria-current={isSelected ? "page" : undefined}
+                            className={`group/item w-full h-9 px-2.5 rounded-lg flex items-center gap-2.5 transition-colors disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 ${
+                              isSelected
+                                ? "bg-[#232730] text-[#F1F5F9] font-medium"
+                                : "text-[#A9B4C2] hover:text-[#F1F5F9] hover:bg-white/[0.05]"
                             }`}
                           >
-                            {tab.count}
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                    {tab.id === "planejamento" && (
-                      <div className="ml-3 pl-2.5 border-l border-white/[0.08] flex flex-col gap-0.5 my-0.5">
-                        {(
-                          [
-                            { id: "bench", label: "Bancada" },
-                            { id: "trail", label: "Trilha" },
-                            { id: "execute", label: "Atividades" },
-                            { id: "timer", label: "Cronômetro" },
-                          ] as const
-                        ).map((sub) => {
-                          const subActive =
-                            effectiveTab === "planejamento" && plannerSubTab === sub.id;
-                          return (
-                            <button
-                              key={sub.id}
-                              type="button"
-                              onClick={() => {
-                                setActiveTab("planejamento");
-                                setPlannerSubTab(sub.id);
-                                setNavMenuOpen(false);
-                              }}
-                              className={`h-7 px-2 rounded-md text-left text-[11px] flex items-center justify-between transition-colors ${
-                                subActive
-                                  ? "bg-blue-600/25 text-blue-200 font-medium"
-                                  : "text-slate-400 hover:text-white hover:bg-white/[0.04]"
+                            <Icon
+                              size={15}
+                              strokeWidth={1.75}
+                              className={`shrink-0 transition-colors ${
+                                isSelected
+                                  ? "text-blue-400"
+                                  : "text-[#7E8999] group-hover/item:text-[#CBD5E1]"
                               }`}
-                            >
-                              <span>{sub.label}</span>
-                              {sub.id === "timer" && activeTimer && (
+                            />
+                            <span className="flex items-center justify-between flex-1 min-w-0">
+                              <span className="text-[13px] truncate">{tab.label}</span>
+                              {tab.count !== undefined && (
                                 <span
-                                  className={`w-1.5 h-1.5 rounded-full ${
-                                    activeTimer.isPaused ? "bg-amber-400" : "bg-emerald-400 animate-pulse"
+                                  className={`ml-2 text-[11px] tabular-nums shrink-0 ${
+                                    isSelected ? "text-[#CBD5E1]" : "text-[#7E8999]"
                                   }`}
-                                />
+                                >
+                                  {tab.count}
+                                </span>
                               )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </Fragment>
+                            </span>
+                          </button>
+
+                          {tab.id === "planejamento" && (
+                            <div className="ml-4 pl-2.5 border-l border-white/[0.08] flex flex-col gap-0.5 my-1">
+                              {(
+                                [
+                                  { id: "bench", label: "Bancada" },
+                                  { id: "trail", label: "Trilha" },
+                                  { id: "execute", label: "Atividades" },
+                                  { id: "timer", label: "Cronômetro" },
+                                ] as const
+                              ).map((sub) => {
+                                const subActive =
+                                  effectiveTab === "planejamento" && plannerSubTab === sub.id;
+                                return (
+                                  <button
+                                    key={sub.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setActiveTab("planejamento");
+                                      setPlannerSubTab(sub.id);
+                                      setNavMenuOpen(false);
+                                    }}
+                                    aria-current={subActive ? "page" : undefined}
+                                    className={`h-8 px-2.5 rounded-lg text-left text-xs flex items-center justify-between transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 ${
+                                      subActive
+                                        ? "bg-white/[0.07] text-[#F1F5F9] font-medium"
+                                        : "text-[#8E99A8] hover:text-[#F1F5F9] hover:bg-white/[0.04]"
+                                    }`}
+                                  >
+                                    <span className="truncate">{sub.label}</span>
+                                    {sub.id === "timer" && activeTimer && (
+                                      <span
+                                        className={`text-[10px] font-medium shrink-0 ${
+                                          activeTimer.isPaused ? "text-amber-300" : "text-emerald-300"
+                                        }`}
+                                      >
+                                        {activeTimer.isPaused ? "Pausa" : "Ativo"}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </div>
                 );
               })}
             </nav>
@@ -3280,124 +3321,174 @@ export default function BancoPage() {
 
       {/* Workspace Body */}
       <div className="flex flex-1 w-full min-w-0 relative">
-        {/* Barra Lateral Compacta Sempre Visível (Desktop) */}
+        {/* Barra Lateral Principal (Desktop) — agrupada, fosca e alinhada */}
         <aside
           aria-label="Navegação principal"
-          className={`hidden md:flex shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] bg-[#16171b] border-r border-white/[0.06] flex-col select-none transition-[width] duration-200 ${
-            sidebarSlim ? "w-[46px]" : "w-[152px]"
+          className={`hidden md:flex shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] bg-[#14161B] border-r border-white/[0.07] flex-col select-none transition-[width] duration-200 ${
+            sidebarSlim ? "w-[54px]" : "w-[180px]"
           }`}
         >
-          <nav className="flex flex-col gap-0.5 p-1.5 flex-1 overflow-y-auto no-scrollbar">
-            {navTabs.map((tab) => {
-              const Icon = tab.icon;
-              const isSelected = effectiveTab === tab.id;
-              const isDisabled = tab.id === "resolver" && !selectedQuestion;
+          <nav className="flex flex-col gap-3 p-2 flex-1 overflow-y-auto no-scrollbar">
+            {(
+              [
+                {
+                  label: "Estudo",
+                  ids: ["planejamento", "resolver", "simulados"] as ActiveTab[],
+                },
+                {
+                  label: "Biblioteca",
+                  ids: ["notion", "cadernos"] as ActiveTab[],
+                },
+                ...(isAdmin
+                  ? [
+                      {
+                        label: "Gestão",
+                        ids: ["flashcards", "verificador", "admin"] as ActiveTab[],
+                      },
+                    ]
+                  : []),
+              ]
+            ).map((group, groupIdx) => {
+              const items = group.ids
+                .map((id) => navTabs.find((t) => t.id === id))
+                .filter((t): t is NonNullable<typeof t> => Boolean(t));
+              if (items.length === 0) return null;
 
               return (
-                <Fragment key={tab.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isDisabled) return;
-                      if (!isAdmin && ADMIN_ONLY_TABS.includes(tab.id)) return;
-                      setActiveTab(tab.id);
-                    }}
-                    disabled={isDisabled}
-                    title={sidebarSlim ? tab.label : undefined}
-                    aria-current={isSelected ? "page" : undefined}
-                    className={`group/item h-7.5 rounded-lg flex items-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed shrink-0 whitespace-nowrap ${
-                      sidebarSlim ? "justify-center px-0" : "px-2 gap-1.5"
-                    } ${
-                      isSelected
-                        ? "bg-blue-500/15 text-blue-200 border border-blue-400/25"
-                        : "text-slate-300 hover:text-white hover:bg-white/[0.05] border border-transparent"
-                    }`}
-                  >
-                    <Icon
-                      size={13.5}
-                      className={`shrink-0 transition-colors ${
-                        isSelected
-                          ? "text-blue-400"
-                          : "text-slate-400 group-hover/item:text-slate-100"
-                      }`}
-                    />
-                    {!sidebarSlim && (
-                      <span className="flex items-center justify-between flex-1 min-w-0">
-                        <span className="text-[11.5px] font-normal truncate">{tab.label}</span>
-                        {tab.count !== undefined && (
-                          <span
-                            className={`ml-1 text-[9.5px] tabular-nums shrink-0 ${
-                              isSelected ? "text-blue-300" : "text-slate-500"
-                            }`}
-                          >
-                            {tab.count}
-                          </span>
-                        )}
-                        {tab.badge && (
-                          <span className="ml-1 text-[8px] text-blue-400 shrink-0">
-                            {tab.badge}
-                          </span>
-                        )}
-                      </span>
-                    )}
-                  </button>
-
-                  {tab.id === "planejamento" && !sidebarSlim && (
-                    <div className="ml-2.5 pl-2 border-l border-white/[0.07] flex flex-col gap-0.5 my-0.5">
-                      {(
-                        [
-                          { id: "bench", label: "Bancada" },
-                          { id: "trail", label: "Trilha" },
-                          { id: "execute", label: "Atividades" },
-                          { id: "timer", label: "Cronômetro" },
-                        ] as const
-                      ).map((sub) => {
-                        const subActive =
-                          effectiveTab === "planejamento" && plannerSubTab === sub.id;
-                        return (
-                          <button
-                            key={sub.id}
-                            type="button"
-                            onClick={() => {
-                              setActiveTab("planejamento");
-                              setPlannerSubTab(sub.id);
-                            }}
-                            className={`h-[26px] px-1.5 rounded-md text-left text-[10.5px] flex items-center justify-between transition-colors ${
-                              subActive
-                                ? "bg-blue-600/25 text-blue-200 font-medium"
-                                : "text-slate-400 hover:text-white hover:bg-white/[0.04]"
-                            }`}
-                          >
-                            <span className="truncate">{sub.label}</span>
-                            {sub.id === "timer" && activeTimer && (
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                  activeTimer.isPaused ? "bg-amber-400" : "bg-emerald-400 animate-pulse"
-                                }`}
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
+                <div
+                  key={group.label}
+                  className={
+                    groupIdx > 0
+                      ? "pt-2.5 border-t border-white/[0.07] space-y-0.5"
+                      : "space-y-0.5"
+                  }
+                >
+                  {!sidebarSlim && (
+                    <p className="px-2 pb-1 text-[11px] font-medium text-[#7E8999]">
+                      {group.label}
+                    </p>
                   )}
-                </Fragment>
+
+                  {items.map((tab) => {
+                    const Icon = tab.icon;
+                    const isSelected = effectiveTab === tab.id;
+                    const isDisabled = tab.id === "resolver" && !selectedQuestion;
+
+                    return (
+                      <Fragment key={tab.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isDisabled) return;
+                            if (!isAdmin && ADMIN_ONLY_TABS.includes(tab.id)) return;
+                            setActiveTab(tab.id);
+                          }}
+                          disabled={isDisabled}
+                          title={sidebarSlim ? tab.label : undefined}
+                          aria-label={sidebarSlim ? tab.label : undefined}
+                          aria-current={isSelected ? "page" : undefined}
+                          className={`group/item w-full h-8 rounded-lg flex items-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed shrink-0 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 ${
+                            sidebarSlim ? "justify-center px-0" : "px-2 gap-2"
+                          } ${
+                            isSelected
+                              ? "bg-[#232730] text-[#F1F5F9] font-medium"
+                              : "text-[#A9B4C2] hover:text-[#F1F5F9] hover:bg-white/[0.05]"
+                          }`}
+                        >
+                          <Icon
+                            size={15}
+                            strokeWidth={1.75}
+                            className={`shrink-0 transition-colors ${
+                              isSelected
+                                ? "text-blue-400"
+                                : "text-[#7E8999] group-hover/item:text-[#CBD5E1]"
+                            }`}
+                          />
+                          {!sidebarSlim && (
+                            <span className="flex items-center justify-between flex-1 min-w-0">
+                              <span className="text-[12.5px] truncate">{tab.label}</span>
+                              {tab.count !== undefined && (
+                                <span
+                                  className={`ml-1.5 text-[11px] tabular-nums shrink-0 ${
+                                    isSelected ? "text-[#CBD5E1]" : "text-[#7E8999]"
+                                  }`}
+                                >
+                                  {tab.count}
+                                </span>
+                              )}
+                              {tab.badge && (
+                                <span className="ml-1.5 text-[10px] font-medium text-blue-400 shrink-0" aria-label="Questão ativa">
+                                  Ativa
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </button>
+
+                        {tab.id === "planejamento" && !sidebarSlim && (
+                          <div className="ml-3.5 pl-2 border-l border-white/[0.08] flex flex-col gap-0.5 my-1">
+                            {(
+                              [
+                                { id: "bench", label: "Bancada" },
+                                { id: "trail", label: "Trilha" },
+                                { id: "execute", label: "Atividades" },
+                                { id: "timer", label: "Cronômetro" },
+                              ] as const
+                            ).map((sub) => {
+                              const subActive =
+                                effectiveTab === "planejamento" && plannerSubTab === sub.id;
+                              return (
+                                <button
+                                  key={sub.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveTab("planejamento");
+                                    setPlannerSubTab(sub.id);
+                                  }}
+                                  aria-current={subActive ? "page" : undefined}
+                                  className={`h-7 px-2 rounded-md text-left text-[11.5px] flex items-center justify-between transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 ${
+                                    subActive
+                                      ? "bg-white/[0.07] text-[#F1F5F9] font-medium"
+                                      : "text-[#8E99A8] hover:text-[#F1F5F9] hover:bg-white/[0.04]"
+                                  }`}
+                                >
+                                  <span className="truncate">{sub.label}</span>
+                                  {sub.id === "timer" && activeTimer && (
+                                    <span
+                                      className={`text-[10px] font-medium shrink-0 ${
+                                        activeTimer.isPaused ? "text-amber-300" : "text-emerald-300"
+                                      }`}
+                                    >
+                                      {activeTimer.isPaused ? "Pausa" : "Ativo"}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </div>
               );
             })}
           </nav>
 
-          <div className="p-1.5 border-t border-white/[0.05] shrink-0">
+          <div className="p-2 border-t border-white/[0.07] shrink-0">
             <button
               type="button"
               onClick={() => setSidebarSlim((v) => !v)}
-              title={sidebarSlim ? "Expandir barra lateral" : "Recolher para ícones"}
-              className="w-full h-7 rounded-md text-[10.5px] text-slate-400 hover:text-white hover:bg-white/[0.05] flex items-center justify-center gap-1 transition-colors"
+              aria-expanded={!sidebarSlim}
+              aria-label={sidebarSlim ? "Expandir barra lateral" : "Compactar barra lateral"}
+              title={sidebarSlim ? "Expandir barra lateral" : "Compactar para ícones"}
+              className="w-full h-8 rounded-lg text-[11.5px] text-[#9AA5B4] hover:text-[#F1F5F9] hover:bg-white/[0.06] flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
             >
               {sidebarSlim ? (
-                <ChevronRight size={13} />
+                <ChevronRight size={14} />
               ) : (
                 <>
-                  <ChevronLeft size={13} />
+                  <ChevronLeft size={14} />
                   <span>Compactar</span>
                 </>
               )}

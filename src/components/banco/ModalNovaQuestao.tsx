@@ -226,9 +226,10 @@ export function ModalNovaQuestao({
                 className="w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
               >
                 <option value="Ativa">Ativa</option>
-                <option value="Arquivada">Arquivada</option>
-                <option value="Anulada">Anulada</option>
+                <option value="Desatualizada">Desatualizada</option>
                 <option value="Inativa">Inativa</option>
+                <option value="Anulada">Anulada</option>
+                <option value="Arquivada">Arquivada</option>
               </select>
             </div>
           </div>

@@ -70,8 +70,15 @@ interface Analise {
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-const STATUS_VALIDOS = ["Ativa", "Arquivada", "Anulada", "Inativa"];
+const STATUS_VALIDOS = ["Ativa", "Arquivada", "Anulada", "Inativa", "Desatualizada"];
 const DIFICULDADES_VALIDAS = ["Fácil", "Média", "Difícil", "Ultrahard"];
+
+function normalizeImportStatus(raw?: unknown): string {
+  const s = String(raw ?? "").trim();
+  if (!s) return "Ativa";
+  const matched = STATUS_VALIDOS.find((v) => v.toLowerCase() === s.toLowerCase());
+  return matched || s;
+}
 
 function parseOrganizacaoPath(raw: unknown): string[] | undefined {
   if (Array.isArray(raw)) {
@@ -174,7 +181,7 @@ function normalizarInput(item: Record<string, any>): QuestaoInput {
     Idtec: rawIdtec ? String(rawIdtec).trim() : undefined,
     link: rawLink ? String(rawLink).trim() : undefined,
     Dificuldade: normalizeDifficultyLabel(rawDificuldade),
-    Status: item.Status || item.status || "Ativa",
+    Status: normalizeImportStatus(item.Status ?? item.status),
     Duvida: Boolean(item.Duvida ?? item.duvida ?? false),
     "Texto de apoio": rawTextoApoio !== undefined && String(rawTextoApoio).trim() !== "" ? String(rawTextoApoio) : undefined,
     Enunciado: enunciado,

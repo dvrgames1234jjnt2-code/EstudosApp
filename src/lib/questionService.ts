@@ -216,11 +216,54 @@ export function sortQuestoesByOrdem<T extends Partial<BancoQuestion> & Record<st
   return [...list].sort(compareQuestoesByOrdem);
 }
 
-export function isQuestaoAnulada(q?: { status?: unknown; Status?: unknown } | null): boolean {
-  if (!q) return false;
+export type QuestaoBloqueioStatus = 'anulada' | 'desatualizada' | 'inativa';
+
+export function getQuestaoStatusBloqueio(
+  q?: { status?: unknown; Status?: unknown } | null
+): QuestaoBloqueioStatus | null {
+  if (!q) return null;
   const raw = String(q.status ?? q.Status ?? '').trim().toLowerCase();
-  if (!raw) return false;
-  return raw === 'anulada' || raw === 'anulado' || raw.includes('anulad');
+  if (!raw) return null;
+  if (raw === 'anulada' || raw === 'anulado' || raw.includes('anulad')) return 'anulada';
+  if (raw === 'desatualizada' || raw === 'desatualizado' || raw.includes('desatualiz')) return 'desatualizada';
+  if (raw === 'inativa' || raw === 'inativo' || raw.includes('inativ')) return 'inativa';
+  return null;
+}
+
+export function isQuestaoBloqueada(q?: { status?: unknown; Status?: unknown } | null): boolean {
+  return getQuestaoStatusBloqueio(q) !== null;
+}
+
+export function getQuestaoBloqueioMeta(status: QuestaoBloqueioStatus) {
+  if (status === 'desatualizada') {
+    return {
+      label: 'Desatualizada',
+      shortLabel: 'Desatualizada',
+      badgeClass: 'bg-amber-500/[0.12] text-amber-200 border border-amber-500/25',
+      panelClass: 'bg-amber-500/[0.06] border border-amber-500/25 text-amber-200',
+      description: 'Esta questão está desatualizada e bloqueada para novas respostas. Você pode consultar apenas o gabarito anterior.',
+    };
+  }
+  if (status === 'inativa') {
+    return {
+      label: 'Inativa',
+      shortLabel: 'Inativa',
+      badgeClass: 'bg-zinc-500/[0.16] text-slate-300 border border-white/[0.12]',
+      panelClass: 'bg-white/[0.04] border border-white/[0.12] text-slate-300',
+      description: 'Esta questão está inativa e bloqueada para novas respostas. Você pode consultar apenas o gabarito anterior.',
+    };
+  }
+  return {
+    label: 'Anulada',
+    shortLabel: 'Anulada',
+    badgeClass: 'bg-rose-500/[0.12] text-rose-200 border border-rose-500/25',
+    panelClass: 'bg-rose-500/[0.06] border border-rose-500/25 text-rose-200',
+    description: 'Esta questão foi anulada e bloqueada para novas respostas. Você pode consultar apenas o gabarito anterior.',
+  };
+}
+
+export function isQuestaoAnulada(q?: { status?: unknown; Status?: unknown } | null): boolean {
+  return getQuestaoStatusBloqueio(q) === 'anulada';
 }
 
 export function isQuestaoAjuste(q?: { ajuste?: unknown; Ajuste?: unknown } | null): boolean {

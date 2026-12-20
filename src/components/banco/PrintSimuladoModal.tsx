@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Printer, X, CheckCircle, Eye, EyeOff, Columns2, Square } from 'lucide-react';
 import { BancoQuestion } from './QuestionsTable';
-import { isQuestaoAnulada } from '../../lib/questionService';
+import { getQuestaoBloqueioMeta, getQuestaoStatusBloqueio } from '../../lib/questionService';
 
 interface PrintSimuladoModalProps {
   isOpen: boolean;
@@ -163,7 +163,9 @@ function buildPrintHTML(
         E: q['Alternativa E'],
       };
       const filledLetters = LETTERS.filter((l) => Boolean(alts[l] && alts[l]!.trim() !== ''));
-      const isAnulada = isQuestaoAnulada(q);
+      const bloqueioStatus = getQuestaoStatusBloqueio(q);
+      const bloqueioLabel = bloqueioStatus ? getQuestaoBloqueioMeta(bloqueioStatus).label : '';
+      const isAnulada = bloqueioStatus === 'anulada';
 
       // Alternativas curtas (ex: números, datas, 1-2 palavras) vão em linha para economizar espaço vertical
       const allShortAlts =
@@ -211,13 +213,13 @@ function buildPrintHTML(
         .map((p) => escapeHtml(String(p)));
 
       return `
-        <article class="questao${isAnulada ? ' questao-anulada' : ''}">
+        <article class="questao${bloqueioStatus ? ' questao-anulada' : ''}">
           <div class="questao-header">
             <div class="questao-title-group">
               <span class="questao-num">${String(idx + 1).padStart(2, '0')}.</span>
               ${metaParts.length > 0 ? `<span class="questao-meta">${metaParts.join(' · ')}</span>` : ''}
             </div>
-            ${isAnulada ? '<span class="questao-anulada-tag">Anulada</span>' : ''}
+            ${bloqueioLabel ? `<span class="questao-anulada-tag">${escapeHtml(bloqueioLabel)}</span>` : ''}
           </div>
           ${textoApoioHtml}
           ${q.title?.trim() ? `<div class="enunciado">${cleanPrintText(q.title)}</div>` : ''}
@@ -238,10 +240,11 @@ function buildPrintHTML(
           <div class="gabarito-grid">
             ${questions
               .map((q, idx) => {
-                const anulada = isQuestaoAnulada(q);
+                const bloqueio = getQuestaoStatusBloqueio(q);
+                const anulada = bloqueio === 'anulada';
                 const resp = anulada ? 'AN' : q.respostaCorreta || q.Gabarito || '–';
                 return `
-                  <div class="gabarito-cell${anulada ? ' gabarito-anulada' : ''}">
+                  <div class="gabarito-cell${bloqueio ? ' gabarito-anulada' : ''}">
                     <span class="gabarito-num">${String(idx + 1).padStart(2, '0')}</span>
                     <span class="gabarito-resp">${escapeHtml(resp)}</span>
                   </div>`;
@@ -884,7 +887,8 @@ export function PrintSimuladoModal({
                 E: q['Alternativa E'],
               };
               const filled = LETTERS.filter((l) => Boolean(alternativas[l] && alternativas[l]!.trim() !== ''));
-              const isAnulada = isQuestaoAnulada(q);
+              const bloqueioStatus = getQuestaoStatusBloqueio(q);
+              const bloqueioMeta = bloqueioStatus ? getQuestaoBloqueioMeta(bloqueioStatus) : null;
               const ordemVal = q.Ordem ?? q.ordem;
               const metaParts = [
                 q.materia,
@@ -904,7 +908,7 @@ export function PrintSimuladoModal({
                 <article
                   key={q.id || idx}
                   className={`break-inside-avoid border-b border-slate-200/90 pb-2 mb-2 ${
-                    isAnulada ? 'opacity-75' : ''
+                    bloqueioStatus ? 'opacity-75' : ''
                   } ${previewTextCls}`}
                 >
                   <div className="flex items-baseline justify-between gap-2 mb-0.5">
@@ -916,9 +920,9 @@ export function PrintSimuladoModal({
                         <span className="text-[9.5px] text-slate-500">{metaParts.join(' · ')}</span>
                       )}
                     </div>
-                    {isAnulada && (
+                    {bloqueioMeta && (
                       <span className="text-[9px] font-medium uppercase tracking-wider text-amber-800 border border-amber-400 px-1 rounded-sm shrink-0">
-                        Anulada
+                        {bloqueioMeta.label}
                       </span>
                     )}
                   </div>
@@ -977,13 +981,14 @@ export function PrintSimuladoModal({
               </div>
               <div className="grid grid-cols-6 sm:grid-cols-12 gap-1">
                 {questions.map((q, idx) => {
-                  const anulada = isQuestaoAnulada(q);
+                  const bloqueio = getQuestaoStatusBloqueio(q);
+                  const anulada = bloqueio === 'anulada';
                   const resp = anulada ? 'AN' : q.respostaCorreta || q.Gabarito || '–';
                   return (
                     <div
                       key={q.id || idx}
                       className={`border px-1.5 py-0.5 rounded-sm flex items-center justify-between text-[10px] tabular-nums ${
-                        anulada ? 'border-amber-300 bg-amber-50' : 'border-slate-300 bg-white'
+                        bloqueio ? 'border-amber-300 bg-amber-50' : 'border-slate-300 bg-white'
                       }`}
                     >
                       <span className="text-slate-500 text-[9px]">{String(idx + 1).padStart(2, '0')}</span>

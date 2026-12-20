@@ -430,6 +430,7 @@ export function QuestaoBuilderModal({
   // Campos da questão
   const [numero, setNumero] = useState("1");
   const [topico, setTopico] = useState("");
+  const [statusSituacao, setStatusSituacao] = useState<"ativa" | "desatualizada" | "inativa" | "anulada">("ativa");
   const [categoria, setCategoria] = useState<BuilderCategoryKey>("faceis");
   const [enunciadoTexto, setEnunciadoTexto] = useState("");
   const [imagensUrls, setImagensUrls] = useState<string[]>([]);
@@ -503,9 +504,17 @@ export function QuestaoBuilderModal({
     setCreatingSubcaso(false);
 
     if (editingQuestao) {
+      const rawTopic = editingQuestao.topic || "";
+      const tagMatch = rawTopic.match(/\[(desatualizada|inativa|anulada)\]/i);
+      const detectedSituacao = (tagMatch?.[1]?.toLowerCase() as "desatualizada" | "inativa" | "anulada" | undefined) ?? "ativa";
+      const cleanTopic = rawTopic
+        .replace(/\[(desatualizada|inativa|anulada)\]/gi, "")
+        .replace(/\s{2,}/g, " ")
+        .trim();
       setSelectedRootId(editingQuestao.rootBlockId);
       setNumero(editingQuestao.numero || "1");
-      setTopico(editingQuestao.topic || "");
+      setTopico(cleanTopic);
+      setStatusSituacao(detectedSituacao);
       setCategoria(editingQuestao.categoryKey || "faceis");
       setEnunciadoTexto(editingQuestao.enunciadoTexto || "");
       setImagensUrls(editingQuestao.imageUrls || []);
@@ -518,6 +527,7 @@ export function QuestaoBuilderModal({
       setSelectedRootId(initialRoot);
       setNumero("1");
       setTopico("");
+      setStatusSituacao("ativa");
       setCategoria("faceis");
       setEnunciadoTexto("");
       setImagensUrls([]);
@@ -628,6 +638,22 @@ export function QuestaoBuilderModal({
       ? `${selectedCasoNode?.nome || "Caso"} › ${subNode.nome}`
       : selectedCasoNode?.nome || "Geral";
 
+    const cleanBaseTopic = topico
+      .replace(/\[(desatualizada|inativa|anulada)\]/gi, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    const statusPrefix =
+      statusSituacao === "desatualizada"
+        ? "[Desatualizada]"
+        : statusSituacao === "inativa"
+        ? "[Inativa]"
+        : statusSituacao === "anulada"
+        ? "[Anulada]"
+        : "";
+    const finalTopico = statusPrefix
+      ? (cleanBaseTopic ? `${statusPrefix} ${cleanBaseTopic}` : statusPrefix)
+      : cleanBaseTopic;
+
     setSaving(true);
     setError(null);
     try {
@@ -638,7 +664,7 @@ export function QuestaoBuilderModal({
         targetCasoNome,
         oldCasoId: editingQuestao?.casoId,
         numero: numero.trim() || "1",
-        topico: topico.trim(),
+        topico: finalTopico,
         categoria,
         enunciadoTexto,
         imagensUrls,
@@ -895,6 +921,41 @@ export function QuestaoBuilderModal({
                   );
                 })}
               </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <label className="text-[11.5px] font-normal text-slate-400">
+                Situação da Questão
+              </label>
+              <div className="flex items-center gap-2 flex-wrap">
+                {[
+                  { key: "ativa", label: "Ativa", activeClass: "border-emerald-400/50 bg-emerald-500/15 text-emerald-200" },
+                  { key: "desatualizada", label: "Desatualizada", activeClass: "border-amber-400/50 bg-amber-500/15 text-amber-200" },
+                  { key: "inativa", label: "Inativa", activeClass: "border-white/25 bg-white/[0.10] text-slate-200" },
+                  { key: "anulada", label: "Anulada", activeClass: "border-rose-400/50 bg-rose-500/15 text-rose-200" },
+                ].map((opt) => {
+                  const active = statusSituacao === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setStatusSituacao(opt.key as "ativa" | "desatualizada" | "inativa" | "anulada")}
+                      className={`px-3 py-1.5 rounded-xl border text-[12px] font-normal transition-colors ${
+                        active
+                          ? opt.activeClass
+                          : "border-white/[0.08] bg-[#141414] text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {statusSituacao !== "ativa" && (
+                <p className="text-[11px] font-normal text-amber-200/80">
+                  Questões {statusSituacao === "desatualizada" ? "desatualizadas" : statusSituacao === "inativa" ? "inativas" : "anuladas"} ficam visíveis com marcação e bloqueiam novas respostas, exibindo apenas o gabarito anterior.
+                </p>
+              )}
             </div>
           </div>
 

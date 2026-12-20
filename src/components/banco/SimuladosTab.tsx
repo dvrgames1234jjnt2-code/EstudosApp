@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import type { BancoQuestion } from "./QuestionsTable";
 import { PrintSimuladoModal } from "./PrintSimuladoModal";
-import { isQuestaoAnulada, sortQuestoesByOrdem } from "../../lib/questionService";
+import { getQuestaoBloqueioMeta, getQuestaoStatusBloqueio, isQuestaoBloqueada, sortQuestoesByOrdem } from "../../lib/questionService";
 import {
   DEFAULT_SIMULADOS_CONFIG,
   shouldShowBookInLibrary,
@@ -450,7 +450,7 @@ function OpenCadernoIllustration({
     const slice = book.questions.slice(0, 15);
     return slice.map((q) => {
       const ans = userAnswers[String(q.id)];
-      if (isQuestaoAnulada(q)) return "#fbbf24";
+      if (isQuestaoBloqueada(q)) return "#fbbf24";
       if (!ans) return "#cbd5e1";
       return ans.isCorrect ? "#34d399" : "#fb7185";
     });
@@ -735,7 +735,7 @@ export default function SimuladosTab({
   const [expandedBancas, setExpandedBancas] = useState<Record<string, boolean>>({});
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [detailDisciplina, setDetailDisciplina] = useState<string>("todas");
-  const [detailQFilter, setDetailQFilter] = useState<"todas" | "pendentes" | "erradas" | "acertos">("todas");
+  const [detailQFilter, setDetailQFilter] = useState<"todas" | "pendentes" | "erradas" | "acertos" | "bloqueadas">("todas");
   const [detailViewMode, setDetailViewMode] = useState<"grade" | "lista">("grade");
   const [hoveredQuestionIdx, setHoveredQuestionIdx] = useState<number | null>(null);
 
@@ -832,7 +832,7 @@ export default function SimuladosTab({
 
         const total = orderedQuestions.length;
         const answerableTotal = orderedQuestions.filter(
-          (q) => !isQuestaoAnulada(q) || Boolean(userAnswers[String(q.id)])
+          (q) => !isQuestaoBloqueada(q) || Boolean(userAnswers[String(q.id)])
         ).length;
         const errors = answered - correct;
         const remaining = Math.max(0, answerableTotal - answered);
@@ -1020,8 +1020,9 @@ export default function SimuladosTab({
   if (selectedBook) {
     const palette = getPaletteForBanca(selectedBook.banca, selectedBook.paletteIndex);
     const nextUnansweredIdx = selectedBook.questions.findIndex(
-      (q) => !isQuestaoAnulada(q) && !userAnswers[String(q.id)]
+      (q) => !isQuestaoBloqueada(q) && !userAnswers[String(q.id)]
     );
+    const blockedCount = selectedBook.questions.filter((q) => isQuestaoBloqueada(q)).length;
     const startIdx =
       selectedBook.status === "concluido" || nextUnansweredIdx < 0
         ? 0
@@ -1038,10 +1039,11 @@ export default function SimuladosTab({
           return false;
         }
         const ans = userAnswers[String(q.id)];
-        const anulada = isQuestaoAnulada(q);
-        if (detailQFilter === "pendentes") return !ans && !anulada;
+        const bloqueada = isQuestaoBloqueada(q);
+        if (detailQFilter === "pendentes") return !ans && !bloqueada;
         if (detailQFilter === "erradas") return Boolean(ans && !ans.isCorrect);
         if (detailQFilter === "acertos") return Boolean(ans && ans.isCorrect);
+        if (detailQFilter === "bloqueadas") return bloqueada;
         return true;
       });
 
@@ -1320,7 +1322,10 @@ export default function SimuladosTab({
                     { id: "pendentes", label: `Pendentes (${selectedBook.remaining})` },
                     { id: "erradas", label: `Erradas (${selectedBook.errors})` },
                     { id: "acertos", label: `Acertos (${selectedBook.correct})` },
-                  ] as const
+                    ...(blockedCount > 0
+                      ? [{ id: "bloqueadas", label: `Desat./Inat./Anul. (${blockedCount})` }]
+                      : []),
+                  ] as { id: "todas" | "pendentes" | "erradas" | "acertos" | "bloqueadas"; label: string }[]
                 ).map((opt) => (
                   <button
                     key={opt.id}
@@ -1384,8 +1389,10 @@ export default function SimuladosTab({
               <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2">
                 {filteredDetailQuestions.map(({ q, qi }) => {
                   const ans = userAnswers[String(q.id)];
-                  const anulada = isQuestaoAnulada(q);
-                  const isNextUp = qi === nextUnansweredIdx && !anulada && !ans;
+                  const bloqueioStatus = getQuestaoStatusBloqueio(q);
+                  const bloqueioMeta = bloqueioStatus ? getQuestaoBloqueioMeta(bloqueioStatus) : null;
+                  const bloqueada = bloqueioStatus !== null;
+                  const isNextUp = qi === nextUnansweredIdx && !bloqueada && !ans;
                   const ordemNum = q.Ordem ?? q.ordem;
                   const rawNum =
                     ordemNum !== undefined && ordemNum !== null && String(ordemNum).trim() !== ""
@@ -1400,8 +1407,12 @@ export default function SimuladosTab({
                   const rawGab = q.respostaCorreta || q.Gabarito || "";
                   const gabLetter = rawGab ? String(rawGab).trim().charAt(0).toUpperCase() : "";
 
-                  const tileCls = anulada
+                  const tileCls = bloqueioStatus === "desatualizada"
                     ? "bg-amber-500/[0.08] border-amber-500/25 hover:bg-amber-500/[0.14] hover:border-amber-400/50"
+                    : bloqueioStatus === "inativa"
+                    ? "bg-white/[0.04] border-white/[0.12] hover:bg-white/[0.08]"
+                    : bloqueioStatus === "anulada"
+                    ? "bg-rose-500/[0.08] border-rose-500/25 hover:bg-rose-500/[0.14] hover:border-rose-400/50"
                     : ans
                     ? ans.isCorrect
                       ? "bg-emerald-500/[0.08] border-emerald-500/25 hover:bg-emerald-500/[0.14] hover:border-emerald-400/50"
@@ -1410,8 +1421,12 @@ export default function SimuladosTab({
                     ? "bg-blue-500/[0.14] border-blue-400/60 hover:bg-blue-500/[0.20] shadow-[0_0_0_1px_rgba(96,165,250,0.18)]"
                     : "bg-[#181818] border-white/[0.07] hover:bg-[#1e2430] hover:border-blue-400/45";
 
-                  const numCls = anulada
-                    ? "text-amber-300"
+                  const numCls = bloqueioStatus === "desatualizada"
+                    ? "text-amber-200"
+                    : bloqueioStatus === "inativa"
+                    ? "text-slate-300"
+                    : bloqueioStatus === "anulada"
+                    ? "text-rose-200"
                     : ans
                     ? ans.isCorrect
                       ? "text-emerald-200"
@@ -1431,7 +1446,7 @@ export default function SimuladosTab({
                       onBlur={() => setHoveredQuestionIdx((prev) => (prev === qi ? null : prev))}
                       title={`Questão ${rawNum} · ${disc}${
                         userLetter ? ` · Marcada: ${userLetter}` : ""
-                      }${anulada ? " · Anulada" : ""}`}
+                      }${bloqueioMeta ? ` · ${bloqueioMeta.label}` : ""}`}
                       className={`group min-h-[58px] rounded-xl border px-2.5 py-2 flex flex-col justify-between text-left transition-all duration-150 ${tileCls}`}
                     >
                       <div className="w-full flex items-center justify-between gap-1">
@@ -1439,8 +1454,8 @@ export default function SimuladosTab({
                           {paddedNum}
                         </span>
 
-                        {anulada ? (
-                          <Ban size={12} className="text-amber-400 shrink-0" />
+                        {bloqueada ? (
+                          <Ban size={12} className={bloqueioStatus === "inativa" ? "text-slate-400 shrink-0" : bloqueioStatus === "anulada" ? "text-rose-400 shrink-0" : "text-amber-400 shrink-0"} />
                         ) : ans ? (
                           ans.isCorrect ? (
                             <Check size={13} className="text-emerald-400 shrink-0" />
@@ -1453,9 +1468,9 @@ export default function SimuladosTab({
                       </div>
 
                       <div className="w-full flex items-center justify-between gap-1 leading-none">
-                        {anulada ? (
-                          <span className="text-[10px] text-amber-300/85 truncate">
-                            Anulada
+                        {bloqueioMeta ? (
+                          <span className={`text-[10px] truncate ${bloqueioStatus === "inativa" ? "text-slate-300" : bloqueioStatus === "anulada" ? "text-rose-200/90" : "text-amber-200/90"}`}>
+                            {bloqueioMeta.label}
                           </span>
                         ) : ans ? (
                           ans.isCorrect ? (
@@ -1545,8 +1560,9 @@ export default function SimuladosTab({
             <div className="rounded-xl border border-white/[0.07] bg-[#181818] divide-y divide-white/[0.06] overflow-hidden">
               {filteredDetailQuestions.map(({ q, qi }) => {
                 const ans = userAnswers[String(q.id)];
-                const anulada = isQuestaoAnulada(q);
-                const isNextUp = qi === nextUnansweredIdx && !anulada && !ans;
+                const bloqueioStatus = getQuestaoStatusBloqueio(q);
+                const bloqueioMeta = bloqueioStatus ? getQuestaoBloqueioMeta(bloqueioStatus) : null;
+                const isNextUp = qi === nextUnansweredIdx && !bloqueioStatus && !ans;
                 const ordemNum = q.Ordem ?? q.ordem;
                 const rawNum =
                   ordemNum !== undefined && ordemNum !== null && String(ordemNum).trim() !== ""
@@ -1563,8 +1579,8 @@ export default function SimuladosTab({
                 const rawGab = q.respostaCorreta || q.Gabarito || "";
                 const gabLetter = rawGab ? String(rawGab).trim().charAt(0).toUpperCase() : "";
 
-                const badgeCls = anulada
-                  ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                const badgeCls = bloqueioMeta
+                  ? bloqueioMeta.badgeClass
                   : ans
                   ? ans.isCorrect
                     ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
@@ -1598,10 +1614,10 @@ export default function SimuladosTab({
                     </div>
 
                     <div className="shrink-0 flex items-center gap-2.5 text-xs tabular-nums">
-                      {anulada ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-amber-300">
-                          <Ban size={12} />
-                          <span className="hidden sm:inline">Anulada</span>
+                      {bloqueioMeta ? (
+                        <span className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md ${bloqueioMeta.badgeClass}`}>
+                          <Ban size={11} />
+                          <span className="hidden sm:inline">{bloqueioMeta.label}</span>
                         </span>
                       ) : ans ? (
                         ans.isCorrect ? (

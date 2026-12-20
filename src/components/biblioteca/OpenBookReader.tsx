@@ -14,10 +14,17 @@ import {
   BookOpen,
   Target,
   RotateCcw,
+  Ban,
+  Eye,
 } from "lucide-react";
 import type { BancoQuestion } from "../banco/QuestionsTable";
 import type { QuestionStats } from "../banco/CadernosTab";
 import type { Caderno3DItem } from "./types";
+import {
+  getQuestaoBloqueioMeta,
+  getQuestaoStatusBloqueio,
+  isQuestaoBloqueada,
+} from "../../lib/questionService";
 
 interface OpenBookReaderProps {
   caderno: Caderno3DItem;
@@ -174,13 +181,18 @@ function QuestionPageContent({
   pageNumber: number;
 }) {
   const [showExplanation, setShowExplanation] = useState(false);
+  const [showPriorGabarito, setShowPriorGabarito] = useState(false);
 
   useEffect(() => {
     setShowExplanation(false);
+    setShowPriorGabarito(false);
   }, [question?.id]);
 
   const currentStats = question ? userAnswers[String(question.id)] : undefined;
   const isCurrentDuvida = question ? duvidas.has(String(question.id)) : false;
+  const bloqueioStatus = getQuestaoStatusBloqueio(question);
+  const bloqueioMeta = bloqueioStatus ? getQuestaoBloqueioMeta(bloqueioStatus) : null;
+  const isBlocked = bloqueioStatus !== null;
 
   const correctLetter = useMemo(() => {
     if (!question) return "";
@@ -230,6 +242,12 @@ function QuestionPageContent({
               {question.dificuldade}
             </span>
           )}
+          {bloqueioMeta && (
+            <span className="inline-flex items-center gap-1 text-[10px] font-serif px-2 py-0.5 rounded-full bg-amber-900/15 text-amber-950 border border-amber-800/30">
+              <Ban size={10} />
+              {bloqueioMeta.label}
+            </span>
+          )}
         </div>
 
         <button
@@ -245,6 +263,20 @@ function QuestionPageContent({
           <span className="hidden sm:inline">{isCurrentDuvida ? "Dúvida" : "Marcar"}</span>
         </button>
       </div>
+
+      {bloqueioMeta && (
+        <div className="mb-3 p-2.5 rounded-lg bg-amber-100/80 border border-amber-300 text-amber-950 font-serif text-[11px] flex items-center justify-between gap-2 shrink-0">
+          <span>{bloqueioMeta.description}</span>
+          <button
+            type="button"
+            onClick={() => setShowPriorGabarito((v) => !v)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-900 text-amber-50 text-[10.5px] shrink-0"
+          >
+            <Eye size={11} />
+            <span>{showPriorGabarito ? "Ocultar gabarito" : "Ver gabarito anterior"}</span>
+          </button>
+        </div>
+      )}
 
       {/* Texto de Apoio */}
       {(question["Texto de apoio"] || question.perguntaProblema) && (
@@ -275,13 +307,15 @@ function QuestionPageContent({
       <div className="space-y-1.5 flex-1">
         {alternatives.map((alt) => {
           const isAnswered = Boolean(currentStats);
+          const revealPrior = isBlocked ? showPriorGabarito : isAnswered;
           const isCorrectAlt = alt.letter === correctLetter;
           const wasUserChoice = currentStats?.lastAnswer?.toUpperCase() === alt.letter;
 
-          let rowStyle =
-            "bg-white/80 hover:bg-white text-stone-800 border-stone-300/80 hover:border-amber-700/50 cursor-pointer";
+          let rowStyle = isBlocked
+            ? "bg-stone-100/70 text-stone-600 border-stone-200/80 cursor-not-allowed opacity-85"
+            : "bg-white/80 hover:bg-white text-stone-800 border-stone-300/80 hover:border-amber-700/50 cursor-pointer";
 
-          if (isAnswered) {
+          if (revealPrior) {
             if (isCorrectAlt) {
               rowStyle = "bg-emerald-50 text-emerald-900 border-emerald-400 cursor-default";
             } else if (wasUserChoice && !currentStats?.isCorrect) {
@@ -294,14 +328,14 @@ function QuestionPageContent({
           return (
             <div
               key={alt.letter}
-              onClick={() => !isAnswered && onAnswer(alt.letter)}
+              onClick={() => !isBlocked && !isAnswered && onAnswer(alt.letter)}
               className={`flex items-start gap-2.5 px-3 py-2 rounded-lg border transition-colors ${rowStyle}`}
             >
               <span
                 className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-mono font-bold shrink-0 mt-0.5 border ${
-                  isAnswered && isCorrectAlt
+                  revealPrior && isCorrectAlt
                     ? "bg-emerald-600 text-white border-emerald-700"
-                    : isAnswered && wasUserChoice && !currentStats?.isCorrect
+                    : revealPrior && wasUserChoice && !currentStats?.isCorrect
                     ? "bg-rose-600 text-white border-rose-700"
                     : "bg-stone-200/90 text-stone-700 border-stone-300"
                 }`}
@@ -314,8 +348,37 @@ function QuestionPageContent({
         })}
       </div>
 
+      {/* Gabarito anterior (questão bloqueada) */}
+      {isBlocked && showPriorGabarito && (
+        <div className="mt-3 shrink-0">
+          <div className="p-2.5 rounded-lg border bg-stone-100 border-stone-300 text-stone-800 flex items-center justify-between">
+            <div className="flex flex-col gap-0.5 text-[11px] font-serif">
+              <span>
+                Gabarito anterior: <strong>{correctLetter || "—"}</strong>
+                {currentStats?.lastAnswer ? ` · Sua resposta anterior: ${currentStats.lastAnswer}` : ""}
+              </span>
+            </div>
+            {question.explicacao && (
+              <button
+                onClick={() => setShowExplanation((v) => !v)}
+                className="text-[10px] font-serif underline text-amber-900 hover:text-amber-950 font-medium shrink-0 ml-2"
+              >
+                {showExplanation ? "Ocultar" : "Comentário"}
+              </button>
+            )}
+          </div>
+
+          {showExplanation && question.explicacao && (
+            <div className="mt-1.5 p-2.5 rounded-lg bg-amber-50/90 border border-amber-300/60 font-serif text-[11px] text-stone-800 leading-relaxed">
+              <span className="block font-bold text-amber-900 mb-0.5">Comentário:</span>
+              <p className="whitespace-pre-line">{question.explicacao}</p>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Resultado e Comentário */}
-      {currentStats && (
+      {!isBlocked && currentStats && (
         <div className="mt-3 shrink-0">
           <div
             className={`p-2.5 rounded-lg border flex items-center justify-between ${
@@ -377,7 +440,7 @@ export default function OpenBookReader({
   isAdmin,
 }: OpenBookReaderProps) {
   const [selectedCasoId, setSelectedCasoId] = useState<string>("todos");
-  const [filterMode, setFilterMode] = useState<"todos" | "erros" | "duvidas" | "pendentes">("todos");
+  const [filterMode, setFilterMode] = useState<"todos" | "erros" | "duvidas" | "pendentes" | "bloqueadas">("todos");
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [currentIndex, setCurrentIndex] = useState(0);
 
@@ -398,9 +461,10 @@ export default function OpenBookReader({
       const caso = caderno.casos.find((c) => c.id === selectedCasoId);
       list = caso ? caso.questoes : list;
     }
-    if (filterMode === "erros") list = list.filter((q) => userAnswers[String(q.id)]?.isCorrect === false);
+    if (filterMode === "erros") list = list.filter((q) => !isQuestaoBloqueada(q) && userAnswers[String(q.id)]?.isCorrect === false);
     else if (filterMode === "duvidas") list = list.filter((q) => duvidas.has(String(q.id)));
-    else if (filterMode === "pendentes") list = list.filter((q) => !userAnswers[String(q.id)]);
+    else if (filterMode === "pendentes") list = list.filter((q) => !userAnswers[String(q.id)] && !isQuestaoBloqueada(q));
+    else if (filterMode === "bloqueadas") list = list.filter((q) => isQuestaoBloqueada(q));
     return list;
   }, [caderno, selectedCasoId, filterMode, userAnswers, duvidas]);
 
@@ -473,7 +537,7 @@ export default function OpenBookReader({
       else if (e.key === "Escape") onClose();
       else if (["a", "b", "c", "d", "e"].includes(e.key.toLowerCase())) {
         const qid = currentQ?.id;
-        if (qid && !userAnswers[String(qid)]) {
+        if (qid && !userAnswers[String(qid)] && !isQuestaoBloqueada(currentQ)) {
           handleAnswerQuestion(e.key.toUpperCase());
         }
       }
@@ -490,7 +554,7 @@ export default function OpenBookReader({
   }, []);
 
   const handleAnswerQuestion = async (letter: string) => {
-    if (!currentQ) return;
+    if (!currentQ || isQuestaoBloqueada(currentQ)) return;
     const correct = (currentQ.respostaCorreta || currentQ.Gabarito || "").trim().toUpperCase().charAt(0);
     const isCorrect = letter === correct;
     try {
@@ -639,7 +703,7 @@ export default function OpenBookReader({
             <div className="p-4 border-b border-stone-800">
               <span className="text-[10px] font-bold text-stone-500 uppercase block mb-2">Filtro</span>
               <div className="grid grid-cols-2 gap-1">
-                {(["todos", "pendentes", "erros", "duvidas"] as const).map((f) => (
+                {(["todos", "pendentes", "erros", "duvidas", "bloqueadas"] as const).map((f) => (
                   <button
                     key={f}
                     onClick={() => { setFilterMode(f); setCurrentIndex(0); }}
@@ -649,7 +713,7 @@ export default function OpenBookReader({
                         : "text-stone-500 hover:bg-stone-800 hover:text-stone-300"
                     }`}
                   >
-                    {f === "todos" ? "Todas" : f.charAt(0).toUpperCase() + f.slice(1)}
+                    {f === "todos" ? "Todas" : f === "bloqueadas" ? "Desat./Anul." : f.charAt(0).toUpperCase() + f.slice(1)}
                   </button>
                 ))}
               </div>
