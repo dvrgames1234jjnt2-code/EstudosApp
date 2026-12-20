@@ -179,6 +179,35 @@ export function saveTimerUpdatedAtCache(
   }
 }
 
+export interface LegacyMigrationSummary {
+  addedDisciplines: number;
+  addedTopics: number;
+  addedSubtopics: number;
+  addedPlans: number;
+  addedActivities: number;
+  addedQuestionLogs: number;
+  addedQuestionSessions: number;
+  addedEntries: number;
+  addedWeakPoints?: number;
+  cycleConfigRestored?: boolean;
+  activePlanRestored?: boolean;
+  hasChanges?: boolean;
+  totalAdded: number;
+}
+
+export function hasLegacyMigrationChanges(
+  summary: LegacyMigrationSummary | null | undefined
+): boolean {
+  if (!summary) return false;
+  return Boolean(
+    summary.hasChanges ||
+      summary.totalAdded > 0 ||
+      (summary.addedWeakPoints ?? 0) > 0 ||
+      summary.cycleConfigRestored ||
+      summary.activePlanRestored
+  );
+}
+
 export interface StudyPlannerBundle {
   entries: StudyPlanEntry[];
   cycleConfig: StudyCycleConfig;
@@ -192,6 +221,9 @@ export interface StudyPlannerBundle {
   activeTimerUpdatedAt?: string | null;
   pendingCompletion?: CompletedPendingSession | null;
   timerSyncError?: string;
+  legacyBackupSummary?: LegacyMigrationSummary;
+  migratedFromLegacy?: LegacyMigrationSummary;
+  legacyBackupError?: string;
   discipline?: StudyDiscipline;
   plan?: StudyPlan;
   activity?: StudyActivityRecord;
@@ -449,7 +481,13 @@ export async function fetchStudyPlannerBundle(
       localQuestionLogs.length > 0 ||
       localQuestionSessions.length > 0;
 
-    if (serverEmpty && localHasData) {
+    const serverHasLegacySummary = hasLegacyMigrationChanges(data.legacyBackupSummary);
+    const serverHasLegacyBlock =
+      serverHasLegacySummary ||
+      Boolean(data.legacyBackupError) ||
+      Boolean(data.migratedFromLegacy);
+
+    if (serverEmpty && localHasData && !serverHasLegacyBlock) {
       return await apiSyncStudyPlannerBundle(uid, localEntries, localCycle, {
         disciplines: localDisciplines,
         plans: localPlans,
@@ -500,6 +538,9 @@ export async function fetchStudyPlannerBundle(
           }
         : {}),
       ...(serverTimerSyncError ? { timerSyncError: serverTimerSyncError } : {}),
+      ...(data.legacyBackupSummary ? { legacyBackupSummary: data.legacyBackupSummary } : {}),
+      ...(data.migratedFromLegacy ? { migratedFromLegacy: data.migratedFromLegacy } : {}),
+      ...(data.legacyBackupError ? { legacyBackupError: data.legacyBackupError } : {}),
     };
     persistBundleCaches(uid, bundle);
     return bundle;
@@ -581,6 +622,9 @@ async function postPlannerAction(
     activities,
     questionLogs,
     questionSessions,
+    ...(data.legacyBackupSummary ? { legacyBackupSummary: data.legacyBackupSummary } : {}),
+    ...(data.migratedFromLegacy ? { migratedFromLegacy: data.migratedFromLegacy } : {}),
+    ...(data.legacyBackupError ? { legacyBackupError: data.legacyBackupError } : {}),
     discipline: data.discipline,
     plan: data.plan,
     activity: data.activity,
@@ -1004,3 +1048,10 @@ export async function apiSaveTimerState(
     pendingCompletion,
   };
 }
+
+export async function apiMigrateLegacyStudyPlanner(
+  userId?: string | null
+): Promise<StudyPlannerBundle> {
+  return postPlannerAction(userId, { action: 'migrateFromLegacyCache' });
+}
+

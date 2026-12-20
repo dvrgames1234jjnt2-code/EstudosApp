@@ -7,8 +7,11 @@ import { verifyRequestSupabaseUser } from '@/lib/serverAuth';
 import {
   loadTimerStateFromDedicatedMeta,
   loadUserBundleFromDedicatedTables,
+  readLegacyPlannerBackup,
   saveTimerStateToDedicatedMeta,
   saveUserBundleToDedicatedTables,
+  type DedicatedPlannerBundle,
+  type LegacyMigrationSummary,
   type TopicRenameHint,
 } from '@/lib/studyPlannerDb';
 import {
@@ -1232,12 +1235,345 @@ function userHasAnyDataInStore(store: StudyPlannerStoreData, userId: string): bo
   );
 }
 
+function extractLegacyNameList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      const trimmed = item.trim();
+      if (trimmed) out.push(trimmed.slice(0, 140));
+    } else if (item && typeof item === 'object' && 'name' in item) {
+      const nameVal = (item as { name?: unknown }).name;
+      if (typeof nameVal === 'string') {
+        const trimmed = nameVal.trim();
+        if (trimmed) out.push(trimmed.slice(0, 140));
+      }
+    }
+  }
+  return normalizeTopicNames(out);
+}
+
+function normalizeLegacyDisciplineRaw(raw: unknown): Partial<StudyDiscipline> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const subjects = extractLegacyNameList(obj.subjects);
+  const weakPoints = extractLegacyNameList(obj.weakPoints);
+  const subtopicsByTopic: Record<string, string[]> = {};
+  if (obj.subtopicsByTopic && typeof obj.subtopicsByTopic === 'object' && !Array.isArray(obj.subtopicsByTopic)) {
+    for (const [rawKey, rawList] of Object.entries(obj.subtopicsByTopic as Record<string, unknown>).slice(0, 120)) {
+      const cleanKey = String(rawKey ?? '').trim().toLowerCase().slice(0, 140);
+      if (!cleanKey) continue;
+      const cleanSubs = extractLegacyNameList(rawList).slice(0, 80);
+      if (cleanSubs.length > 0) {
+        subtopicsByTopic[cleanKey] = cleanSubs;
+      }
+    }
+  }
+  return {
+    ...(obj as Partial<StudyDiscipline>),
+    subjects,
+    weakPoints,
+    subtopicsByTopic,
+  };
+}
+
+function countBundleItems(bundle: DedicatedPlannerBundle): number {
+  return (
+    bundle.entries.length +
+    bundle.cycleConfig.items.length +
+    bundle.cycleConfig.weeklySlots.length +
+    bundle.disciplines.length +
+    bundle.plans.length +
+    bundle.activities.length +
+    bundle.questionLogs.length +
+    bundle.questionSessions.length
+  );
+}
+
+function mergeLegacyIntoBundle(
+  current: DedicatedPlannerBundle,
+  rawLegacy: Record<string, unknown>,
+  userId: string
+): {
+  bundle: DedicatedPlannerBundle;
+  summary: LegacyMigrationSummary;
+  cycleConfigRestored: boolean;
+} {
+  let addedDisciplines = 0;
+  let addedTopics = 0;
+  let addedSubtopics = 0;
+  let addedPlans = 0;
+  let addedActivities = 0;
+  let addedQuestionLogs = 0;
+  let addedQuestionSessions = 0;
+  let addedEntries = 0;
+  let addedWeakPoints = 0;
+
+  // Disciplinas + Tópicos + Subtópicos + Pontos Fracos (não destrutivo)
+  const mergedDisciplines: StudyDiscipline[] = current.disciplines.map((d) => {
+    const normalizedSubMap: Record<string, string[]> = {};
+    if (d.subtopicsByTopic) {
+      for (const [k, v] of Object.entries(d.subtopicsByTopic)) {
+        const keyLower = k.trim().toLowerCase();
+        if (!keyLower || !Array.isArray(v)) continue;
+        const existingList = normalizedSubMap[keyLower] ?? [];
+        const existingSet = new Set(existingList.map((s) => s.trim().toLowerCase()));
+        for (const sub of v) {
+          const clean = String(sub ?? '').trim();
+          const sLower = clean.toLowerCase();
+          if (!clean || existingSet.has(sLower)) continue;
+          existingList.push(clean);
+          existingSet.add(sLower);
+        }
+        if (existingList.length > 0) {
+          normalizedSubMap[keyLower] = existingList;
+        }
+      }
+    }
+    return {
+      ...d,
+      subjects: [...(d.subjects ?? [])],
+      subtopicsByTopic: Object.keys(normalizedSubMap).length > 0 ? normalizedSubMap : undefined,
+      weakPoints: [...(d.weakPoints ?? [])],
+    };
+  });
+  const discById = new Map<string, StudyDiscipline>();
+  const activeDiscByName = new Map<string, StudyDiscipline>();
+  for (const d of mergedDisciplines) {
+    discById.set(d.id, d);
+    if (!d.archived) {
+      activeDiscByName.set(d.name.trim().toLowerCase(), d);
+    }
+  }
+
+  const rawDiscs = Array.isArray(rawLegacy.disciplines) ? rawLegacy.disciplines : [];
+  for (const rawDiscItem of rawDiscs) {
+    const normalized = normalizeLegacyDisciplineRaw(rawDiscItem);
+    if (!normalized) continue;
+    const legacyDisc = sanitizeDiscipline(normalized);
+    const existing =
+      discById.get(legacyDisc.id) ??
+      (!legacyDisc.archived
+        ? activeDiscByName.get(legacyDisc.name.trim().toLowerCase())
+        : undefined);
+
+    if (!existing) {
+      mergedDisciplines.push(legacyDisc);
+      discById.set(legacyDisc.id, legacyDisc);
+      if (!legacyDisc.archived) {
+        activeDiscByName.set(legacyDisc.name.trim().toLowerCase(), legacyDisc);
+      }
+      addedDisciplines += 1;
+      addedTopics += (legacyDisc.subjects ?? []).length;
+      if (legacyDisc.subtopicsByTopic) {
+        for (const list of Object.values(legacyDisc.subtopicsByTopic)) {
+          addedSubtopics += list.length;
+        }
+      }
+      addedWeakPoints += (legacyDisc.weakPoints ?? []).length;
+      continue;
+    }
+
+    // Mescla tópicos ausentes (case-insensitive)
+    const existingTopics = new Set(
+      (existing.subjects ?? []).map((t) => t.trim().toLowerCase())
+    );
+    const nextSubjects = [...(existing.subjects ?? [])];
+    for (const tName of legacyDisc.subjects ?? []) {
+      const key = tName.trim().toLowerCase();
+      if (!key || existingTopics.has(key)) continue;
+      nextSubjects.push(tName);
+      existingTopics.add(key);
+      addedTopics += 1;
+    }
+    existing.subjects = nextSubjects;
+
+    // Mescla subtópicos ausentes (chaves já normalizadas em minúsculo)
+    const nextSubMap: Record<string, string[]> = { ...(existing.subtopicsByTopic ?? {}) };
+    if (legacyDisc.subtopicsByTopic) {
+      for (const [rawKey, legacySubs] of Object.entries(legacyDisc.subtopicsByTopic)) {
+        const keyLower = rawKey.trim().toLowerCase();
+        if (!keyLower || !Array.isArray(legacySubs) || legacySubs.length === 0) continue;
+        const currentSubs = [...(nextSubMap[keyLower] ?? [])];
+        const existingSubSet = new Set(currentSubs.map((s) => s.trim().toLowerCase()));
+        let topicSubsAdded = 0;
+        for (const subName of legacySubs) {
+          const sLower = subName.trim().toLowerCase();
+          if (!sLower || existingSubSet.has(sLower)) continue;
+          currentSubs.push(subName);
+          existingSubSet.add(sLower);
+          topicSubsAdded += 1;
+        }
+        if (topicSubsAdded > 0) {
+          nextSubMap[keyLower] = currentSubs;
+          addedSubtopics += topicSubsAdded;
+        }
+      }
+    }
+    existing.subtopicsByTopic = Object.keys(nextSubMap).length > 0 ? nextSubMap : undefined;
+
+    // Mescla pontos fracos ausentes
+    const existingWeak = new Set((existing.weakPoints ?? []).map((w) => w.trim().toLowerCase()));
+    const nextWeak = [...(existing.weakPoints ?? [])];
+    for (const w of legacyDisc.weakPoints ?? []) {
+      const wKey = w.trim().toLowerCase();
+      if (!wKey || existingWeak.has(wKey)) continue;
+      nextWeak.push(w);
+      existingWeak.add(wKey);
+      addedWeakPoints += 1;
+    }
+    existing.weakPoints = nextWeak;
+  }
+
+  // Planos
+  const mergedPlans = [...current.plans];
+  const planIds = new Set(mergedPlans.map((p) => p.id));
+  const rawPlans = Array.isArray(rawLegacy.plans) ? rawLegacy.plans : [];
+  for (const rawPlan of rawPlans) {
+    if (!rawPlan || typeof rawPlan !== 'object' || Array.isArray(rawPlan)) continue;
+    const plan = sanitizeStudyPlan(rawPlan as Partial<StudyPlan>);
+    if (planIds.has(plan.id)) continue;
+    mergedPlans.push(plan);
+    planIds.add(plan.id);
+    addedPlans += 1;
+  }
+
+  // Atividades
+  const mergedActivities = [...current.activities];
+  const actIds = new Set(mergedActivities.map((a) => a.id));
+  const rawActs = Array.isArray(rawLegacy.activities) ? rawLegacy.activities : [];
+  for (const rawAct of rawActs) {
+    if (!rawAct || typeof rawAct !== 'object' || Array.isArray(rawAct)) continue;
+    const act = sanitizeActivityRecord(rawAct as Partial<StudyActivityRecord>);
+    if (actIds.has(act.id)) continue;
+    mergedActivities.push(act);
+    actIds.add(act.id);
+    addedActivities += 1;
+  }
+
+  // Logs de questões
+  const mergedQLogs = [...current.questionLogs];
+  const qlogIds = new Set(mergedQLogs.map((q) => q.id));
+  const rawQLogs = Array.isArray(rawLegacy.questionLogs) ? rawLegacy.questionLogs : [];
+  for (const rawQ of rawQLogs) {
+    if (!rawQ || typeof rawQ !== 'object' || Array.isArray(rawQ)) continue;
+    const q = sanitizeQuestionLogItem(rawQ as Partial<StudyQuestionLogItem>);
+    if (qlogIds.has(q.id)) continue;
+    mergedQLogs.push(q);
+    qlogIds.add(q.id);
+    addedQuestionLogs += 1;
+  }
+
+  // Sessões consolidadas de questões
+  const mergedQSessions = [...current.questionSessions];
+  const qsessIds = new Set(mergedQSessions.map((s) => s.id));
+  const rawQSessions = Array.isArray(rawLegacy.questionSessions) ? rawLegacy.questionSessions : [];
+  for (const rawS of rawQSessions) {
+    if (!rawS || typeof rawS !== 'object' || Array.isArray(rawS)) continue;
+    const s = sanitizeQuestionSessionRecord(rawS as Partial<StudyQuestionSessionRecord>);
+    if (qsessIds.has(s.id)) continue;
+    mergedQSessions.push(s);
+    qsessIds.add(s.id);
+    addedQuestionSessions += 1;
+  }
+
+  // Entradas legadas do planner
+  const mergedEntries = [...current.entries];
+  const entryIds = new Set(mergedEntries.map((e) => e.id));
+  const rawEntries = Array.isArray(rawLegacy.entries) ? rawLegacy.entries : [];
+  for (const rawE of rawEntries) {
+    if (!rawE || typeof rawE !== 'object' || Array.isArray(rawE)) continue;
+    const e = sanitizeEntry(rawE as Partial<StudyPlanEntry>, userId);
+    if (entryIds.has(e.id)) continue;
+    mergedEntries.push(e);
+    entryIds.add(e.id);
+    addedEntries += 1;
+  }
+
+  // Active plan ID
+  const legacyActivePlanId =
+    typeof rawLegacy.activePlanId === 'string' && rawLegacy.activePlanId.trim()
+      ? rawLegacy.activePlanId.trim()
+      : null;
+  const activePlanId =
+    current.activePlanId ??
+    (legacyActivePlanId && planIds.has(legacyActivePlanId) ? legacyActivePlanId : mergedPlans[0]?.id ?? null);
+  const activePlanRestored = Boolean(!current.activePlanId && activePlanId);
+
+  // Cycle config (adota somente se o atual estiver vazio)
+  const currentHasCycle =
+    current.cycleConfig.items.length > 0 || current.cycleConfig.weeklySlots.length > 0;
+  let cycleConfig = current.cycleConfig;
+  let cycleConfigRestored = false;
+  if (!currentHasCycle && rawLegacy.cycleConfig && typeof rawLegacy.cycleConfig === 'object') {
+    const legacyCycle = sanitizeCycleConfig(rawLegacy.cycleConfig as Partial<StudyCycleConfig>);
+    if (legacyCycle.items.length > 0 || legacyCycle.weeklySlots.length > 0) {
+      cycleConfig = legacyCycle;
+      cycleConfigRestored = true;
+    }
+  }
+
+  const dedupedDisciplines = deduplicateActiveDisciplineColors(mergedDisciplines).disciplines;
+  const totalAdded =
+    addedDisciplines +
+    addedTopics +
+    addedSubtopics +
+    addedPlans +
+    addedActivities +
+    addedQuestionLogs +
+    addedQuestionSessions +
+    addedEntries;
+  const hasChanges =
+    totalAdded > 0 || addedWeakPoints > 0 || cycleConfigRestored || activePlanRestored;
+
+  return {
+    bundle: {
+      entries: sortEntries(mergedEntries),
+      cycleConfig,
+      disciplines: dedupedDisciplines,
+      plans: mergedPlans.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+      activePlanId,
+      activities: sortActivities(mergedActivities),
+      questionLogs: sortQuestionLogs(mergedQLogs),
+      questionSessions: sortQuestionSessions(mergedQSessions),
+      activeTimer: current.activeTimer,
+      activeTimerUpdatedAt: current.activeTimerUpdatedAt,
+      pendingCompletion: current.pendingCompletion,
+      timerColumnsMissing: current.timerColumnsMissing,
+      timerSyncError: current.timerSyncError,
+    },
+    summary: {
+      addedDisciplines,
+      addedTopics,
+      addedSubtopics,
+      addedPlans,
+      addedActivities,
+      addedQuestionLogs,
+      addedQuestionSessions,
+      addedEntries,
+      addedWeakPoints,
+      cycleConfigRestored,
+      activePlanRestored,
+      hasChanges,
+      totalAdded,
+    },
+    cycleConfigRestored,
+  };
+}
+
 async function hydrateUserFromRemoteIfNeeded(
   store: StudyPlannerStoreData,
   userId: string,
   authToken?: string | null,
   forceRefresh = false
-): Promise<{ remoteError: boolean; remoteErrorMessage?: string; timerSyncError?: string }> {
+): Promise<{
+  remoteError: boolean;
+  remoteErrorMessage?: string;
+  timerSyncError?: string;
+  legacyBackupSummary?: LegacyMigrationSummary;
+  migratedFromLegacy?: LegacyMigrationSummary;
+  legacyBackupError?: string;
+}> {
   if (!globalForPlanner.__studyPlannerRemoteLoadedUsers) {
     globalForPlanner.__studyPlannerRemoteLoadedUsers = new Set();
   }
@@ -1335,22 +1671,82 @@ async function hydrateUserFromRemoteIfNeeded(
       }
     };
 
-    // Fonte única de verdade no Supabase: tabelas dedicadas study_* (sem notion_cache_blocos)
+    // Fonte única de verdade no Supabase: tabelas dedicadas study_*
+    // (leitura somente-leitura de notion_cache_blocos ocorre APENAS no GET para transferência automática/detecção de backup antigo)
     const dedicatedRes = await loadUserBundleFromDedicatedTables(sb, userId);
-    if (dedicatedRes.status === 'ok') {
-      applyRemoteBundle(dedicatedRes.bundle);
+    if (dedicatedRes.status === 'ok' || dedicatedRes.status === 'empty') {
+      const currentBundle: DedicatedPlannerBundle =
+        dedicatedRes.status === 'ok'
+          ? dedicatedRes.bundle
+          : {
+              entries: [],
+              cycleConfig: DEFAULT_STUDY_CYCLE_CONFIG,
+              disciplines: [],
+              plans: [],
+              activePlanId: null,
+              activities: [],
+              questionLogs: [],
+              questionSessions: [],
+            };
+      const timerSyncError =
+        dedicatedRes.status === 'ok' ? dedicatedRes.bundle.timerSyncError : undefined;
+
+      if (forceRefresh && userId !== 'guest') {
+        const legacyRes = await readLegacyPlannerBackup(sb, userId);
+        if (legacyRes.status === 'error') {
+          if (dedicatedRes.status === 'ok') {
+            applyRemoteBundle(dedicatedRes.bundle);
+          }
+          globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
+          return {
+            remoteError: false,
+            legacyBackupError: `${legacyRes.error} Execute migrate_study_planner_data_now.sql no SQL Editor do Supabase para concluir a transferência.`,
+            ...(timerSyncError ? { timerSyncError } : {}),
+          };
+        }
+        if (legacyRes.status === 'ok') {
+          const merged = mergeLegacyIntoBundle(currentBundle, legacyRes.raw, userId);
+          const hasLegacyAdditions = Boolean(merged.summary.hasChanges);
+          if (hasLegacyAdditions) {
+            if (countBundleItems(currentBundle) === 0) {
+              // Tabelas dedicadas vazias: transfere automaticamente uma única vez sem tocar no backup antigo
+              const saveRes = await saveUserBundleToDedicatedTables(sb, userId, merged.bundle);
+              if (saveRes.status === 'ok') {
+                applyRemoteBundle(merged.bundle);
+                globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
+                return {
+                  remoteError: false,
+                  migratedFromLegacy: merged.summary,
+                  ...(timerSyncError ? { timerSyncError } : {}),
+                };
+              }
+              return {
+                remoteError: true,
+                remoteErrorMessage: `Encontramos seus dados antigos, mas não foi possível transferi-los automaticamente (${
+                  saveRes.status === 'error' ? saveRes.error : 'tabelas ausentes'
+                }). Execute migrate_study_planner_data_now.sql no SQL Editor do Supabase.`,
+              };
+            }
+            // Tabelas já possuem dados: apenas sinaliza opção de mesclar sem sobrescrever nada
+            applyRemoteBundle(currentBundle);
+            globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
+            return {
+              remoteError: false,
+              legacyBackupSummary: merged.summary,
+              ...(timerSyncError ? { timerSyncError } : {}),
+            };
+          }
+        }
+      }
+
+      if (dedicatedRes.status === 'ok') {
+        applyRemoteBundle(dedicatedRes.bundle);
+      }
       globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
       return {
         remoteError: false,
-        ...(dedicatedRes.bundle.timerSyncError
-          ? { timerSyncError: dedicatedRes.bundle.timerSyncError }
-          : {}),
+        ...(timerSyncError ? { timerSyncError } : {}),
       };
-    }
-
-    if (dedicatedRes.status === 'empty') {
-      globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
-      return { remoteError: false };
     }
 
     if (dedicatedRes.status === 'missing_tables') {
@@ -1385,6 +1781,9 @@ async function readStoreWithStatus(
   remoteError: boolean;
   remoteErrorMessage?: string;
   timerSyncError?: string;
+  legacyBackupSummary?: LegacyMigrationSummary;
+  migratedFromLegacy?: LegacyMigrationSummary;
+  legacyBackupError?: string;
 }> {
   if (!globalForPlanner.__studyPlannerStore) {
     const fromPrimary = await tryReadStoreFile(STORE_FILE);
@@ -1412,13 +1811,27 @@ async function readStoreWithStatus(
   let remoteError = false;
   let remoteErrorMessage: string | undefined;
   let timerSyncError: string | undefined;
+  let legacyBackupSummary: LegacyMigrationSummary | undefined;
+  let migratedFromLegacy: LegacyMigrationSummary | undefined;
+  let legacyBackupError: string | undefined;
   if (userId) {
     const res = await hydrateUserFromRemoteIfNeeded(store, userId, authToken, forceRefresh);
     remoteError = res.remoteError;
     remoteErrorMessage = res.remoteErrorMessage;
     timerSyncError = res.timerSyncError;
+    legacyBackupSummary = res.legacyBackupSummary;
+    migratedFromLegacy = res.migratedFromLegacy;
+    legacyBackupError = res.legacyBackupError;
   }
-  return { store, remoteError, remoteErrorMessage, timerSyncError };
+  return {
+    store,
+    remoteError,
+    remoteErrorMessage,
+    timerSyncError,
+    legacyBackupSummary,
+    migratedFromLegacy,
+    legacyBackupError,
+  };
 }
 
 async function persistStoreToDisk(store: StudyPlannerStoreData): Promise<boolean> {
@@ -1633,11 +2046,15 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const { store, remoteError, remoteErrorMessage, timerSyncError } = await readStoreWithStatus(
-      userId,
-      authToken,
-      userId !== 'guest'
-    );
+    const {
+      store,
+      remoteError,
+      remoteErrorMessage,
+      timerSyncError,
+      legacyBackupSummary,
+      migratedFromLegacy,
+      legacyBackupError,
+    } = await readStoreWithStatus(userId, authToken, userId !== 'guest');
     if (remoteError) {
       return NextResponse.json(
         {
@@ -1670,6 +2087,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       ...buildUserBundle(store, userId),
       ...(timerSyncError ? { timerSyncError } : {}),
+      ...(legacyBackupSummary ? { legacyBackupSummary } : {}),
+      ...(migratedFromLegacy ? { migratedFromLegacy } : {}),
+      ...(legacyBackupError ? { legacyBackupError } : {}),
     });
   } catch {
     return NextResponse.json({ error: 'Erro ao carregar plano de estudos.' }, { status: 500 });
@@ -1800,6 +2220,120 @@ export async function POST(req: NextRequest) {
         activeTimer: store.activeTimerByUser[userId] ?? null,
         activeTimerUpdatedAt: store.activeTimerUpdatedAtByUser[userId] ?? null,
         pendingCompletion: store.pendingCompletionByUser[userId] ?? null,
+      });
+    }
+
+    // Transferência explícita e não destrutiva dos dados legados (notion_cache_blocos -> study_*)
+    if (action === 'migrateFromLegacyCache') {
+      if (userId === 'guest') {
+        return NextResponse.json(
+          { error: 'A transferência de dados antigos está disponível apenas para contas autenticadas.' },
+          { status: 400 }
+        );
+      }
+      const sb = getServerSupabase(authToken, userId);
+      if (!sb) {
+        return NextResponse.json(
+          { error: 'Conexão com o Supabase indisponível para transferir seus dados antigos.' },
+          { status: 503 }
+        );
+      }
+
+      const dedicatedRes = await loadUserBundleFromDedicatedTables(sb, userId);
+      if (dedicatedRes.status === 'missing_tables') {
+        return NextResponse.json(
+          {
+            error:
+              'As tabelas dedicadas ainda não existem no Supabase. Execute migrate_study_planner_data_now.sql no SQL Editor.',
+          },
+          { status: 503 }
+        );
+      }
+      if (dedicatedRes.status === 'error') {
+        return NextResponse.json({ error: dedicatedRes.error }, { status: 503 });
+      }
+
+      const legacyRes = await readLegacyPlannerBackup(sb, userId);
+      if (legacyRes.status === 'not_found') {
+        return NextResponse.json(
+          { error: 'Nenhum backup antigo encontrado para esta conta.' },
+          { status: 404 }
+        );
+      }
+      if (legacyRes.status === 'error') {
+        return NextResponse.json({ error: legacyRes.error }, { status: 503 });
+      }
+
+      const currentBundle: DedicatedPlannerBundle =
+        dedicatedRes.status === 'ok'
+          ? dedicatedRes.bundle
+          : {
+              entries: [],
+              cycleConfig: DEFAULT_STUDY_CYCLE_CONFIG,
+              disciplines: [],
+              plans: [],
+              activePlanId: null,
+              activities: [],
+              questionLogs: [],
+              questionSessions: [],
+            };
+
+      const merged = mergeLegacyIntoBundle(currentBundle, legacyRes.raw, userId);
+      if (merged.summary.hasChanges) {
+        const saveRes = await saveUserBundleToDedicatedTables(sb, userId, merged.bundle);
+        if (saveRes.status === 'missing_tables') {
+          return NextResponse.json(
+            {
+              error:
+                'As tabelas dedicadas ainda não existem no Supabase. Execute migrate_study_planner_data_now.sql no SQL Editor.',
+            },
+            { status: 503 }
+          );
+        }
+        if (saveRes.status === 'error') {
+          return NextResponse.json(
+            {
+              error: `Falha ao transferir dados antigos: ${saveRes.error}. Você também pode executar migrate_study_planner_data_now.sql no SQL Editor do Supabase.`,
+            },
+            { status: 503 }
+          );
+        }
+      }
+
+      const { store } = await readStoreWithStatus(undefined, undefined, false);
+      if (!store.disciplinesByUser) store.disciplinesByUser = {};
+      if (!store.plansByUser) store.plansByUser = {};
+      if (!store.activePlanIdByUser) store.activePlanIdByUser = {};
+      if (!store.activitiesByUser) store.activitiesByUser = {};
+      if (!store.questionLogsByUser) store.questionLogsByUser = {};
+      if (!store.questionSessionsByUser) store.questionSessionsByUser = {};
+      if (!store.activeTimerByUser) store.activeTimerByUser = {};
+      if (!store.activeTimerUpdatedAtByUser) store.activeTimerUpdatedAtByUser = {};
+      if (!store.pendingCompletionByUser) store.pendingCompletionByUser = {};
+
+      store.byUser[userId] = merged.bundle.entries;
+      store.cycleByUser[userId] = merged.bundle.cycleConfig;
+      store.disciplinesByUser[userId] = merged.bundle.disciplines;
+      store.plansByUser[userId] = merged.bundle.plans;
+      store.activePlanIdByUser[userId] = merged.bundle.activePlanId;
+      store.activitiesByUser[userId] = merged.bundle.activities;
+      store.questionLogsByUser[userId] = merged.bundle.questionLogs;
+      store.questionSessionsByUser[userId] = merged.bundle.questionSessions;
+      if (!currentBundle.timerColumnsMissing) {
+        store.activeTimerByUser[userId] = currentBundle.activeTimer ?? null;
+        store.activeTimerUpdatedAtByUser[userId] = currentBundle.activeTimerUpdatedAt ?? null;
+        store.pendingCompletionByUser[userId] = currentBundle.pendingCompletion ?? null;
+      }
+
+      if (!globalForPlanner.__studyPlannerRemoteLoadedUsers) {
+        globalForPlanner.__studyPlannerRemoteLoadedUsers = new Set();
+      }
+      globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
+      await persistStoreToDisk(store);
+
+      return NextResponse.json({
+        ...buildUserBundle(store, userId),
+        migratedFromLegacy: merged.summary,
       });
     }
 

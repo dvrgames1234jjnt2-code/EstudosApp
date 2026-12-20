@@ -178,6 +178,17 @@ CREATE TABLE IF NOT EXISTS public.study_planner_meta (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Garante colunas adicionadas posteriormente em instalações já existentes
+ALTER TABLE public.study_planner_meta
+  ADD COLUMN IF NOT EXISTS active_timer jsonb,
+  ADD COLUMN IF NOT EXISTS active_timer_updated_at timestamptz,
+  ADD COLUMN IF NOT EXISTS pending_completion jsonb;
+
+ALTER TABLE public.study_disciplines
+  ADD COLUMN IF NOT EXISTS weak_points jsonb NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS hide_cover_title boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+
 -- ============================================================================
 -- SEGURANÇA: ROW LEVEL SECURITY (isolamento estrito por usuário autenticado)
 -- ============================================================================
@@ -240,8 +251,97 @@ CREATE POLICY "study_planner_meta_own" ON public.study_planner_meta
 
 -- ============================================================================
 -- MIGRAÇÃO AUTOMÁTICA DOS DADOS EXISTENTES EM notion_cache_blocos
--- (Idempotente: pode ser executado mais de uma vez sem duplicar registros)
+-- (Idempotente e não destrutiva: pode ser executado várias vezes sem duplicar)
 -- ============================================================================
+CREATE OR REPLACE FUNCTION pg_temp.safe_timestamptz(p_text text, p_fallback timestamptz DEFAULT now())
+RETURNS timestamptz
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF p_text IS NULL OR btrim(p_text) = '' THEN
+    RETURN p_fallback;
+  END IF;
+  RETURN p_text::timestamptz;
+EXCEPTION WHEN others THEN
+  RETURN p_fallback;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION pg_temp.safe_unwrap_json_object(p_raw text, p_max_depth integer DEFAULT 4)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_val jsonb;
+  v_depth integer := 0;
+BEGIN
+  IF p_raw IS NULL OR btrim(p_raw) = '' THEN
+    RETURN NULL;
+  END IF;
+  BEGIN
+    v_val := p_raw::jsonb;
+  EXCEPTION WHEN others THEN
+    RETURN NULL;
+  END;
+  WHILE jsonb_typeof(v_val) = 'string' AND v_depth < p_max_depth LOOP
+    BEGIN
+      v_val := (v_val #>> '{}')::jsonb;
+    EXCEPTION WHEN others THEN
+      RETURN NULL;
+    END;
+    v_depth := v_depth + 1;
+  END LOOP;
+  IF jsonb_typeof(v_val) <> 'object' THEN
+    RETURN NULL;
+  END IF;
+  RETURN v_val;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION pg_temp.safe_unwrap_jsonb_object(p_val jsonb, p_max_depth integer DEFAULT 4)
+RETURNS jsonb
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_cur jsonb := p_val;
+  v_depth integer := 0;
+BEGIN
+  IF v_cur IS NULL THEN
+    RETURN NULL;
+  END IF;
+  WHILE jsonb_typeof(v_cur) = 'string' AND v_depth < p_max_depth LOOP
+    BEGIN
+      v_cur := (v_cur #>> '{}')::jsonb;
+    EXCEPTION WHEN others THEN
+      RETURN NULL;
+    END;
+    v_depth := v_depth + 1;
+  END LOOP;
+  IF jsonb_typeof(v_cur) <> 'object' THEN
+    RETURN NULL;
+  END IF;
+  RETURN v_cur;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION pg_temp.extract_item_name(p_item jsonb)
+RETURNS text
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF p_item IS NULL THEN
+    RETURN '';
+  END IF;
+  IF jsonb_typeof(p_item) = 'string' THEN
+    RETURN btrim(COALESCE(p_item #>> '{}', ''));
+  END IF;
+  IF jsonb_typeof(p_item) = 'object' THEN
+    RETURN btrim(COALESCE(p_item ->> 'name', ''));
+  END IF;
+  RETURN '';
+END;
+$$;
+
 DO $$
 DECLARE
   r RECORD;
@@ -250,12 +350,14 @@ DECLARE
   v_active_plan_id text;
   v_disc jsonb;
   v_disc_id text;
+  v_topic_item jsonb;
   v_topic_text text;
   v_topic_lower text;
   v_topic_id text;
   v_topic_idx integer;
   v_parent_key text;
   v_sub_json jsonb;
+  v_sub_item jsonb;
   v_sub_text text;
   v_sub_lower text;
   v_sub_id text;
@@ -274,26 +376,27 @@ BEGIN
     SELECT block_id, data_json, updated_at
     FROM public.notion_cache_blocos
     WHERE block_id LIKE 'study_planner_u_%'
+    ORDER BY block_id
   LOOP
     v_user_id := substring(r.block_id FROM length('study_planner_u_') + 1);
     IF v_user_id IS NULL OR btrim(v_user_id) = '' THEN
       CONTINUE;
     END IF;
 
-    BEGIN
-      v_json := r.data_json::jsonb;
-    EXCEPTION WHEN others THEN
-      RAISE NOTICE 'Ignorando block_id %: JSON inválido.', r.block_id;
-      CONTINUE;
-    END;
+    IF pg_typeof(r.data_json)::text IN ('jsonb', 'json') THEN
+      v_json := pg_temp.safe_unwrap_jsonb_object(r.data_json::jsonb);
+    ELSE
+      v_json := pg_temp.safe_unwrap_json_object(r.data_json::text);
+    END IF;
 
-    IF jsonb_typeof(v_json) <> 'object' THEN
+    IF v_json IS NULL THEN
+      RAISE NOTICE 'Ignorando block_id %: conteúdo não é um objeto JSON válido.', r.block_id;
       CONTINUE;
     END IF;
 
     v_active_plan_id := NULLIF(btrim(COALESCE(v_json ->> 'activePlanId', '')), '');
 
-    -- Metadados (active_plan_id + entries/cycle_config legados)
+    -- Metadados (preenche apenas campos vazios sem sobrescrever dados atuais ou cronômetro)
     INSERT INTO public.study_planner_meta (user_id, active_plan_id, entries, cycle_config, updated_at)
     VALUES (
       v_user_id,
@@ -302,12 +405,31 @@ BEGIN
       CASE WHEN jsonb_typeof(v_json -> 'cycleConfig') = 'object' THEN v_json -> 'cycleConfig' ELSE '{"items":[],"currentCycleIndex":0,"weeklySlots":[],"updatedAt":""}'::jsonb END,
       COALESCE(r.updated_at, now())
     )
-    ON CONFLICT (user_id) DO NOTHING;
+    ON CONFLICT (user_id) DO UPDATE SET
+      active_plan_id = COALESCE(NULLIF(btrim(COALESCE(public.study_planner_meta.active_plan_id, '')), ''), EXCLUDED.active_plan_id),
+      entries = CASE
+        WHEN jsonb_typeof(public.study_planner_meta.entries) = 'array'
+             AND jsonb_array_length(public.study_planner_meta.entries) > 0
+          THEN public.study_planner_meta.entries
+        ELSE EXCLUDED.entries
+      END,
+      cycle_config = CASE
+        WHEN (jsonb_typeof(public.study_planner_meta.cycle_config -> 'items') = 'array'
+              AND jsonb_array_length(public.study_planner_meta.cycle_config -> 'items') > 0)
+             OR (jsonb_typeof(public.study_planner_meta.cycle_config -> 'weeklySlots') = 'array'
+                 AND jsonb_array_length(public.study_planner_meta.cycle_config -> 'weeklySlots') > 0)
+          THEN public.study_planner_meta.cycle_config
+        ELSE EXCLUDED.cycle_config
+      END,
+      updated_at = GREATEST(public.study_planner_meta.updated_at, EXCLUDED.updated_at);
 
     -- Disciplinas, Tópicos e Subtópicos
     IF jsonb_typeof(v_json -> 'disciplines') = 'array' THEN
       FOR v_disc IN SELECT value FROM jsonb_array_elements(v_json -> 'disciplines')
       LOOP
+        IF jsonb_typeof(v_disc) <> 'object' THEN
+          CONTINUE;
+        END IF;
         v_disc_id := NULLIF(btrim(COALESCE(v_disc ->> 'id', '')), '');
         IF v_disc_id IS NULL THEN
           CONTINUE;
@@ -328,17 +450,24 @@ BEGIN
           CASE WHEN lower(COALESCE(v_disc ->> 'hideCoverTitle', '')) IN ('true', 't', '1') THEN true ELSE false END,
           CASE WHEN lower(COALESCE(v_disc ->> 'archived', '')) IN ('true', 't', '1') THEN true ELSE false END,
           CASE WHEN jsonb_typeof(v_disc -> 'weakPoints') = 'array' THEN v_disc -> 'weakPoints' ELSE '[]'::jsonb END,
-          CASE WHEN (v_disc ->> 'createdAt') ~ '^\d{4}-\d{2}-\d{2}' THEN (v_disc ->> 'createdAt')::timestamptz ELSE now() END,
-          CASE WHEN (v_disc ->> 'updatedAt') ~ '^\d{4}-\d{2}-\d{2}' THEN (v_disc ->> 'updatedAt')::timestamptz ELSE now() END
+          pg_temp.safe_timestamptz(v_disc ->> 'createdAt', now()),
+          pg_temp.safe_timestamptz(v_disc ->> 'updatedAt', now())
         )
-        ON CONFLICT (user_id, id) DO NOTHING;
+        ON CONFLICT (user_id, id) DO UPDATE SET
+          weak_points = EXCLUDED.weak_points
+        WHERE (
+          jsonb_typeof(public.study_disciplines.weak_points) <> 'array'
+          OR jsonb_array_length(public.study_disciplines.weak_points) = 0
+        )
+          AND jsonb_typeof(EXCLUDED.weak_points) = 'array'
+          AND jsonb_array_length(EXCLUDED.weak_points) > 0;
 
-        -- Tópicos (disciplina.subjects)
+        -- Tópicos (disciplina.subjects; aceita string ou { name })
         v_topic_idx := 0;
         IF jsonb_typeof(v_disc -> 'subjects') = 'array' THEN
-          FOR v_topic_text IN SELECT value FROM jsonb_array_elements_text(v_disc -> 'subjects')
+          FOR v_topic_item IN SELECT value FROM jsonb_array_elements(v_disc -> 'subjects')
           LOOP
-            v_topic_text := btrim(COALESCE(v_topic_text, ''));
+            v_topic_text := pg_temp.extract_item_name(v_topic_item);
             v_topic_lower := lower(v_topic_text);
             IF v_topic_text = '' THEN
               CONTINUE;
@@ -357,7 +486,7 @@ BEGIN
           END LOOP;
         END IF;
 
-        -- Subtópicos (disciplina.subtopicsByTopic)
+        -- Subtópicos (disciplina.subtopicsByTopic; aceita string ou { name })
         IF jsonb_typeof(v_disc -> 'subtopicsByTopic') = 'object' THEN
           FOR v_parent_key, v_sub_json IN SELECT key, value FROM jsonb_each(v_disc -> 'subtopicsByTopic')
           LOOP
@@ -389,9 +518,9 @@ BEGIN
             END IF;
 
             v_sub_idx := 0;
-            FOR v_sub_text IN SELECT value FROM jsonb_array_elements_text(v_sub_json)
+            FOR v_sub_item IN SELECT value FROM jsonb_array_elements(v_sub_json)
             LOOP
-              v_sub_text := btrim(COALESCE(v_sub_text, ''));
+              v_sub_text := pg_temp.extract_item_name(v_sub_item);
               v_sub_lower := lower(v_sub_text);
               IF v_sub_text = '' OR v_topic_id IS NULL THEN
                 CONTINUE;
@@ -415,7 +544,7 @@ BEGIN
     IF jsonb_typeof(v_json -> 'plans') = 'array' THEN
       FOR v_plan IN SELECT value FROM jsonb_array_elements(v_json -> 'plans')
       LOOP
-        IF NULLIF(btrim(COALESCE(v_plan ->> 'id', '')), '') IS NULL THEN
+        IF jsonb_typeof(v_plan) <> 'object' OR NULLIF(btrim(COALESCE(v_plan ->> 'id', '')), '') IS NULL THEN
           CONTINUE;
         END IF;
         INSERT INTO public.study_plans (
@@ -434,8 +563,8 @@ BEGIN
           CASE WHEN jsonb_typeof(v_plan -> 'cycle') = 'object' THEN v_plan -> 'cycle' ELSE '{}'::jsonb END,
           CASE WHEN jsonb_typeof(v_plan -> 'schedule') = 'array' THEN v_plan -> 'schedule' ELSE '[]'::jsonb END,
           CASE WHEN jsonb_typeof(v_plan -> 'trail') = 'object' THEN v_plan -> 'trail' ELSE '{"completedKeys":[],"completedDisciplineIds":[],"subtopicsByTopic":{}}'::jsonb END,
-          CASE WHEN (v_plan ->> 'createdAt') ~ '^\d{4}-\d{2}-\d{2}' THEN (v_plan ->> 'createdAt')::timestamptz ELSE now() END,
-          CASE WHEN (v_plan ->> 'updatedAt') ~ '^\d{4}-\d{2}-\d{2}' THEN (v_plan ->> 'updatedAt')::timestamptz ELSE now() END
+          pg_temp.safe_timestamptz(v_plan ->> 'createdAt', now()),
+          pg_temp.safe_timestamptz(v_plan ->> 'updatedAt', now())
         )
         ON CONFLICT (user_id, id) DO NOTHING;
       END LOOP;
@@ -445,7 +574,7 @@ BEGIN
     IF jsonb_typeof(v_json -> 'activities') = 'array' THEN
       FOR v_act IN SELECT value FROM jsonb_array_elements(v_json -> 'activities')
       LOOP
-        IF NULLIF(btrim(COALESCE(v_act ->> 'id', '')), '') IS NULL THEN
+        IF jsonb_typeof(v_act) <> 'object' OR NULLIF(btrim(COALESCE(v_act ->> 'id', '')), '') IS NULL THEN
           CONTINUE;
         END IF;
         INSERT INTO public.study_activities (
@@ -470,14 +599,14 @@ BEGIN
           NULLIF(btrim(COALESCE(v_act ->> 'objective', '')), ''),
           NULLIF(btrim(COALESCE(v_act ->> 'plannedDate', '')), ''),
           NULLIF(btrim(COALESCE(v_act ->> 'actualDate', '')), ''),
-          CASE WHEN (v_act ->> 'startedAt') ~ '^\d{4}-\d{2}-\d{2}' THEN (v_act ->> 'startedAt')::timestamptz ELSE now() END,
-          CASE WHEN (v_act ->> 'endedAt') ~ '^\d{4}-\d{2}-\d{2}' THEN (v_act ->> 'endedAt')::timestamptz ELSE now() END,
+          pg_temp.safe_timestamptz(v_act ->> 'startedAt', now()),
+          pg_temp.safe_timestamptz(v_act ->> 'endedAt', now()),
           NULLIF(btrim(COALESCE(v_act ->> 'notes', '')), ''),
           CASE WHEN jsonb_typeof(v_act -> 'weakPoints') = 'array' THEN v_act -> 'weakPoints' ELSE NULL END,
           CASE WHEN (v_act ->> 'cycleRound') ~ '^\d+(\.\d+)?$' THEN round((v_act ->> 'cycleRound')::numeric)::integer ELSE NULL END,
           CASE WHEN (v_act ->> 'questionsDone') ~ '^\d+(\.\d+)?$' THEN round((v_act ->> 'questionsDone')::numeric)::integer ELSE NULL END,
           CASE WHEN (v_act ->> 'questionsCorrect') ~ '^\d+(\.\d+)?$' THEN round((v_act ->> 'questionsCorrect')::numeric)::integer ELSE NULL END,
-          CASE WHEN (v_act ->> 'createdAt') ~ '^\d{4}-\d{2}-\d{2}' THEN (v_act ->> 'createdAt')::timestamptz ELSE now() END
+          pg_temp.safe_timestamptz(v_act ->> 'createdAt', now())
         )
         ON CONFLICT (user_id, id) DO NOTHING;
       END LOOP;
@@ -487,7 +616,7 @@ BEGIN
     IF jsonb_typeof(v_json -> 'questionLogs') = 'array' THEN
       FOR v_qlog IN SELECT value FROM jsonb_array_elements(v_json -> 'questionLogs')
       LOOP
-        IF NULLIF(btrim(COALESCE(v_qlog ->> 'id', '')), '') IS NULL THEN
+        IF jsonb_typeof(v_qlog) <> 'object' OR NULLIF(btrim(COALESCE(v_qlog ->> 'id', '')), '') IS NULL THEN
           CONTINUE;
         END IF;
         INSERT INTO public.study_question_logs (
@@ -505,7 +634,7 @@ BEGIN
           NULLIF(btrim(COALESCE(v_qlog ->> 'activityId', '')), ''),
           NULLIF(btrim(COALESCE(v_qlog ->> 'sessionId', '')), ''),
           COALESCE(NULLIF(btrim(v_qlog ->> 'dateKey'), ''), to_char(now(), 'YYYY-MM-DD')),
-          CASE WHEN (v_qlog ->> 'createdAt') ~ '^\d{4}-\d{2}-\d{2}' THEN (v_qlog ->> 'createdAt')::timestamptz ELSE now() END
+          pg_temp.safe_timestamptz(v_qlog ->> 'createdAt', now())
         )
         ON CONFLICT (user_id, id) DO NOTHING;
       END LOOP;
@@ -515,7 +644,7 @@ BEGIN
     IF jsonb_typeof(v_json -> 'questionSessions') = 'array' THEN
       FOR v_qsess IN SELECT value FROM jsonb_array_elements(v_json -> 'questionSessions')
       LOOP
-        IF NULLIF(btrim(COALESCE(v_qsess ->> 'id', '')), '') IS NULL THEN
+        IF jsonb_typeof(v_qsess) <> 'object' OR NULLIF(btrim(COALESCE(v_qsess ->> 'id', '')), '') IS NULL THEN
           CONTINUE;
         END IF;
         INSERT INTO public.study_question_sessions (
@@ -528,8 +657,8 @@ BEGIN
           v_qsess ->> 'id',
           COALESCE(NULLIF(btrim(v_qsess ->> 'title'), ''), 'Sessão de questões'),
           COALESCE(NULLIF(btrim(v_qsess ->> 'dateKey'), ''), to_char(now(), 'YYYY-MM-DD')),
-          CASE WHEN (v_qsess ->> 'startedAt') ~ '^\d{4}-\d{2}-\d{2}' THEN (v_qsess ->> 'startedAt')::timestamptz ELSE now() END,
-          CASE WHEN (v_qsess ->> 'endedAt') ~ '^\d{4}-\d{2}-\d{2}' THEN (v_qsess ->> 'endedAt')::timestamptz ELSE now() END,
+          pg_temp.safe_timestamptz(v_qsess ->> 'startedAt', now()),
+          pg_temp.safe_timestamptz(v_qsess ->> 'endedAt', now()),
           GREATEST(0, CASE WHEN (v_qsess ->> 'durationSeconds') ~ '^-?\d+(\.\d+)?$' THEN round((v_qsess ->> 'durationSeconds')::numeric)::integer ELSE 0 END),
           GREATEST(0, CASE WHEN (v_qsess ->> 'totalQuestions') ~ '^-?\d+(\.\d+)?$' THEN round((v_qsess ->> 'totalQuestions')::numeric)::integer ELSE 0 END),
           GREATEST(0, CASE WHEN (v_qsess ->> 'correctCount') ~ '^-?\d+(\.\d+)?$' THEN round((v_qsess ->> 'correctCount')::numeric)::integer ELSE 0 END),
@@ -538,13 +667,15 @@ BEGIN
           NULLIF(btrim(COALESCE(v_qsess ->> 'notes', '')), ''),
           CASE WHEN jsonb_typeof(v_qsess -> 'activityIds') = 'array' THEN v_qsess -> 'activityIds' ELSE NULL END,
           NULLIF(btrim(COALESCE(v_qsess ->> 'timerSessionId', '')), ''),
-          CASE WHEN (v_qsess ->> 'createdAt') ~ '^\d{4}-\d{2}-\d{2}' THEN (v_qsess ->> 'createdAt')::timestamptz ELSE now() END
+          pg_temp.safe_timestamptz(v_qsess ->> 'createdAt', now())
         )
         ON CONFLICT (user_id, id) DO NOTHING;
       END LOOP;
     END IF;
   END LOOP;
 END $$;
+
+NOTIFY pgrst, 'reload schema';
 
 -- Após conferir que todos os seus dados estão corretos nas novas tabelas,
 -- descomente e execute a linha abaixo para limpar os registros antigos do cache do Notion:

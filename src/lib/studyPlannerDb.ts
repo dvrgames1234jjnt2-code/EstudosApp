@@ -1148,3 +1148,95 @@ export async function deleteUserPlannerDataFromDedicatedTables(
     sb.from('study_planner_meta').delete().eq('user_id', userId),
   ]);
 }
+
+export interface LegacyMigrationSummary {
+  addedDisciplines: number;
+  addedTopics: number;
+  addedSubtopics: number;
+  addedPlans: number;
+  addedActivities: number;
+  addedQuestionLogs: number;
+  addedQuestionSessions: number;
+  addedEntries: number;
+  addedWeakPoints?: number;
+  cycleConfigRestored?: boolean;
+  activePlanRestored?: boolean;
+  hasChanges?: boolean;
+  totalAdded: number;
+}
+
+function unwrapJsonObject(value: unknown, maxDepth = 4): Record<string, unknown> | null {
+  let current: unknown = value;
+  for (let depth = 0; depth < maxDepth; depth++) {
+    if (typeof current !== 'string') break;
+    const trimmed = current.trim();
+    if (!trimmed) return null;
+    try {
+      current = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (!current || typeof current !== 'object' || Array.isArray(current)) {
+    return null;
+  }
+  return current as Record<string, unknown>;
+}
+
+/**
+ * Leitura ESTRITAMENTE SOMENTE-LEITURA do registro legado em notion_cache_blocos
+ * (block_id = study_planner_u_<userId>) exclusivamente para transferir dados antigos
+ * para as tabelas dedicadas study_*. Nunca grava ou exclui de notion_cache_blocos.
+ */
+export async function readLegacyPlannerBackup(
+  sb: SupabaseClient,
+  userId: string
+): Promise<
+  | { status: 'ok'; raw: Record<string, unknown>; updatedAt: string | null }
+  | { status: 'not_found' }
+  | { status: 'error'; error: string }
+> {
+  const cleanUserId = String(userId ?? '').trim();
+  if (!cleanUserId || cleanUserId === 'guest') {
+    return { status: 'not_found' };
+  }
+  const blockId = `study_planner_u_${cleanUserId}`;
+  const { data, error } = await sb
+    .from('notion_cache_blocos')
+    .select('data_json, updated_at')
+    .eq('block_id', blockId)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return { status: 'not_found' };
+    }
+    const formatted = formatPostgrestError('verificação do backup legado', error);
+    console.error('[studyPlannerDb]', formatted);
+    return {
+      status: 'error',
+      error: formatted,
+    };
+  }
+
+  if (!data) {
+    return { status: 'not_found' };
+  }
+
+  const row = data as { data_json?: unknown; updated_at?: string | null };
+  const unwrapped = unwrapJsonObject(row.data_json);
+  if (!unwrapped) {
+    return {
+      status: 'error',
+      error:
+        'Encontramos um registro de backup antigo, mas seu formato JSON não pôde ser lido automaticamente. Execute migrate_study_planner_data_now.sql no SQL Editor do Supabase.',
+    };
+  }
+
+  return {
+    status: 'ok',
+    raw: unwrapped,
+    updatedAt: typeof row.updated_at === 'string' ? row.updated_at : null,
+  };
+}
+

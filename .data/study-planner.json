@@ -1,6 +1,5 @@
 {
   "byUser": {
-    "smoke_test_user": [],
     "guest": []
   },
   "cycleByUser": {
@@ -12,87 +11,26 @@
     }
   },
   "disciplinesByUser": {
-    "smoke_test_user": [],
-    "guest": [
-      {
-        "id": "disc_mxucso8y_xi1zxn",
-        "name": "__smoke_disc__",
-        "color": "sky",
-        "coverStyle": "classic",
-        "hideCoverTitle": false,
-        "archived": false,
-        "subjects": [
-          "Topico Renomeado",
-          "Topico B"
-        ],
-        "weakPoints": [
-          "Ponto 1"
-        ],
-        "createdAt": "2026-12-19T11:48:25.666Z",
-        "updatedAt": "2026-12-19T11:48:25.718Z"
-      }
-    ]
+    "guest": []
   },
   "plansByUser": {
-    "smoke_test_user": [],
     "guest": []
   },
   "activePlanIdByUser": {},
   "activitiesByUser": {
-    "__smoke_sess__": [],
     "guest": []
   },
   "questionLogsByUser": {
-    "__smoke_qlog__": [],
-    "__smoke_sess__": [],
     "guest": []
   },
   "questionSessionsByUser": {
-    "__smoke_sess__": [],
     "guest": []
   },
   "activeTimerByUser": {
-    "guest": {
-      "entryId": null,
-      "activityId": null,
-      "disciplineId": null,
-      "planId": null,
-      "cycleItemId": null,
-      "activeTopic": null,
-      "activeTopicStartedAt": null,
-      "sessionId": "sess_smoke_1",
-      "actionType": "estudo",
-      "mode": "pomodoro",
-      "startedAt": "2026-12-19T12:00:00.000Z",
-      "isPaused": true,
-      "currentPauseStartedAt": "2026-12-19T19:17:45.618Z",
-      "currentPauseReason": "Descanso Pomodoro pronto",
-      "currentPauseKind": "pomodoro_break",
-      "pauses": [
-        {
-          "pausedAt": "2026-12-19T19:17:45.618Z",
-          "resumedAt": null,
-          "reason": "Pausa Pomodoro automática",
-          "kind": "pomodoro_break"
-        }
-      ],
-      "accumulatedPauseSeconds": 0,
-      "targetSeconds": 1800,
-      "pomodoroFocusMinutes": 3,
-      "pomodoroShortBreakMinutes": 1,
-      "pomodoroLongBreakMinutes": 2,
-      "pomodoroCyclesBeforeLongBreak": 3,
-      "pomodoroPhase": "short_break",
-      "pomodoroPhaseStartedAt": "2026-12-19T19:17:45.618Z",
-      "pomodoroPhaseAccumulatedPauseSeconds": 0,
-      "pomodoroCyclesCompleted": 1,
-      "soundEnabled": true,
-      "autoStartBreaks": false,
-      "updatedAt": "2026-12-19T19:17:45.618Z"
-    }
+    "guest": null
   },
   "activeTimerUpdatedAtByUser": {
-    "guest": "2026-12-19T19:17:45.618Z"
+    "guest": null
   },
   "pendingCompletionByUser": {
     "guest": null
