@@ -31,9 +31,9 @@ interface MinigamesMetaStore {
   reviewsByCardId: Record<string, CardReviewRecord>;
 }
 
-const DATA_DIR = path.join(process.cwd(), '.data');
-const DATA_FILE = path.join(DATA_DIR, 'flashcards-tree.json');
-const TMP_DATA_FILE = path.join(os.tmpdir(), 'simuladosbb-flashcards-tree.json');
+const DATA_DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), '.data');
+const DATA_FILE = path.join(/*turbopackIgnore: true*/ process.cwd(), '.data', 'flashcards-tree.json');
+const TMP_DATA_FILE = path.join(/*turbopackIgnore: true*/ os.tmpdir(), 'simuladosbb-flashcards-tree.json');
 const META_CACHE_BLOCK_ID = 'flashcards_tree_meta_v1';
 
 const globalForFlashcards = globalThis as typeof globalThis & {
@@ -684,7 +684,7 @@ async function resolveMinigamesTargetDeckId(
 
 async function tryReadJsonFile(filePath: string): Promise<LocalStoreData | null> {
   try {
-    const raw = await fs.readFile(filePath, 'utf8');
+    const raw = await fs.readFile(/*turbopackIgnore: true*/ filePath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<LocalStoreData>;
     if (Array.isArray(parsed.decks) && Array.isArray(parsed.flashcards)) {
       return {
@@ -701,10 +701,10 @@ async function tryReadJsonFile(filePath: string): Promise<LocalStoreData | null>
 
 async function tryWriteJsonFile(filePath: string, data: LocalStoreData): Promise<boolean> {
   try {
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.mkdir(/*turbopackIgnore: true*/ path.dirname(/*turbopackIgnore: true*/ filePath), { recursive: true });
     const tmpFile = `${filePath}.tmp`;
-    await fs.writeFile(tmpFile, JSON.stringify(data, null, 2), 'utf8');
-    await fs.rename(tmpFile, filePath);
+    await fs.writeFile(/*turbopackIgnore: true*/ tmpFile, JSON.stringify(data, null, 2), 'utf8');
+    await fs.rename(/*turbopackIgnore: true*/ tmpFile, /*turbopackIgnore: true*/ filePath);
     return true;
   } catch {
     return false;

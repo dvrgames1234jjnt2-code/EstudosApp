@@ -21,9 +21,12 @@ interface NotionRespostasStore {
   byUser: Record<string, NotionRespostaRecord[]>;
 }
 
-const DATA_DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), '.data');
-const STORE_FILE = path.join(/*turbopackIgnore: true*/ DATA_DIR, 'notion-respostas.json');
-const TMP_STORE_FILE = path.join(/*turbopackIgnore: true*/ os.tmpdir(), 'simuladosbb-notion-respostas.json');
+const getLocalDataDir = () =>
+  path.join(/*turbopackIgnore: true*/ process.cwd(), '.data');
+const getLocalStoreFile = () =>
+  path.join(/*turbopackIgnore: true*/ process.cwd(), '.data', 'notion-respostas.json');
+const getTmpStoreFile = () =>
+  path.join(/*turbopackIgnore: true*/ os.tmpdir(), 'simuladosbb-notion-respostas.json');
 
 const globalForNotionRespostas = globalThis as typeof globalThis & {
   __notionRespostasStore?: NotionRespostasStore;
@@ -71,23 +74,36 @@ function isMissingColumnError(err: unknown): boolean {
   );
 }
 
+async function readStoreFile(targetPath: string): Promise<NotionRespostasStore | null> {
+  try {
+    const raw = await fs.readFile(/*turbopackIgnore: true*/ targetPath, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<NotionRespostasStore>;
+    if (parsed && typeof parsed.byUser === 'object' && parsed.byUser) {
+      return { byUser: parsed.byUser };
+    }
+  } catch {
+    // file missing or unreadable
+  }
+  return null;
+}
+
 async function readStore(): Promise<NotionRespostasStore> {
   if (globalForNotionRespostas.__notionRespostasStore) {
     return globalForNotionRespostas.__notionRespostasStore;
   }
 
-  for (const file of [STORE_FILE, TMP_STORE_FILE]) {
-    try {
-      const raw = await fs.readFile(file, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<NotionRespostasStore>;
-      if (parsed && typeof parsed.byUser === 'object' && parsed.byUser) {
-        const store: NotionRespostasStore = { byUser: parsed.byUser };
-        globalForNotionRespostas.__notionRespostasStore = store;
-        return store;
-      }
-    } catch {
-      // try next path
-    }
+  const fromLocal = process.env.VERCEL
+    ? null
+    : await readStoreFile(getLocalStoreFile());
+  if (fromLocal) {
+    globalForNotionRespostas.__notionRespostasStore = fromLocal;
+    return fromLocal;
+  }
+
+  const fromTmp = await readStoreFile(getTmpStoreFile());
+  if (fromTmp) {
+    globalForNotionRespostas.__notionRespostasStore = fromTmp;
+    return fromTmp;
   }
 
   const empty: NotionRespostasStore = { byUser: {} };
@@ -103,15 +119,19 @@ async function writeStore(store: NotionRespostasStore): Promise<void> {
   const nextChain = prevChain
     .catch(() => {})
     .then(async () => {
-      try {
-        await fs.mkdir(DATA_DIR, { recursive: true });
-        await fs.writeFile(STORE_FILE, payload, 'utf8');
-      } catch {
+      if (!process.env.VERCEL) {
         try {
-          await fs.writeFile(TMP_STORE_FILE, payload, 'utf8');
+          await fs.mkdir(/*turbopackIgnore: true*/ getLocalDataDir(), { recursive: true });
+          await fs.writeFile(/*turbopackIgnore: true*/ getLocalStoreFile(), payload, 'utf8');
+          return;
         } catch {
-          // ignore fs errors on read-only environments
+          // fall back to tmpdir below
         }
+      }
+      try {
+        await fs.writeFile(/*turbopackIgnore: true*/ getTmpStoreFile(), payload, 'utf8');
+      } catch {
+        // ignore fs errors on read-only environments
       }
     });
 

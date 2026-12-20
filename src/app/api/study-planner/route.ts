@@ -76,9 +76,9 @@ interface StudyPlannerStoreData {
   pendingCompletionByUser?: Record<string, CompletedPendingSession | null>;
 }
 
-const DATA_DIR = path.join(process.cwd(), '.data');
-const STORE_FILE = path.join(DATA_DIR, 'study-planner.json');
-const TMP_STORE_FILE = path.join(os.tmpdir(), 'simuladosbb-study-planner.json');
+const DATA_DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), '.data');
+const STORE_FILE = path.join(/*turbopackIgnore: true*/ process.cwd(), '.data', 'study-planner.json');
+const TMP_STORE_FILE = path.join(/*turbopackIgnore: true*/ os.tmpdir(), 'simuladosbb-study-planner.json');
 
 const globalForPlanner = globalThis as typeof globalThis & {
   __studyPlannerStore?: StudyPlannerStoreData;
@@ -1190,7 +1190,7 @@ function parseStoreObject(parsed: Partial<StudyPlannerStoreData>): StudyPlannerS
 
 async function tryReadStoreFile(filePath: string): Promise<StudyPlannerStoreData | null> {
   try {
-    const raw = await fs.readFile(filePath, 'utf8');
+    const raw = await fs.readFile(/*turbopackIgnore: true*/ filePath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<StudyPlannerStoreData>;
     return parseStoreObject(parsed);
   } catch {
@@ -1200,10 +1200,10 @@ async function tryReadStoreFile(filePath: string): Promise<StudyPlannerStoreData
 
 async function tryWriteStoreFile(filePath: string, payload: string): Promise<boolean> {
   try {
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.mkdir(/*turbopackIgnore: true*/ path.dirname(/*turbopackIgnore: true*/ filePath), { recursive: true });
     const tmpFile = `${filePath}.${process.pid}.tmp`;
-    await fs.writeFile(tmpFile, payload, 'utf8');
-    await fs.rename(tmpFile, filePath);
+    await fs.writeFile(/*turbopackIgnore: true*/ tmpFile, payload, 'utf8');
+    await fs.rename(/*turbopackIgnore: true*/ tmpFile, /*turbopackIgnore: true*/ filePath);
     return true;
   } catch {
     return false;

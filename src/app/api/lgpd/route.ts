@@ -9,15 +9,17 @@ import {
   loadUserBundleFromDedicatedTables,
 } from '@/lib/studyPlannerDb';
 
-const PLANNER_FILES = [
-  path.join(process.cwd(), '.data', 'study-planner.json'),
-  path.join(os.tmpdir(), 'simuladosbb-study-planner.json'),
+const getPlannerFiles = () => [
+  ...(process.env.VERCEL
+    ? []
+    : [path.join(/*turbopackIgnore: true*/ process.cwd(), '.data', 'study-planner.json')]),
+  path.join(/*turbopackIgnore: true*/ os.tmpdir(), 'simuladosbb-study-planner.json'),
 ];
 
 async function readPlannerUserSlice(userId: string): Promise<Record<string, unknown> | null> {
-  for (const filePath of PLANNER_FILES) {
+  for (const filePath of getPlannerFiles()) {
     try {
-      const raw = await fs.readFile(filePath, 'utf8');
+      const raw = await fs.readFile(/*turbopackIgnore: true*/ filePath, 'utf8');
       const parsed = JSON.parse(raw) as Record<string, Record<string, unknown>>;
       const slice: Record<string, unknown> = {
         entries: parsed.byUser?.[userId] ?? [],
@@ -38,9 +40,9 @@ async function readPlannerUserSlice(userId: string): Promise<Record<string, unkn
 }
 
 async function purgePlannerUserSlice(userId: string): Promise<void> {
-  for (const filePath of PLANNER_FILES) {
+  for (const filePath of getPlannerFiles()) {
     try {
-      const raw = await fs.readFile(filePath, 'utf8');
+      const raw = await fs.readFile(/*turbopackIgnore: true*/ filePath, 'utf8');
       const parsed = JSON.parse(raw) as Record<string, Record<string, unknown>>;
       const buckets = [
         'byUser',
@@ -61,8 +63,8 @@ async function purgePlannerUserSlice(userId: string): Promise<void> {
       }
       if (modified) {
         const tmpFile = `${filePath}.${process.pid}.tmp`;
-        await fs.writeFile(tmpFile, JSON.stringify(parsed, null, 2), 'utf8');
-        await fs.rename(tmpFile, filePath);
+        await fs.writeFile(/*turbopackIgnore: true*/ tmpFile, JSON.stringify(parsed, null, 2), 'utf8');
+        await fs.rename(/*turbopackIgnore: true*/ tmpFile, /*turbopackIgnore: true*/ filePath);
       }
     } catch {
       // ignore if file absent or unreadable

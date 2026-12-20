@@ -10,9 +10,9 @@ import {
 } from "@/lib/simuladosConfig";
 import { requireAdminUser } from "@/lib/serverAuth";
 
-const DATA_DIR = path.join(process.cwd(), ".data");
-const CONFIG_FILE = path.join(DATA_DIR, "simulados-config.json");
-const TMP_CONFIG_FILE = path.join(os.tmpdir(), "simuladosbb-simulados-config.json");
+const DATA_DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), ".data");
+const CONFIG_FILE = path.join(/*turbopackIgnore: true*/ process.cwd(), ".data", "simulados-config.json");
+const TMP_CONFIG_FILE = path.join(/*turbopackIgnore: true*/ os.tmpdir(), "simuladosbb-simulados-config.json");
 const SUPABASE_CACHE_KEY = "simulados_config_v1";
 
 const globalForSimuladosConfig = globalThis as typeof globalThis & {
@@ -28,7 +28,7 @@ function getServerSupabase(): SupabaseClient | null {
 
 async function tryReadJson(filePath: string): Promise<Partial<SimuladosConfig> | null> {
   try {
-    const raw = await fs.readFile(filePath, "utf8");
+    const raw = await fs.readFile(/*turbopackIgnore: true*/ filePath, "utf8");
     return JSON.parse(raw) as Partial<SimuladosConfig>;
   } catch {
     return null;
@@ -37,10 +37,10 @@ async function tryReadJson(filePath: string): Promise<Partial<SimuladosConfig> |
 
 async function tryWriteJson(filePath: string, config: SimuladosConfig): Promise<boolean> {
   try {
-    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.mkdir(/*turbopackIgnore: true*/ path.dirname(/*turbopackIgnore: true*/ filePath), { recursive: true });
     const tmpFile = `${filePath}.${process.pid}.tmp`;
-    await fs.writeFile(tmpFile, JSON.stringify(config, null, 2), "utf8");
-    await fs.rename(tmpFile, filePath);
+    await fs.writeFile(/*turbopackIgnore: true*/ tmpFile, JSON.stringify(config, null, 2), "utf8");
+    await fs.rename(/*turbopackIgnore: true*/ tmpFile, /*turbopackIgnore: true*/ filePath);
     return true;
   } catch {
     return false;

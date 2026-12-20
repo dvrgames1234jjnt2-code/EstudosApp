@@ -30,9 +30,9 @@ interface LocalMemoryV2Store {
   byUser: Record<string, UserMemoryVault>;
 }
 
-const DATA_DIR = path.join(process.cwd(), '.data');
-const DATA_FILE = path.join(DATA_DIR, 'flashcards-v2.json');
-const TMP_FILE = path.join(os.tmpdir(), 'simuladosbb-flashcards-v2.json');
+const DATA_DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), '.data');
+const DATA_FILE = path.join(/*turbopackIgnore: true*/ process.cwd(), '.data', 'flashcards-v2.json');
+const TMP_FILE = path.join(/*turbopackIgnore: true*/ os.tmpdir(), 'simuladosbb-flashcards-v2.json');
 
 const globalForV2 = globalThis as typeof globalThis & {
   __flashcardMemoryV2Store?: LocalMemoryV2Store;
@@ -70,9 +70,10 @@ async function readLocalStore(): Promise<LocalMemoryV2Store> {
   if (globalForV2.__flashcardMemoryV2Store) {
     return globalForV2.__flashcardMemoryV2Store;
   }
-  for (const file of [DATA_FILE, TMP_FILE]) {
+  const files = process.env.VERCEL ? [TMP_FILE] : [DATA_FILE, TMP_FILE];
+  for (const file of files) {
     try {
-      const raw = await fs.readFile(file, 'utf8');
+      const raw = await fs.readFile(/*turbopackIgnore: true*/ file, 'utf8');
       const parsed = JSON.parse(raw) as Partial<LocalMemoryV2Store>;
       const store: LocalMemoryV2Store = {
         byUser: parsed.byUser && typeof parsed.byUser === 'object' ? parsed.byUser : {},
@@ -91,12 +92,16 @@ async function readLocalStore(): Promise<LocalMemoryV2Store> {
 async function writeLocalStore(store: LocalMemoryV2Store): Promise<void> {
   globalForV2.__flashcardMemoryV2Store = store;
   const payload = JSON.stringify(store, null, 2);
-  try {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(DATA_FILE, payload, 'utf8');
-  } catch {
-    await fs.writeFile(TMP_FILE, payload, 'utf8');
+  if (!process.env.VERCEL) {
+    try {
+      await fs.mkdir(/*turbopackIgnore: true*/ DATA_DIR, { recursive: true });
+      await fs.writeFile(/*turbopackIgnore: true*/ DATA_FILE, payload, 'utf8');
+      return;
+    } catch {
+      // fallback abaixo
+    }
   }
+  await fs.writeFile(/*turbopackIgnore: true*/ TMP_FILE, payload, 'utf8');
 }
 
 function getUserVault(store: LocalMemoryV2Store, userId: string): UserMemoryVault {

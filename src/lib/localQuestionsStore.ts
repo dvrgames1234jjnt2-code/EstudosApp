@@ -136,11 +136,11 @@ export function loadLocalQuestions(): LocalQuestionRawRow[] {
   const seenIds = new Set<string>();
 
   for (const spec of DATASET_SPECS) {
-    const absPath = path.join(rootDir, spec.relPath);
-    if (!fs.existsSync(absPath)) continue;
+    const absPath = path.join(/*turbopackIgnore: true*/ rootDir, spec.relPath);
+    if (!fs.existsSync(/*turbopackIgnore: true*/ absPath)) continue;
 
     try {
-      const parsed = JSON.parse(fs.readFileSync(absPath, 'utf8')) as RawFileDataset;
+      const parsed = JSON.parse(fs.readFileSync(/*turbopackIgnore: true*/ absPath, 'utf8')) as RawFileDataset;
       const provaName = (parsed.titulo || spec.defaultProva).trim();
 
       const groups: { discipline: string; items: RawQuestionInput[] }[] = [];
