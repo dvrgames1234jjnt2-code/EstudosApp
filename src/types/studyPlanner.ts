@@ -79,6 +79,7 @@ export interface ActiveTimerState {
   entryId: string | null; // null quando sessão avulsa ou iniciada pelo ciclo para vincular ao concluir
   activityId?: string | null; // ID da StudyActivityRecord vinculada
   disciplineId?: string | null;
+  topicId?: string | null;
   planId?: string | null;
   blockType?: StudyBlockType;
   cycleItemId?: string | null;
@@ -117,6 +118,7 @@ export interface CompletedPendingSession {
   suggestedEntryId: string | null;
   activityId?: string | null;
   disciplineId?: string | null;
+  topicId?: string | null;
   planId?: string | null;
   blockType?: StudyBlockType;
   cycleItemId?: string | null;
@@ -764,6 +766,13 @@ export interface StudyPlan {
   id: string;
   name: string;
   description?: string;
+  goalLabel?: string;
+  deadline?: string | null;
+  weeklyGoalMinutes?: number;
+  color?: string;
+  numberingStyle?: TopicNumberingStyle;
+  topics?: StudyTopic[];
+  disciplineSettings?: Record<string, StudyPlanDisciplineSettings>;
   coverImageUrl?: string;
   organizationMode: StudyPlanOrganizationMode;
   disciplineIds: string[];
@@ -792,6 +801,7 @@ export interface StudyActivityRecord {
   planId: string | null;
   disciplineId: string;
   disciplineName: string;
+  topicId?: string | null;
   subject: string;
   topics?: StudyActivityTopicAllocation[];
   blockType: StudyBlockType;
@@ -809,6 +819,7 @@ export interface StudyActivityRecord {
   cycleRound?: number | null;
   questionsDone?: number;
   questionsCorrect?: number;
+  pagesDone?: number;
   createdAt: string;
 }
 
@@ -1074,3 +1085,317 @@ export function actionTypeToBlockType(actionType: StudySessionActionType): Study
   return 'estudo';
 }
 
+/* ── Compatibilidade do módulo /plano (StudyPlansMasterApp & workspace) ── */
+
+export type TopicNumberingStyle = 'decimal' | 'roman' | 'alpha' | 'bullet' | 'none';
+
+export type TopicIconId =
+  | 'book'
+  | 'target'
+  | 'brain'
+  | 'flame'
+  | 'star'
+  | 'sparkles'
+  | 'zap'
+  | 'scale'
+  | 'code'
+  | 'calculator'
+  | 'compass'
+  | 'layers'
+  | 'flag'
+  | 'trophy'
+  | 'check'
+  | 'puzzle';
+
+export interface StudyTopic {
+  id: string;
+  disciplineId: string;
+  title: string;
+  order: number;
+  color?: string;
+  icon?: TopicIconId;
+  method?: string;
+  notes?: string;
+  priorityTag?: string;
+  targetMinutes?: number;
+  completed: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudyPlanDisciplineSettings {
+  collapsed?: boolean;
+  numberingStyle?: TopicNumberingStyle;
+}
+
+export const TOPIC_NUMBERING_OPTIONS: {
+  id: TopicNumberingStyle;
+  label: string;
+  sample: string;
+}[] = [
+  { id: 'decimal', label: 'Numérica', sample: '1, 2, 3' },
+  { id: 'roman', label: 'Romana', sample: 'I, II, III' },
+  { id: 'alpha', label: 'Alfabética', sample: 'A, B, C' },
+  { id: 'bullet', label: 'Marcador', sample: '•' },
+  { id: 'none', label: 'Sem prefixo', sample: '—' },
+];
+
+export const STUDY_STRATEGY_PRESETS: string[] = [
+  'Leitura + Resumo',
+  'Videoaula + Anotações',
+  'Questões + Correção',
+  'Revisão Ativa',
+  'Flashcards',
+  'Lei Seca',
+  'Simulado',
+];
+
+export const TOPIC_PRIORITY_PRESETS: {
+  id: string;
+  label: string;
+  cls: string;
+}[] = [
+  {
+    id: 'alta',
+    label: 'Alta prioridade',
+    cls: 'border-rose-400/35 bg-rose-500/12 text-rose-200',
+  },
+  {
+    id: 'recorrente',
+    label: 'Muito cobrado',
+    cls: 'border-amber-400/35 bg-amber-500/12 text-amber-200',
+  },
+  {
+    id: 'revisar',
+    label: 'Revisar',
+    cls: 'border-sky-400/35 bg-sky-500/12 text-sky-200',
+  },
+  {
+    id: 'base',
+    label: 'Base',
+    cls: 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200',
+  },
+];
+
+export function getTopicPriorityStyle(priorityTag?: string): string {
+  const clean = (priorityTag ?? '').trim().toLowerCase();
+  const match = TOPIC_PRIORITY_PRESETS.find(
+    (p) => p.label.toLowerCase() === clean || p.id.toLowerCase() === clean
+  );
+  return match?.cls ?? 'border-[#333846] bg-[#1b1e26] text-[#aeb6c6]';
+}
+
+function toRoman(num: number): string {
+  const pairs: [number, string][] = [
+    [1000, 'M'],
+    [900, 'CM'],
+    [500, 'D'],
+    [400, 'CD'],
+    [100, 'C'],
+    [90, 'XC'],
+    [50, 'L'],
+    [40, 'XL'],
+    [10, 'X'],
+    [9, 'IX'],
+    [5, 'V'],
+    [4, 'IV'],
+    [1, 'I'],
+  ];
+  let n = Math.max(1, Math.floor(num));
+  let out = '';
+  for (const [val, sym] of pairs) {
+    while (n >= val) {
+      out += sym;
+      n -= val;
+    }
+  }
+  return out;
+}
+
+export function formatTopicNumber(indexZeroBased: number, style: TopicNumberingStyle = 'decimal'): string {
+  const n = Math.max(0, Math.floor(indexZeroBased)) + 1;
+  switch (style) {
+    case 'roman':
+      return `${toRoman(n)}.`;
+    case 'alpha': {
+      const code = ((n - 1) % 26) + 65;
+      return `${String.fromCharCode(code)}.`;
+    }
+    case 'bullet':
+      return '•';
+    case 'none':
+      return '';
+    case 'decimal':
+    default:
+      return `${n}.`;
+  }
+}
+
+export function getStartOfWeekKey(dateKey: string): string {
+  const parts = dateKey.slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || parts.some((p) => Number.isNaN(p))) return dateKey;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  const day = d.getDay(); // 0 = Domingo, 1 = Segunda ...
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diffToMonday);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dayStr = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dayStr}`;
+}
+
+export interface TopicProgressSummary {
+  totalSeconds: number;
+  targetMinutes: number;
+  questionsDone: number;
+  pagesDone: number;
+  progressPct: number;
+}
+
+export function computeTopicProgress(
+  topic: StudyTopic,
+  planId: string,
+  activities: StudyActivityRecord[]
+): TopicProgressSummary {
+  let totalSeconds = 0;
+  let questionsDone = 0;
+  let pagesDone = 0;
+
+  for (const act of activities) {
+    if (act.planId && act.planId !== planId) continue;
+    if (act.topicId !== topic.id) continue;
+    totalSeconds += Math.max(0, act.durationSeconds || 0);
+    questionsDone += Math.max(0, act.questionsDone || 0);
+    pagesDone += Math.max(0, act.pagesDone || 0);
+  }
+
+  const targetMinutes = Math.max(1, topic.targetMinutes || 60);
+  const timePct = Math.min(100, Math.round((totalSeconds / (targetMinutes * 60)) * 100));
+  const progressPct = topic.completed ? 100 : timePct;
+
+  return {
+    totalSeconds,
+    targetMinutes,
+    questionsDone,
+    pagesDone,
+    progressPct,
+  };
+}
+
+export interface DisciplineProgressSummary {
+  topicsCount: number;
+  completedTopicsCount: number;
+  totalSeconds: number;
+  progressPct: number;
+}
+
+export function computeDisciplineProgress(
+  plan: StudyPlan,
+  disciplineId: string,
+  activities: StudyActivityRecord[]
+): DisciplineProgressSummary {
+  const topics = (plan.topics ?? []).filter((t) => t.disciplineId === disciplineId);
+  const completedTopicsCount = topics.filter((t) => t.completed).length;
+
+  let totalSeconds = 0;
+  for (const act of activities) {
+    if (act.planId && act.planId !== plan.id) continue;
+    if (act.disciplineId !== disciplineId) continue;
+    totalSeconds += Math.max(0, act.durationSeconds || 0);
+  }
+
+  const progressPct =
+    topics.length > 0 ? Math.round((completedTopicsCount / topics.length) * 100) : 0;
+
+  return {
+    topicsCount: topics.length,
+    completedTopicsCount,
+    totalSeconds,
+    progressPct,
+  };
+}
+
+export interface PlanProgressSummary {
+  disciplinesCount: number;
+  topicsCount: number;
+  completedTopicsCount: number;
+  totalSeconds: number;
+  weeklySeconds: number;
+  weeklyGoalMinutes: number;
+  weeklyPct: number;
+  sessionsCount: number;
+  questionsDone: number;
+  pagesDone: number;
+  progressPct: number;
+  daysUntilDeadline: number | null;
+}
+
+export function computePlanProgress(
+  plan: StudyPlan,
+  activities: StudyActivityRecord[],
+  todayKey: string
+): PlanProgressSummary {
+  const topics = plan.topics ?? [];
+  const topicsCount = topics.length;
+  const completedTopicsCount = topics.filter((t) => t.completed).length;
+  const weekStart = getStartOfWeekKey(todayKey);
+
+  let totalSeconds = 0;
+  let weeklySeconds = 0;
+  let sessionsCount = 0;
+  let questionsDone = 0;
+  let pagesDone = 0;
+
+  for (const act of activities) {
+    if (act.planId !== plan.id) continue;
+    sessionsCount += 1;
+    const secs = Math.max(0, act.durationSeconds || 0);
+    totalSeconds += secs;
+    questionsDone += Math.max(0, act.questionsDone || 0);
+    pagesDone += Math.max(0, act.pagesDone || 0);
+    const dateKey = (act.actualDate || act.plannedDate || '').slice(0, 10);
+    if (dateKey && dateKey >= weekStart && dateKey <= todayKey) {
+      weeklySeconds += secs;
+    }
+  }
+
+  const weeklyGoalMinutes = plan.weeklyGoalMinutes ?? 600;
+  const weeklyPct =
+    weeklyGoalMinutes > 0
+      ? Math.min(100, Math.round((weeklySeconds / (weeklyGoalMinutes * 60)) * 100))
+      : 0;
+
+  const progressPct =
+    topicsCount > 0 ? Math.round((completedTopicsCount / topicsCount) * 100) : 0;
+
+  let daysUntilDeadline: number | null = null;
+  if (plan.deadline) {
+    const tParts = todayKey.slice(0, 10).split('-').map(Number);
+    const dParts = plan.deadline.slice(0, 10).split('-').map(Number);
+    if (
+      tParts.length === 3 &&
+      dParts.length === 3 &&
+      !tParts.some(Number.isNaN) &&
+      !dParts.some(Number.isNaN)
+    ) {
+      const todayMs = Date.UTC(tParts[0], tParts[1] - 1, tParts[2]);
+      const deadlineMs = Date.UTC(dParts[0], dParts[1] - 1, dParts[2]);
+      daysUntilDeadline = Math.round((deadlineMs - todayMs) / 86400000);
+    }
+  }
+
+  return {
+    disciplinesCount: plan.disciplineIds.length,
+    topicsCount,
+    completedTopicsCount,
+    totalSeconds,
+    weeklySeconds,
+    weeklyGoalMinutes,
+    weeklyPct,
+    sessionsCount,
+    questionsDone,
+    pagesDone,
+    progressPct,
+    daysUntilDeadline,
+  };
+}

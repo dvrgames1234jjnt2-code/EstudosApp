@@ -76,6 +76,7 @@ export interface StartIntelligentTimerOptions {
   cycleItemId?: string | null;
   activityId?: string | null;
   disciplineId?: string | null;
+  topicId?: string | null;
   planId?: string | null;
   blockType?: StudyBlockType;
   discipline?: string;
