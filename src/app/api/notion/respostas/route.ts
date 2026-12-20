@@ -21,9 +21,9 @@ interface NotionRespostasStore {
   byUser: Record<string, NotionRespostaRecord[]>;
 }
 
-const DATA_DIR = path.join(process.cwd(), '.data');
-const STORE_FILE = path.join(DATA_DIR, 'notion-respostas.json');
-const TMP_STORE_FILE = path.join(os.tmpdir(), 'simuladosbb-notion-respostas.json');
+const DATA_DIR = path.join(/*turbopackIgnore: true*/ process.cwd(), '.data');
+const STORE_FILE = path.join(/*turbopackIgnore: true*/ DATA_DIR, 'notion-respostas.json');
+const TMP_STORE_FILE = path.join(/*turbopackIgnore: true*/ os.tmpdir(), 'simuladosbb-notion-respostas.json');
 
 const globalForNotionRespostas = globalThis as typeof globalThis & {
   __notionRespostasStore?: NotionRespostasStore;
