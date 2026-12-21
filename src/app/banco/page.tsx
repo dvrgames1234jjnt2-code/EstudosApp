@@ -79,7 +79,6 @@ import {
   apiFetchTimerState,
   apiLogQuestionAttempt,
   apiLogStudySession,
-  apiMigrateLegacyStudyPlanner,
   apiSaveQuestionSession,
   apiSaveStudyCycleConfig,
   apiSaveTimerState,
@@ -104,8 +103,6 @@ import {
   saveQuestionSessionsCache,
   saveStudyCycleCache,
   saveTimerUpdatedAtCache,
-  hasLegacyMigrationChanges,
-  type LegacyMigrationSummary,
   type CreateStudyEntryInput,
 } from "../../services/studyPlannerClient";
 import FloatingQuestionCounter, {
@@ -339,11 +336,6 @@ export default function BancoPage() {
   const [loadingStudyEntries, setLoadingStudyEntries] = useState(false);
   const [plannerLoadError, setPlannerLoadError] = useState<string | null>(null);
   const [timerSyncError, setTimerSyncError] = useState<string | null>(null);
-  const [legacyBackupSummary, setLegacyBackupSummary] = useState<LegacyMigrationSummary | null>(
-    null
-  );
-  const [legacyBackupError, setLegacyBackupError] = useState<string | null>(null);
-  const [migratedNotice, setMigratedNotice] = useState<LegacyMigrationSummary | null>(null);
   const [plannerDisciplines, setPlannerDisciplines] = useState<StudyDiscipline[]>([]);
   const [plannerPlans, setPlannerPlans] = useState<StudyPlan[]>([]);
   const [plannerActivePlanId, setPlannerActivePlanId] = useState<string | null>(null);
@@ -627,15 +619,6 @@ export default function BancoPage() {
       setCycleConfig(bundle.cycleConfig);
       setPlannerLoadError(bundle.loadError ?? null);
       setTimerSyncError(bundle.timerSyncError ?? null);
-      setLegacyBackupError(bundle.legacyBackupError ?? null);
-      setLegacyBackupSummary(
-        hasLegacyMigrationChanges(bundle.legacyBackupSummary)
-          ? bundle.legacyBackupSummary ?? null
-          : null
-      );
-      if (hasLegacyMigrationChanges(bundle.migratedFromLegacy)) {
-        setMigratedNotice(bundle.migratedFromLegacy ?? null);
-      }
       setPlannerDisciplines(
         Array.isArray(bundle.disciplines)
           ? bundle.disciplines
@@ -1509,26 +1492,6 @@ export default function BancoPage() {
     },
     []
   );
-
-  const handleMigrateLegacyData = useCallback(async () => {
-    const bundle = await apiMigrateLegacyStudyPlanner(plannerUserKey);
-    setStudyEntries(bundle.entries);
-    setCycleConfig(bundle.cycleConfig);
-    if (Array.isArray(bundle.disciplines)) setPlannerDisciplines(bundle.disciplines);
-    if (Array.isArray(bundle.plans)) setPlannerPlans(bundle.plans);
-    if (bundle.activePlanId !== undefined) setPlannerActivePlanId(bundle.activePlanId ?? null);
-    if (Array.isArray(bundle.activities)) setPlannerActivities(bundle.activities);
-    if (Array.isArray(bundle.questionLogs)) setQuestionLogs(bundle.questionLogs);
-    if (Array.isArray(bundle.questionSessions)) setQuestionSessions(bundle.questionSessions);
-    setLegacyBackupSummary(null);
-    setLegacyBackupError(null);
-    setMigratedNotice(
-      hasLegacyMigrationChanges(bundle.migratedFromLegacy)
-        ? bundle.migratedFromLegacy ?? null
-        : null
-    );
-    setPlannerLoadError(null);
-  }, [plannerUserKey]);
 
   const todayDateKey = useMemo(() => formatLocalDateKey(new Date()), []);
 
@@ -3562,12 +3525,6 @@ export default function BancoPage() {
               onSharedBundleChange={handleSharedPlannerBundleChange}
               loadError={plannerLoadError}
               onClearLoadError={() => setPlannerLoadError(null)}
-              legacyBackupSummary={legacyBackupSummary}
-              legacyBackupError={legacyBackupError}
-              migratedNotice={migratedNotice}
-              onMigrateLegacyData={handleMigrateLegacyData}
-              onDismissLegacyBackupError={() => setLegacyBackupError(null)}
-              onDismissMigrationNotice={() => setMigratedNotice(null)}
             />
           )}
 

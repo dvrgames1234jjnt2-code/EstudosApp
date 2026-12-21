@@ -36,9 +36,7 @@ import {
   readActivitiesCache,
   readDisciplinesCache,
   readPlansCache,
-  hasLegacyMigrationChanges,
   type CreateStudyEntryInput,
-  type LegacyMigrationSummary,
 } from '@/services/studyPlannerClient';
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import { fetchAllSupabaseRows } from '@/lib/questionService';
@@ -118,12 +116,6 @@ interface StudyPlannerTabProps {
   }) => void;
   loadError?: string | null;
   onClearLoadError?: () => void;
-  legacyBackupSummary?: LegacyMigrationSummary | null;
-  legacyBackupError?: string | null;
-  migratedNotice?: LegacyMigrationSummary | null;
-  onMigrateLegacyData?: () => Promise<void>;
-  onDismissLegacyBackupError?: () => void;
-  onDismissMigrationNotice?: () => void;
 }
 
 export default function StudyPlannerTab({
@@ -156,12 +148,6 @@ export default function StudyPlannerTab({
   onSharedBundleChange,
   loadError,
   onClearLoadError,
-  legacyBackupSummary,
-  legacyBackupError,
-  migratedNotice,
-  onMigrateLegacyData,
-  onDismissLegacyBackupError,
-  onDismissMigrationNotice,
 }: StudyPlannerTabProps) {
   const [internalSubTab, setInternalSubTab] = useState<PlannerSubTab>('bench');
   const subTab = activeSubTab ?? internalSubTab;
@@ -198,79 +184,7 @@ export default function StudyPlannerTab({
   } | null>(null);
 
   const [localLoadError, setLocalLoadError] = useState<string | null>(null);
-  const [migratingLegacy, setMigratingLegacy] = useState(false);
-  const [migrationError, setMigrationError] = useState<string | null>(null);
   const activeLoadError = loadError ?? localLoadError;
-
-  const formatMigrationSummary = (summary: LegacyMigrationSummary): string => {
-    const parts: string[] = [];
-    if (summary.addedDisciplines > 0) {
-      parts.push(
-        `${summary.addedDisciplines} ${summary.addedDisciplines === 1 ? 'disciplina' : 'disciplinas'}`
-      );
-    }
-    if (summary.addedTopics > 0) {
-      parts.push(`${summary.addedTopics} ${summary.addedTopics === 1 ? 'tópico' : 'tópicos'}`);
-    }
-    if (summary.addedSubtopics > 0) {
-      parts.push(
-        `${summary.addedSubtopics} ${summary.addedSubtopics === 1 ? 'subtópico' : 'subtópicos'}`
-      );
-    }
-    if (summary.addedPlans > 0) {
-      parts.push(`${summary.addedPlans} ${summary.addedPlans === 1 ? 'plano' : 'planos'}`);
-    }
-    if (summary.addedActivities > 0) {
-      parts.push(
-        `${summary.addedActivities} ${summary.addedActivities === 1 ? 'atividade' : 'atividades'}`
-      );
-    }
-    if (summary.addedQuestionSessions > 0) {
-      parts.push(
-        `${summary.addedQuestionSessions} ${
-          summary.addedQuestionSessions === 1 ? 'sessão de questões' : 'sessões de questões'
-        }`
-      );
-    }
-    if (summary.addedQuestionLogs > 0) {
-      parts.push(
-        `${summary.addedQuestionLogs} ${
-          summary.addedQuestionLogs === 1 ? 'questão registrada' : 'questões registradas'
-        }`
-      );
-    }
-    if (summary.addedEntries > 0) {
-      parts.push(`${summary.addedEntries} ${summary.addedEntries === 1 ? 'registro' : 'registros'}`);
-    }
-    if ((summary.addedWeakPoints ?? 0) > 0) {
-      const wp = summary.addedWeakPoints ?? 0;
-      parts.push(`${wp} ${wp === 1 ? 'ponto fraco' : 'pontos fracos'}`);
-    }
-    if (summary.cycleConfigRestored) {
-      parts.push('ciclo/agenda de estudos');
-    }
-    if (summary.activePlanRestored) {
-      parts.push('plano ativo');
-    }
-    return parts.join(', ');
-  };
-
-  const handleRunLegacyMigration = async () => {
-    if (!onMigrateLegacyData || migratingLegacy) return;
-    setMigratingLegacy(true);
-    setMigrationError(null);
-    try {
-      await onMigrateLegacyData();
-    } catch (err) {
-      setMigrationError(
-        err instanceof Error
-          ? err.message
-          : 'Não foi possível transferir os dados antigos agora.'
-      );
-    } finally {
-      setMigratingLegacy(false);
-    }
-  };
 
   useEffect(() => {
     if (sharedBundle) return;
@@ -450,90 +364,6 @@ export default function StudyPlannerTab({
     <div className="w-full max-w-none mx-auto pb-6 font-sans">
       <div className="rounded-2xl border border-white/[0.06] overflow-hidden bg-[#191919]">
         <main className="w-full min-w-0 space-y-4 p-3 sm:p-5 lg:p-6 bg-[#191919]">
-          {hasLegacyMigrationChanges(migratedNotice) && migratedNotice && (
-            <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100 flex items-start justify-between gap-3">
-              <div className="space-y-0.5 min-w-0">
-                <p className="font-medium text-emerald-300">
-                  Dados antigos transferidos para as novas tabelas
-                </p>
-                <p className="text-emerald-100/90 break-words">
-                  Recuperamos {formatMigrationSummary(migratedNotice)} sem apagar seu backup de
-                  segurança.
-                </p>
-              </div>
-              {onDismissMigrationNotice && (
-                <button
-                  type="button"
-                  onClick={onDismissMigrationNotice}
-                  className="text-emerald-300/70 hover:text-white shrink-0 text-xs px-1.5"
-                  aria-label="Fechar aviso de transferência"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          )}
-          {hasLegacyMigrationChanges(legacyBackupSummary) &&
-            legacyBackupSummary &&
-            onMigrateLegacyData && (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="space-y-0.5 min-w-0">
-                  <p className="font-medium text-amber-300">
-                    Encontramos dados antigos ainda não transferidos
-                  </p>
-                  <p className="text-amber-100/90 break-words">
-                    Disponíveis no backup: {formatMigrationSummary(legacyBackupSummary)}. A
-                    transferência apenas adiciona o que falta, sem sobrescrever nada atual.
-                  </p>
-                  {migrationError && (
-                    <p className="text-rose-300 pt-1 break-words">{migrationError}</p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={handleRunLegacyMigration}
-                  disabled={migratingLegacy}
-                  className="shrink-0 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-medium px-3 py-1.5 transition disabled:opacity-50"
-                >
-                  {migratingLegacy ? 'Transferindo...' : 'Transferir dados antigos'}
-                </button>
-              </div>
-            )}
-          {!hasLegacyMigrationChanges(legacyBackupSummary) && legacyBackupError && (
-            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-100 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-              <div className="space-y-0.5 min-w-0">
-                <p className="font-medium text-amber-300">
-                  Não foi possível verificar ou transferir o backup antigo automaticamente
-                </p>
-                <p className="text-amber-100/90 break-words">{legacyBackupError}</p>
-                {migrationError && (
-                  <p className="text-rose-300 pt-1 break-words">{migrationError}</p>
-                )}
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {onMigrateLegacyData && (
-                  <button
-                    type="button"
-                    onClick={handleRunLegacyMigration}
-                    disabled={migratingLegacy}
-                    className="rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-medium px-3 py-1.5 transition disabled:opacity-50"
-                  >
-                    {migratingLegacy ? 'Tentando...' : 'Tentar novamente'}
-                  </button>
-                )}
-                {onDismissLegacyBackupError && (
-                  <button
-                    type="button"
-                    onClick={onDismissLegacyBackupError}
-                    className="text-amber-300/70 hover:text-white shrink-0 text-xs px-1.5"
-                    aria-label="Fechar aviso de backup"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
           {activeLoadError && (
             <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 flex items-start justify-between gap-3">
               <div className="space-y-0.5 min-w-0">

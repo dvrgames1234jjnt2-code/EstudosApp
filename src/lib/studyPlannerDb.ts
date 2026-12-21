@@ -51,6 +51,19 @@ export interface TopicRenameHint {
   parentTopicName?: string;
 }
 
+export interface SaveBundleOptions {
+  /** Exclui apenas os IDs explicitamente informados (evita apagar registros por snapshot desatualizado). */
+  deleteIds?: {
+    disciplines?: string[];
+    plans?: string[];
+    activities?: string[];
+    questionLogs?: string[];
+    questionSessions?: string[];
+  };
+  /** Remove tópicos/subtópicos órfãos somente dentro das disciplinas explicitamente editadas. */
+  pruneTopicsForDisciplineIds?: string[];
+}
+
 type PostgrestErrorLike = {
   code?: string;
   message?: string;
@@ -588,44 +601,31 @@ export async function saveUserBundleToDedicatedTables(
   sb: SupabaseClient,
   userId: string,
   bundle: DedicatedPlannerBundle,
-  renameHint?: TopicRenameHint
+  renameHint?: TopicRenameHint,
+  options?: SaveBundleOptions
 ): Promise<{ status: 'missing_tables' | 'ok' } | { status: 'error'; error: string }> {
   const available = await areDedicatedPlannerTablesAvailable(sb);
   if (!available) return { status: 'missing_tables' };
 
   const nowIso = new Date().toISOString();
 
-  // 1. Lê IDs atuais para reconciliar inserções, atualizações e exclusões
-  const [exDiscRes, exTopRes, exSubRes, exPlanRes, exActRes, exQlogRes, exQsessRes] =
-    await Promise.all([
-      fetchAllUserRows<{ id: string }>(sb, 'study_disciplines', 'id', userId),
-      fetchAllUserRows<{ id: string; discipline_id: string; name_lower: string }>(
-        sb,
-        'study_topics',
-        'id, discipline_id, name_lower',
-        userId
-      ),
-      fetchAllUserRows<{ id: string; topic_id: string; name_lower: string }>(
-        sb,
-        'study_subtopics',
-        'id, topic_id, name_lower',
-        userId
-      ),
-      fetchAllUserRows<{ id: string }>(sb, 'study_plans', 'id', userId),
-      fetchAllUserRows<{ id: string }>(sb, 'study_activities', 'id', userId),
-      fetchAllUserRows<{ id: string }>(sb, 'study_question_logs', 'id', userId),
-      fetchAllUserRows<{ id: string }>(sb, 'study_question_sessions', 'id', userId),
-    ]);
+  // 1. Lê tópicos e subtópicos atuais para preservar IDs existentes (e podar somente quando solicitado)
+  const [exTopRes, exSubRes] = await Promise.all([
+    fetchAllUserRows<{ id: string; discipline_id: string; name_lower: string }>(
+      sb,
+      'study_topics',
+      'id, discipline_id, name_lower',
+      userId
+    ),
+    fetchAllUserRows<{ id: string; discipline_id: string; topic_id: string; name_lower: string }>(
+      sb,
+      'study_subtopics',
+      'id, discipline_id, topic_id, name_lower',
+      userId
+    ),
+  ]);
 
-  const readErrors = [
-    exDiscRes.error,
-    exTopRes.error,
-    exSubRes.error,
-    exPlanRes.error,
-    exActRes.error,
-    exQlogRes.error,
-    exQsessRes.error,
-  ];
+  const readErrors = [exTopRes.error, exSubRes.error];
   if (readErrors.some((e) => isMissingTableError(e))) {
     globalForDb.__studyPlannerDedicatedTablesState = {
       available: false,
@@ -698,7 +698,6 @@ export async function saveUserBundleToDedicatedTables(
 
   const topicRows: Record<string, unknown>[] = [];
   const subRows: Record<string, unknown>[] = [];
-  const keepDiscIds = new Set(bundle.disciplines.map((d) => d.id));
   const keepTopicIds = new Set<string>();
   const keepSubIds = new Set<string>();
 
@@ -770,163 +769,204 @@ export async function saveUserBundleToDedicatedTables(
     };
   };
 
-  // 3. Sincronização segura de FK e UNIQUE(name_lower):
+  const explicitDeleteDiscIds = Array.from(
+    new Set((options?.deleteIds?.disciplines ?? []).filter(Boolean))
+  );
+  const explicitDeletePlanIds = Array.from(
+    new Set((options?.deleteIds?.plans ?? []).filter(Boolean))
+  );
+  const explicitDeleteActIds = Array.from(
+    new Set((options?.deleteIds?.activities ?? []).filter(Boolean))
+  );
+  const explicitDeleteQlogIds = Array.from(
+    new Set((options?.deleteIds?.questionLogs ?? []).filter(Boolean))
+  );
+  const explicitDeleteQsessIds = Array.from(
+    new Set((options?.deleteIds?.questionSessions ?? []).filter(Boolean))
+  );
+  const pruneDiscIdSet = new Set(
+    (options?.pruneTopicsForDisciplineIds ?? []).filter(Boolean)
+  );
+  if (renameHint?.disciplineId) {
+    pruneDiscIdSet.add(renameHint.disciplineId);
+  }
+  const deleteDiscIdSet = new Set(explicitDeleteDiscIds);
+
+  // 3. Sincronização segura de FK e UNIQUE(name_lower) sem diff-delete global:
   //    a) Upsert disciplinas primeiro (garante FKs de destino para tópicos/subtópicos)
-  if (discRows.length > 0) {
-    const err = await upsertInChunks(sb, 'study_disciplines', discRows, 'user_id,id');
+  const safeDiscRows = discRows.filter((d) => !deleteDiscIdSet.has(d.id));
+  if (safeDiscRows.length > 0) {
+    const err = await upsertInChunks(sb, 'study_disciplines', safeDiscRows, 'user_id,id');
     if (err) {
       return isMissingTableError(err) ? { status: 'missing_tables' } : fail('study_disciplines', err);
     }
   }
 
-  //    b) Remove órfãos de subtópicos e tópicos ANTES de upsert para evitar colisão 23505 em name_lower
-  const staleSubIds = exSubRes.data.map((s) => s.id).filter((id) => !keepSubIds.has(id));
-  if (staleSubIds.length > 0) {
-    const err = await deleteIdsInChunks(sb, 'study_subtopics', userId, staleSubIds);
+  //    b) Remove órfãos de subtópicos e tópicos SOMENTE dentro das disciplinas explicitamente podadas ou excluídas
+  const pruneSubIds = exSubRes.data
+    .filter(
+      (s) =>
+        deleteDiscIdSet.has(s.discipline_id) ||
+        (pruneDiscIdSet.has(s.discipline_id) && !keepSubIds.has(s.id))
+    )
+    .map((s) => s.id);
+  if (pruneSubIds.length > 0) {
+    const err = await deleteIdsInChunks(sb, 'study_subtopics', userId, pruneSubIds);
     if (err) return fail('delete study_subtopics', err);
   }
-  const staleTopicIds = exTopRes.data.map((t) => t.id).filter((id) => !keepTopicIds.has(id));
-  if (staleTopicIds.length > 0) {
-    const err = await deleteIdsInChunks(sb, 'study_topics', userId, staleTopicIds);
+  const pruneTopicIds = exTopRes.data
+    .filter(
+      (t) =>
+        deleteDiscIdSet.has(t.discipline_id) ||
+        (pruneDiscIdSet.has(t.discipline_id) && !keepTopicIds.has(t.id))
+    )
+    .map((t) => t.id);
+  if (pruneTopicIds.length > 0) {
+    const err = await deleteIdsInChunks(sb, 'study_topics', userId, pruneTopicIds);
     if (err) return fail('delete study_topics', err);
   }
 
-  //    c) Upsert tópicos -> subtópicos
-  if (topicRows.length > 0) {
-    const err = await upsertInChunks(sb, 'study_topics', topicRows, 'user_id,id');
+  //    c) Upsert tópicos -> subtópicos (ignorando disciplinas em exclusão explícita)
+  const safeTopicRows = topicRows.filter(
+    (t) => !deleteDiscIdSet.has(String(t.discipline_id ?? ''))
+  );
+  if (safeTopicRows.length > 0) {
+    const err = await upsertInChunks(sb, 'study_topics', safeTopicRows, 'user_id,id');
     if (err) {
       return isMissingTableError(err) ? { status: 'missing_tables' } : fail('study_topics', err);
     }
   }
-  if (subRows.length > 0) {
-    const err = await upsertInChunks(sb, 'study_subtopics', subRows, 'user_id,id');
+  const safeSubRows = subRows.filter(
+    (s) => !deleteDiscIdSet.has(String(s.discipline_id ?? ''))
+  );
+  if (safeSubRows.length > 0) {
+    const err = await upsertInChunks(sb, 'study_subtopics', safeSubRows, 'user_id,id');
     if (err) {
       return isMissingTableError(err) ? { status: 'missing_tables' } : fail('study_subtopics', err);
     }
   }
 
-  //    d) Remove disciplinas órfãs por último (após tópicos/subtópicos antigos já saírem)
-  const staleDiscIds = exDiscRes.data.map((d) => d.id).filter((id) => !keepDiscIds.has(id));
-  if (staleDiscIds.length > 0) {
-    const err = await deleteIdsInChunks(sb, 'study_disciplines', userId, staleDiscIds);
+  //    d) Remove disciplinas explicitamente excluídas por último
+  if (explicitDeleteDiscIds.length > 0) {
+    const err = await deleteIdsInChunks(sb, 'study_disciplines', userId, explicitDeleteDiscIds);
     if (err) return fail('delete study_disciplines', err);
   }
 
-  // 4. Planos
-  const planRows = bundle.plans.map((p) => ({
-    user_id: userId,
-    id: p.id,
-    name: p.name,
-    description: p.description ?? null,
-    cover_image_url: p.coverImageUrl ?? null,
-    organization_mode: p.organizationMode || 'cycle',
-    is_active: p.id === bundle.activePlanId,
-    discipline_ids: Array.isArray(p.disciplineIds) ? p.disciplineIds : [],
-    cycle: p.cycle ?? {},
-    schedule: Array.isArray(p.schedule) ? p.schedule : [],
-    trail: p.trail ?? { completedKeys: [], completedDisciplineIds: [], subtopicsByTopic: {} },
-    created_at: safeIsoTimestamp(p.createdAt, nowIso),
-    updated_at: safeIsoTimestamp(p.updatedAt, nowIso),
-  }));
-  const keepPlanIds = new Set(bundle.plans.map((p) => p.id));
+  // 4. Planos (upsert + apenas exclusões explícitas)
+  const planRows = bundle.plans
+    .filter((p) => !explicitDeletePlanIds.includes(p.id))
+    .map((p) => ({
+      user_id: userId,
+      id: p.id,
+      name: p.name,
+      description: p.description ?? null,
+      cover_image_url: p.coverImageUrl ?? null,
+      organization_mode: p.organizationMode || 'cycle',
+      is_active: p.id === bundle.activePlanId,
+      discipline_ids: Array.isArray(p.disciplineIds) ? p.disciplineIds : [],
+      cycle: p.cycle ?? {},
+      schedule: Array.isArray(p.schedule) ? p.schedule : [],
+      trail: p.trail ?? { completedKeys: [], completedDisciplineIds: [], subtopicsByTopic: {} },
+      created_at: safeIsoTimestamp(p.createdAt, nowIso),
+      updated_at: safeIsoTimestamp(p.updatedAt, nowIso),
+    }));
   if (planRows.length > 0) {
     const err = await upsertInChunks(sb, 'study_plans', planRows, 'user_id,id');
     if (err) return fail('study_plans', err);
   }
-  const stalePlanIds = exPlanRes.data.map((p) => p.id).filter((id) => !keepPlanIds.has(id));
-  if (stalePlanIds.length > 0) {
-    const err = await deleteIdsInChunks(sb, 'study_plans', userId, stalePlanIds);
+  if (explicitDeletePlanIds.length > 0) {
+    const err = await deleteIdsInChunks(sb, 'study_plans', userId, explicitDeletePlanIds);
     if (err) return fail('delete study_plans', err);
   }
 
-  // 5. Atividades
-  const actRows = bundle.activities.map((a) => ({
-    user_id: userId,
-    id: a.id,
-    plan_id: a.planId ?? null,
-    discipline_id: a.disciplineId || '',
-    discipline_name: a.disciplineName || 'Geral',
-    subject: a.subject || 'Estudo livre',
-    topics: Array.isArray(a.topics) && a.topics.length > 0 ? a.topics : null,
-    block_type: a.blockType || 'estudo',
-    duration_seconds: Math.max(0, Math.round(Number(a.durationSeconds) || 0)),
-    paused_seconds: Math.max(0, Math.round(Number(a.pausedSeconds) || 0)),
-    mood: a.mood || 'disciplinado',
-    focus: a.focus ?? null,
-    objective: a.objective ?? null,
-    planned_date: a.plannedDate ?? null,
-    actual_date: a.actualDate ?? null,
-    started_at: safeIsoTimestamp(a.startedAt, nowIso),
-    ended_at: safeIsoTimestamp(a.endedAt, nowIso),
-    notes: a.notes ?? null,
-    weak_points: Array.isArray(a.weakPoints) && a.weakPoints.length > 0 ? a.weakPoints : null,
-    cycle_round: a.cycleRound ?? null,
-    questions_done: a.questionsDone ?? null,
-    questions_correct: a.questionsCorrect ?? null,
-    created_at: safeIsoTimestamp(a.createdAt, nowIso),
-  }));
-  const keepActIds = new Set(bundle.activities.map((a) => a.id));
+  // 5. Atividades (upsert + apenas exclusões explícitas)
+  const actRows = bundle.activities
+    .filter((a) => !explicitDeleteActIds.includes(a.id))
+    .map((a) => ({
+      user_id: userId,
+      id: a.id,
+      plan_id: a.planId ?? null,
+      discipline_id: a.disciplineId || '',
+      discipline_name: a.disciplineName || 'Geral',
+      subject: a.subject || 'Estudo livre',
+      topics: Array.isArray(a.topics) && a.topics.length > 0 ? a.topics : null,
+      block_type: a.blockType || 'estudo',
+      duration_seconds: Math.max(0, Math.round(Number(a.durationSeconds) || 0)),
+      paused_seconds: Math.max(0, Math.round(Number(a.pausedSeconds) || 0)),
+      mood: a.mood || 'disciplinado',
+      focus: a.focus ?? null,
+      objective: a.objective ?? null,
+      planned_date: a.plannedDate ?? null,
+      actual_date: a.actualDate ?? null,
+      started_at: safeIsoTimestamp(a.startedAt, nowIso),
+      ended_at: safeIsoTimestamp(a.endedAt, nowIso),
+      notes: a.notes ?? null,
+      weak_points: Array.isArray(a.weakPoints) && a.weakPoints.length > 0 ? a.weakPoints : null,
+      cycle_round: a.cycleRound ?? null,
+      questions_done: a.questionsDone ?? null,
+      questions_correct: a.questionsCorrect ?? null,
+      created_at: safeIsoTimestamp(a.createdAt, nowIso),
+    }));
   if (actRows.length > 0) {
     const err = await upsertInChunks(sb, 'study_activities', actRows, 'user_id,id');
     if (err) return fail('study_activities', err);
   }
-  const staleActIds = exActRes.data.map((a) => a.id).filter((id) => !keepActIds.has(id));
-  if (staleActIds.length > 0) {
-    const err = await deleteIdsInChunks(sb, 'study_activities', userId, staleActIds);
+  if (explicitDeleteActIds.length > 0) {
+    const err = await deleteIdsInChunks(sb, 'study_activities', userId, explicitDeleteActIds);
     if (err) return fail('delete study_activities', err);
   }
 
-  // 6. Logs unitários de questões
-  const qlogRows = bundle.questionLogs.map((q) => ({
-    user_id: userId,
-    id: q.id,
-    discipline_id: q.disciplineId || '',
-    discipline_name: q.disciplineName || 'Geral',
-    topic: q.topic ?? null,
-    is_correct: Boolean(q.isCorrect),
-    timer_session_id: q.timerSessionId ?? null,
-    activity_id: q.activityId ?? null,
-    session_id: q.sessionId ?? null,
-    date_key: q.dateKey,
-    created_at: safeIsoTimestamp(q.createdAt, nowIso),
-  }));
-  const keepQlogIds = new Set(bundle.questionLogs.map((q) => q.id));
+  // 6. Logs unitários de questões (upsert + apenas exclusões explícitas)
+  const qlogRows = bundle.questionLogs
+    .filter((q) => !explicitDeleteQlogIds.includes(q.id))
+    .map((q) => ({
+      user_id: userId,
+      id: q.id,
+      discipline_id: q.disciplineId || '',
+      discipline_name: q.disciplineName || 'Geral',
+      topic: q.topic ?? null,
+      is_correct: Boolean(q.isCorrect),
+      timer_session_id: q.timerSessionId ?? null,
+      activity_id: q.activityId ?? null,
+      session_id: q.sessionId ?? null,
+      date_key: q.dateKey,
+      created_at: safeIsoTimestamp(q.createdAt, nowIso),
+    }));
   if (qlogRows.length > 0) {
     const err = await upsertInChunks(sb, 'study_question_logs', qlogRows, 'user_id,id');
     if (err) return fail('study_question_logs', err);
   }
-  const staleQlogIds = exQlogRes.data.map((q) => q.id).filter((id) => !keepQlogIds.has(id));
-  if (staleQlogIds.length > 0) {
-    const err = await deleteIdsInChunks(sb, 'study_question_logs', userId, staleQlogIds);
+  if (explicitDeleteQlogIds.length > 0) {
+    const err = await deleteIdsInChunks(sb, 'study_question_logs', userId, explicitDeleteQlogIds);
     if (err) return fail('delete study_question_logs', err);
   }
 
-  // 7. Sessões consolidadas de questões
-  const qsessRows = bundle.questionSessions.map((s) => ({
-    user_id: userId,
-    id: s.id,
-    title: s.title || 'Sessão de questões',
-    date_key: s.dateKey,
-    started_at: safeIsoTimestamp(s.startedAt, nowIso),
-    ended_at: safeIsoTimestamp(s.endedAt, nowIso),
-    duration_seconds: Math.max(0, Math.round(Number(s.durationSeconds) || 0)),
-    total_questions: Math.max(0, Math.round(Number(s.totalQuestions) || 0)),
-    correct_count: Math.max(0, Math.round(Number(s.correctCount) || 0)),
-    wrong_count: Math.max(0, Math.round(Number(s.wrongCount) || 0)),
-    discipline_breakdown: Array.isArray(s.disciplineBreakdown) ? s.disciplineBreakdown : [],
-    notes: s.notes ?? null,
-    activity_ids: Array.isArray(s.activityIds) && s.activityIds.length > 0 ? s.activityIds : null,
-    timer_session_id: s.timerSessionId ?? null,
-    created_at: safeIsoTimestamp(s.createdAt, nowIso),
-  }));
-  const keepQsessIds = new Set(bundle.questionSessions.map((s) => s.id));
+  // 7. Sessões consolidadas de questões (upsert + apenas exclusões explícitas)
+  const qsessRows = bundle.questionSessions
+    .filter((s) => !explicitDeleteQsessIds.includes(s.id))
+    .map((s) => ({
+      user_id: userId,
+      id: s.id,
+      title: s.title || 'Sessão de questões',
+      date_key: s.dateKey,
+      started_at: safeIsoTimestamp(s.startedAt, nowIso),
+      ended_at: safeIsoTimestamp(s.endedAt, nowIso),
+      duration_seconds: Math.max(0, Math.round(Number(s.durationSeconds) || 0)),
+      total_questions: Math.max(0, Math.round(Number(s.totalQuestions) || 0)),
+      correct_count: Math.max(0, Math.round(Number(s.correctCount) || 0)),
+      wrong_count: Math.max(0, Math.round(Number(s.wrongCount) || 0)),
+      discipline_breakdown: Array.isArray(s.disciplineBreakdown) ? s.disciplineBreakdown : [],
+      notes: s.notes ?? null,
+      activity_ids: Array.isArray(s.activityIds) && s.activityIds.length > 0 ? s.activityIds : null,
+      timer_session_id: s.timerSessionId ?? null,
+      created_at: safeIsoTimestamp(s.createdAt, nowIso),
+    }));
   if (qsessRows.length > 0) {
     const err = await upsertInChunks(sb, 'study_question_sessions', qsessRows, 'user_id,id');
     if (err) return fail('study_question_sessions', err);
   }
-  const staleQsessIds = exQsessRes.data.map((s) => s.id).filter((id) => !keepQsessIds.has(id));
-  if (staleQsessIds.length > 0) {
-    const err = await deleteIdsInChunks(sb, 'study_question_sessions', userId, staleQsessIds);
+  if (explicitDeleteQsessIds.length > 0) {
+    const err = await deleteIdsInChunks(sb, 'study_question_sessions', userId, explicitDeleteQsessIds);
     if (err) return fail('delete study_question_sessions', err);
   }
 

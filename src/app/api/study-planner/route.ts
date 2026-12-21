@@ -7,11 +7,10 @@ import { verifyRequestSupabaseUser } from '@/lib/serverAuth';
 import {
   loadTimerStateFromDedicatedMeta,
   loadUserBundleFromDedicatedTables,
-  readLegacyPlannerBackup,
   saveTimerStateToDedicatedMeta,
   saveUserBundleToDedicatedTables,
   type DedicatedPlannerBundle,
-  type LegacyMigrationSummary,
+  type SaveBundleOptions,
   type TopicRenameHint,
 } from '@/lib/studyPlannerDb';
 import {
@@ -84,7 +83,30 @@ const globalForPlanner = globalThis as typeof globalThis & {
   __studyPlannerStore?: StudyPlannerStoreData;
   __studyPlannerWriteChain?: Promise<void>;
   __studyPlannerRemoteLoadedUsers?: Set<string>;
+  __studyPlannerUserLocks?: Map<string, Promise<void>>;
 };
+
+async function runWithUserLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+  if (!globalForPlanner.__studyPlannerUserLocks) {
+    globalForPlanner.__studyPlannerUserLocks = new Map();
+  }
+  const locks = globalForPlanner.__studyPlannerUserLocks;
+  const previous = locks.get(userId) ?? Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  locks.set(userId, previous.then(() => next, () => next));
+  await previous.catch(() => undefined);
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (locks.get(userId) === next) {
+      locks.delete(userId);
+    }
+  }
+}
 
 class StudyPlannerPersistenceError extends Error {
   constructor(message: string) {
@@ -1235,332 +1257,6 @@ function userHasAnyDataInStore(store: StudyPlannerStoreData, userId: string): bo
   );
 }
 
-function extractLegacyNameList(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  const out: string[] = [];
-  for (const item of raw) {
-    if (typeof item === 'string') {
-      const trimmed = item.trim();
-      if (trimmed) out.push(trimmed.slice(0, 140));
-    } else if (item && typeof item === 'object' && 'name' in item) {
-      const nameVal = (item as { name?: unknown }).name;
-      if (typeof nameVal === 'string') {
-        const trimmed = nameVal.trim();
-        if (trimmed) out.push(trimmed.slice(0, 140));
-      }
-    }
-  }
-  return normalizeTopicNames(out);
-}
-
-function normalizeLegacyDisciplineRaw(raw: unknown): Partial<StudyDiscipline> | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const obj = raw as Record<string, unknown>;
-  const subjects = extractLegacyNameList(obj.subjects);
-  const weakPoints = extractLegacyNameList(obj.weakPoints);
-  const subtopicsByTopic: Record<string, string[]> = {};
-  if (obj.subtopicsByTopic && typeof obj.subtopicsByTopic === 'object' && !Array.isArray(obj.subtopicsByTopic)) {
-    for (const [rawKey, rawList] of Object.entries(obj.subtopicsByTopic as Record<string, unknown>).slice(0, 120)) {
-      const cleanKey = String(rawKey ?? '').trim().toLowerCase().slice(0, 140);
-      if (!cleanKey) continue;
-      const cleanSubs = extractLegacyNameList(rawList).slice(0, 80);
-      if (cleanSubs.length > 0) {
-        subtopicsByTopic[cleanKey] = cleanSubs;
-      }
-    }
-  }
-  return {
-    ...(obj as Partial<StudyDiscipline>),
-    subjects,
-    weakPoints,
-    subtopicsByTopic,
-  };
-}
-
-function countBundleItems(bundle: DedicatedPlannerBundle): number {
-  return (
-    bundle.entries.length +
-    bundle.cycleConfig.items.length +
-    bundle.cycleConfig.weeklySlots.length +
-    bundle.disciplines.length +
-    bundle.plans.length +
-    bundle.activities.length +
-    bundle.questionLogs.length +
-    bundle.questionSessions.length
-  );
-}
-
-function mergeLegacyIntoBundle(
-  current: DedicatedPlannerBundle,
-  rawLegacy: Record<string, unknown>,
-  userId: string
-): {
-  bundle: DedicatedPlannerBundle;
-  summary: LegacyMigrationSummary;
-  cycleConfigRestored: boolean;
-} {
-  let addedDisciplines = 0;
-  let addedTopics = 0;
-  let addedSubtopics = 0;
-  let addedPlans = 0;
-  let addedActivities = 0;
-  let addedQuestionLogs = 0;
-  let addedQuestionSessions = 0;
-  let addedEntries = 0;
-  let addedWeakPoints = 0;
-
-  // Disciplinas + Tópicos + Subtópicos + Pontos Fracos (não destrutivo)
-  const mergedDisciplines: StudyDiscipline[] = current.disciplines.map((d) => {
-    const normalizedSubMap: Record<string, string[]> = {};
-    if (d.subtopicsByTopic) {
-      for (const [k, v] of Object.entries(d.subtopicsByTopic)) {
-        const keyLower = k.trim().toLowerCase();
-        if (!keyLower || !Array.isArray(v)) continue;
-        const existingList = normalizedSubMap[keyLower] ?? [];
-        const existingSet = new Set(existingList.map((s) => s.trim().toLowerCase()));
-        for (const sub of v) {
-          const clean = String(sub ?? '').trim();
-          const sLower = clean.toLowerCase();
-          if (!clean || existingSet.has(sLower)) continue;
-          existingList.push(clean);
-          existingSet.add(sLower);
-        }
-        if (existingList.length > 0) {
-          normalizedSubMap[keyLower] = existingList;
-        }
-      }
-    }
-    return {
-      ...d,
-      subjects: [...(d.subjects ?? [])],
-      subtopicsByTopic: Object.keys(normalizedSubMap).length > 0 ? normalizedSubMap : undefined,
-      weakPoints: [...(d.weakPoints ?? [])],
-    };
-  });
-  const discById = new Map<string, StudyDiscipline>();
-  const activeDiscByName = new Map<string, StudyDiscipline>();
-  for (const d of mergedDisciplines) {
-    discById.set(d.id, d);
-    if (!d.archived) {
-      activeDiscByName.set(d.name.trim().toLowerCase(), d);
-    }
-  }
-
-  const rawDiscs = Array.isArray(rawLegacy.disciplines) ? rawLegacy.disciplines : [];
-  for (const rawDiscItem of rawDiscs) {
-    const normalized = normalizeLegacyDisciplineRaw(rawDiscItem);
-    if (!normalized) continue;
-    const legacyDisc = sanitizeDiscipline(normalized);
-    const existing =
-      discById.get(legacyDisc.id) ??
-      (!legacyDisc.archived
-        ? activeDiscByName.get(legacyDisc.name.trim().toLowerCase())
-        : undefined);
-
-    if (!existing) {
-      mergedDisciplines.push(legacyDisc);
-      discById.set(legacyDisc.id, legacyDisc);
-      if (!legacyDisc.archived) {
-        activeDiscByName.set(legacyDisc.name.trim().toLowerCase(), legacyDisc);
-      }
-      addedDisciplines += 1;
-      addedTopics += (legacyDisc.subjects ?? []).length;
-      if (legacyDisc.subtopicsByTopic) {
-        for (const list of Object.values(legacyDisc.subtopicsByTopic)) {
-          addedSubtopics += list.length;
-        }
-      }
-      addedWeakPoints += (legacyDisc.weakPoints ?? []).length;
-      continue;
-    }
-
-    // Mescla tópicos ausentes (case-insensitive)
-    const existingTopics = new Set(
-      (existing.subjects ?? []).map((t) => t.trim().toLowerCase())
-    );
-    const nextSubjects = [...(existing.subjects ?? [])];
-    for (const tName of legacyDisc.subjects ?? []) {
-      const key = tName.trim().toLowerCase();
-      if (!key || existingTopics.has(key)) continue;
-      nextSubjects.push(tName);
-      existingTopics.add(key);
-      addedTopics += 1;
-    }
-    existing.subjects = nextSubjects;
-
-    // Mescla subtópicos ausentes (chaves já normalizadas em minúsculo)
-    const nextSubMap: Record<string, string[]> = { ...(existing.subtopicsByTopic ?? {}) };
-    if (legacyDisc.subtopicsByTopic) {
-      for (const [rawKey, legacySubs] of Object.entries(legacyDisc.subtopicsByTopic)) {
-        const keyLower = rawKey.trim().toLowerCase();
-        if (!keyLower || !Array.isArray(legacySubs) || legacySubs.length === 0) continue;
-        const currentSubs = [...(nextSubMap[keyLower] ?? [])];
-        const existingSubSet = new Set(currentSubs.map((s) => s.trim().toLowerCase()));
-        let topicSubsAdded = 0;
-        for (const subName of legacySubs) {
-          const sLower = subName.trim().toLowerCase();
-          if (!sLower || existingSubSet.has(sLower)) continue;
-          currentSubs.push(subName);
-          existingSubSet.add(sLower);
-          topicSubsAdded += 1;
-        }
-        if (topicSubsAdded > 0) {
-          nextSubMap[keyLower] = currentSubs;
-          addedSubtopics += topicSubsAdded;
-        }
-      }
-    }
-    existing.subtopicsByTopic = Object.keys(nextSubMap).length > 0 ? nextSubMap : undefined;
-
-    // Mescla pontos fracos ausentes
-    const existingWeak = new Set((existing.weakPoints ?? []).map((w) => w.trim().toLowerCase()));
-    const nextWeak = [...(existing.weakPoints ?? [])];
-    for (const w of legacyDisc.weakPoints ?? []) {
-      const wKey = w.trim().toLowerCase();
-      if (!wKey || existingWeak.has(wKey)) continue;
-      nextWeak.push(w);
-      existingWeak.add(wKey);
-      addedWeakPoints += 1;
-    }
-    existing.weakPoints = nextWeak;
-  }
-
-  // Planos
-  const mergedPlans = [...current.plans];
-  const planIds = new Set(mergedPlans.map((p) => p.id));
-  const rawPlans = Array.isArray(rawLegacy.plans) ? rawLegacy.plans : [];
-  for (const rawPlan of rawPlans) {
-    if (!rawPlan || typeof rawPlan !== 'object' || Array.isArray(rawPlan)) continue;
-    const plan = sanitizeStudyPlan(rawPlan as Partial<StudyPlan>);
-    if (planIds.has(plan.id)) continue;
-    mergedPlans.push(plan);
-    planIds.add(plan.id);
-    addedPlans += 1;
-  }
-
-  // Atividades
-  const mergedActivities = [...current.activities];
-  const actIds = new Set(mergedActivities.map((a) => a.id));
-  const rawActs = Array.isArray(rawLegacy.activities) ? rawLegacy.activities : [];
-  for (const rawAct of rawActs) {
-    if (!rawAct || typeof rawAct !== 'object' || Array.isArray(rawAct)) continue;
-    const act = sanitizeActivityRecord(rawAct as Partial<StudyActivityRecord>);
-    if (actIds.has(act.id)) continue;
-    mergedActivities.push(act);
-    actIds.add(act.id);
-    addedActivities += 1;
-  }
-
-  // Logs de questões
-  const mergedQLogs = [...current.questionLogs];
-  const qlogIds = new Set(mergedQLogs.map((q) => q.id));
-  const rawQLogs = Array.isArray(rawLegacy.questionLogs) ? rawLegacy.questionLogs : [];
-  for (const rawQ of rawQLogs) {
-    if (!rawQ || typeof rawQ !== 'object' || Array.isArray(rawQ)) continue;
-    const q = sanitizeQuestionLogItem(rawQ as Partial<StudyQuestionLogItem>);
-    if (qlogIds.has(q.id)) continue;
-    mergedQLogs.push(q);
-    qlogIds.add(q.id);
-    addedQuestionLogs += 1;
-  }
-
-  // Sessões consolidadas de questões
-  const mergedQSessions = [...current.questionSessions];
-  const qsessIds = new Set(mergedQSessions.map((s) => s.id));
-  const rawQSessions = Array.isArray(rawLegacy.questionSessions) ? rawLegacy.questionSessions : [];
-  for (const rawS of rawQSessions) {
-    if (!rawS || typeof rawS !== 'object' || Array.isArray(rawS)) continue;
-    const s = sanitizeQuestionSessionRecord(rawS as Partial<StudyQuestionSessionRecord>);
-    if (qsessIds.has(s.id)) continue;
-    mergedQSessions.push(s);
-    qsessIds.add(s.id);
-    addedQuestionSessions += 1;
-  }
-
-  // Entradas legadas do planner
-  const mergedEntries = [...current.entries];
-  const entryIds = new Set(mergedEntries.map((e) => e.id));
-  const rawEntries = Array.isArray(rawLegacy.entries) ? rawLegacy.entries : [];
-  for (const rawE of rawEntries) {
-    if (!rawE || typeof rawE !== 'object' || Array.isArray(rawE)) continue;
-    const e = sanitizeEntry(rawE as Partial<StudyPlanEntry>, userId);
-    if (entryIds.has(e.id)) continue;
-    mergedEntries.push(e);
-    entryIds.add(e.id);
-    addedEntries += 1;
-  }
-
-  // Active plan ID
-  const legacyActivePlanId =
-    typeof rawLegacy.activePlanId === 'string' && rawLegacy.activePlanId.trim()
-      ? rawLegacy.activePlanId.trim()
-      : null;
-  const activePlanId =
-    current.activePlanId ??
-    (legacyActivePlanId && planIds.has(legacyActivePlanId) ? legacyActivePlanId : mergedPlans[0]?.id ?? null);
-  const activePlanRestored = Boolean(!current.activePlanId && activePlanId);
-
-  // Cycle config (adota somente se o atual estiver vazio)
-  const currentHasCycle =
-    current.cycleConfig.items.length > 0 || current.cycleConfig.weeklySlots.length > 0;
-  let cycleConfig = current.cycleConfig;
-  let cycleConfigRestored = false;
-  if (!currentHasCycle && rawLegacy.cycleConfig && typeof rawLegacy.cycleConfig === 'object') {
-    const legacyCycle = sanitizeCycleConfig(rawLegacy.cycleConfig as Partial<StudyCycleConfig>);
-    if (legacyCycle.items.length > 0 || legacyCycle.weeklySlots.length > 0) {
-      cycleConfig = legacyCycle;
-      cycleConfigRestored = true;
-    }
-  }
-
-  const dedupedDisciplines = deduplicateActiveDisciplineColors(mergedDisciplines).disciplines;
-  const totalAdded =
-    addedDisciplines +
-    addedTopics +
-    addedSubtopics +
-    addedPlans +
-    addedActivities +
-    addedQuestionLogs +
-    addedQuestionSessions +
-    addedEntries;
-  const hasChanges =
-    totalAdded > 0 || addedWeakPoints > 0 || cycleConfigRestored || activePlanRestored;
-
-  return {
-    bundle: {
-      entries: sortEntries(mergedEntries),
-      cycleConfig,
-      disciplines: dedupedDisciplines,
-      plans: mergedPlans.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-      activePlanId,
-      activities: sortActivities(mergedActivities),
-      questionLogs: sortQuestionLogs(mergedQLogs),
-      questionSessions: sortQuestionSessions(mergedQSessions),
-      activeTimer: current.activeTimer,
-      activeTimerUpdatedAt: current.activeTimerUpdatedAt,
-      pendingCompletion: current.pendingCompletion,
-      timerColumnsMissing: current.timerColumnsMissing,
-      timerSyncError: current.timerSyncError,
-    },
-    summary: {
-      addedDisciplines,
-      addedTopics,
-      addedSubtopics,
-      addedPlans,
-      addedActivities,
-      addedQuestionLogs,
-      addedQuestionSessions,
-      addedEntries,
-      addedWeakPoints,
-      cycleConfigRestored,
-      activePlanRestored,
-      hasChanges,
-      totalAdded,
-    },
-    cycleConfigRestored,
-  };
-}
-
 async function hydrateUserFromRemoteIfNeeded(
   store: StudyPlannerStoreData,
   userId: string,
@@ -1570,9 +1266,6 @@ async function hydrateUserFromRemoteIfNeeded(
   remoteError: boolean;
   remoteErrorMessage?: string;
   timerSyncError?: string;
-  legacyBackupSummary?: LegacyMigrationSummary;
-  migratedFromLegacy?: LegacyMigrationSummary;
-  legacyBackupError?: string;
 }> {
   if (!globalForPlanner.__studyPlannerRemoteLoadedUsers) {
     globalForPlanner.__studyPlannerRemoteLoadedUsers = new Set();
@@ -1691,57 +1384,8 @@ async function hydrateUserFromRemoteIfNeeded(
       const timerSyncError =
         dedicatedRes.status === 'ok' ? dedicatedRes.bundle.timerSyncError : undefined;
 
-      if (forceRefresh && userId !== 'guest') {
-        const legacyRes = await readLegacyPlannerBackup(sb, userId);
-        if (legacyRes.status === 'error') {
-          if (dedicatedRes.status === 'ok') {
-            applyRemoteBundle(dedicatedRes.bundle);
-          }
-          globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
-          return {
-            remoteError: false,
-            legacyBackupError: `${legacyRes.error} Execute migrate_study_planner_data_now.sql no SQL Editor do Supabase para concluir a transferência.`,
-            ...(timerSyncError ? { timerSyncError } : {}),
-          };
-        }
-        if (legacyRes.status === 'ok') {
-          const merged = mergeLegacyIntoBundle(currentBundle, legacyRes.raw, userId);
-          const hasLegacyAdditions = Boolean(merged.summary.hasChanges);
-          if (hasLegacyAdditions) {
-            if (countBundleItems(currentBundle) === 0) {
-              // Tabelas dedicadas vazias: transfere automaticamente uma única vez sem tocar no backup antigo
-              const saveRes = await saveUserBundleToDedicatedTables(sb, userId, merged.bundle);
-              if (saveRes.status === 'ok') {
-                applyRemoteBundle(merged.bundle);
-                globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
-                return {
-                  remoteError: false,
-                  migratedFromLegacy: merged.summary,
-                  ...(timerSyncError ? { timerSyncError } : {}),
-                };
-              }
-              return {
-                remoteError: true,
-                remoteErrorMessage: `Encontramos seus dados antigos, mas não foi possível transferi-los automaticamente (${
-                  saveRes.status === 'error' ? saveRes.error : 'tabelas ausentes'
-                }). Execute migrate_study_planner_data_now.sql no SQL Editor do Supabase.`,
-              };
-            }
-            // Tabelas já possuem dados: apenas sinaliza opção de mesclar sem sobrescrever nada
-            applyRemoteBundle(currentBundle);
-            globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
-            return {
-              remoteError: false,
-              legacyBackupSummary: merged.summary,
-              ...(timerSyncError ? { timerSyncError } : {}),
-            };
-          }
-        }
-      }
-
-      if (dedicatedRes.status === 'ok') {
-        applyRemoteBundle(dedicatedRes.bundle);
-      }
+      // Sempre aplica o estado remoto real (inclusive quando vazio, evitando resquícios em RAM)
+      applyRemoteBundle(currentBundle);
       globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
       return {
         remoteError: false,
@@ -1781,9 +1425,6 @@ async function readStoreWithStatus(
   remoteError: boolean;
   remoteErrorMessage?: string;
   timerSyncError?: string;
-  legacyBackupSummary?: LegacyMigrationSummary;
-  migratedFromLegacy?: LegacyMigrationSummary;
-  legacyBackupError?: string;
 }> {
   if (!globalForPlanner.__studyPlannerStore) {
     const fromPrimary = await tryReadStoreFile(STORE_FILE);
@@ -1811,26 +1452,17 @@ async function readStoreWithStatus(
   let remoteError = false;
   let remoteErrorMessage: string | undefined;
   let timerSyncError: string | undefined;
-  let legacyBackupSummary: LegacyMigrationSummary | undefined;
-  let migratedFromLegacy: LegacyMigrationSummary | undefined;
-  let legacyBackupError: string | undefined;
   if (userId) {
     const res = await hydrateUserFromRemoteIfNeeded(store, userId, authToken, forceRefresh);
     remoteError = res.remoteError;
     remoteErrorMessage = res.remoteErrorMessage;
     timerSyncError = res.timerSyncError;
-    legacyBackupSummary = res.legacyBackupSummary;
-    migratedFromLegacy = res.migratedFromLegacy;
-    legacyBackupError = res.legacyBackupError;
   }
   return {
     store,
     remoteError,
     remoteErrorMessage,
     timerSyncError,
-    legacyBackupSummary,
-    migratedFromLegacy,
-    legacyBackupError,
   };
 }
 
@@ -1861,7 +1493,8 @@ async function writeStore(
   store: StudyPlannerStoreData,
   userId?: string,
   renameHint?: TopicRenameHint,
-  authToken?: string | null
+  authToken?: string | null,
+  saveOptions?: SaveBundleOptions
 ): Promise<void> {
   let wroteRemote = false;
   // 1. Para contas autenticadas, grava exclusivamente nas tabelas dedicadas study_* do Supabase
@@ -1870,7 +1503,13 @@ async function writeStore(
     const sb = getServerSupabase(authToken, userId);
     if (sb) {
       const bundle = buildUserBundle(store, userId);
-      const dedicatedSave = await saveUserBundleToDedicatedTables(sb, userId, bundle, renameHint);
+      const dedicatedSave = await saveUserBundleToDedicatedTables(
+        sb,
+        userId,
+        bundle,
+        renameHint,
+        saveOptions
+      );
       if (dedicatedSave.status === 'error') {
         console.error('[study-planner] Falha ao persistir nas tabelas dedicadas:', dedicatedSave.error);
         throw new StudyPlannerPersistenceError(
@@ -2046,15 +1685,8 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const {
-      store,
-      remoteError,
-      remoteErrorMessage,
-      timerSyncError,
-      legacyBackupSummary,
-      migratedFromLegacy,
-      legacyBackupError,
-    } = await readStoreWithStatus(userId, authToken, userId !== 'guest');
+    const { store, remoteError, remoteErrorMessage, timerSyncError } =
+      await readStoreWithStatus(userId, authToken, userId !== 'guest');
     if (remoteError) {
       return NextResponse.json(
         {
@@ -2070,26 +1702,25 @@ export async function GET(req: NextRequest) {
     if (Array.isArray(currentDiscs) && currentDiscs.length > 1) {
       const deduped = deduplicateActiveDisciplineColors(currentDiscs);
       if (deduped.changed) {
-        const snap = snapshotUserStore(store, userId);
-        if (!store.disciplinesByUser) store.disciplinesByUser = {};
-        store.disciplinesByUser[userId] = deduped.disciplines;
-        try {
-          await writeStore(store, userId, undefined, authToken);
-        } catch (err) {
-          restoreUserStore(store, userId, snap);
-          console.error(
-            '[study-planner] Falha ao salvar deduplicação de cores no GET:',
-            err instanceof Error ? err.message : String(err)
-          );
-        }
+        await runWithUserLock(userId, async () => {
+          const snap = snapshotUserStore(store, userId);
+          if (!store.disciplinesByUser) store.disciplinesByUser = {};
+          store.disciplinesByUser[userId] = deduped.disciplines;
+          try {
+            await writeStore(store, userId, undefined, authToken);
+          } catch (err) {
+            restoreUserStore(store, userId, snap);
+            console.error(
+              '[study-planner] Falha ao salvar deduplicação de cores no GET:',
+              err instanceof Error ? err.message : String(err)
+            );
+          }
+        });
       }
     }
     return NextResponse.json({
       ...buildUserBundle(store, userId),
       ...(timerSyncError ? { timerSyncError } : {}),
-      ...(legacyBackupSummary ? { legacyBackupSummary } : {}),
-      ...(migratedFromLegacy ? { migratedFromLegacy } : {}),
-      ...(legacyBackupError ? { legacyBackupError } : {}),
     });
   } catch {
     return NextResponse.json({ error: 'Erro ao carregar plano de estudos.' }, { status: 500 });
@@ -2097,9 +1728,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  let rollbackContext:
-    | { store: StudyPlannerStoreData; userId: string; snapshot: UserStoreSnapshot }
-    | null = null;
+  const rollbackRef: {
+    current: { store: StudyPlannerStoreData; userId: string; snapshot: UserStoreSnapshot } | null;
+  } = { current: null };
   try {
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action ?? '');
@@ -2223,133 +1854,43 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Transferência explícita e não destrutiva dos dados legados (notion_cache_blocos -> study_*)
+    // Recuperação automática/manual de backup antigo desativada para evitar ressuscitar itens excluídos
     if (action === 'migrateFromLegacyCache') {
-      if (userId === 'guest') {
-        return NextResponse.json(
-          { error: 'A transferência de dados antigos está disponível apenas para contas autenticadas.' },
-          { status: 400 }
-        );
-      }
-      const sb = getServerSupabase(authToken, userId);
-      if (!sb) {
-        return NextResponse.json(
-          { error: 'Conexão com o Supabase indisponível para transferir seus dados antigos.' },
-          { status: 503 }
-        );
-      }
-
-      const dedicatedRes = await loadUserBundleFromDedicatedTables(sb, userId);
-      if (dedicatedRes.status === 'missing_tables') {
-        return NextResponse.json(
-          {
-            error:
-              'As tabelas dedicadas ainda não existem no Supabase. Execute migrate_study_planner_data_now.sql no SQL Editor.',
-          },
-          { status: 503 }
-        );
-      }
-      if (dedicatedRes.status === 'error') {
-        return NextResponse.json({ error: dedicatedRes.error }, { status: 503 });
-      }
-
-      const legacyRes = await readLegacyPlannerBackup(sb, userId);
-      if (legacyRes.status === 'not_found') {
-        return NextResponse.json(
-          { error: 'Nenhum backup antigo encontrado para esta conta.' },
-          { status: 404 }
-        );
-      }
-      if (legacyRes.status === 'error') {
-        return NextResponse.json({ error: legacyRes.error }, { status: 503 });
-      }
-
-      const currentBundle: DedicatedPlannerBundle =
-        dedicatedRes.status === 'ok'
-          ? dedicatedRes.bundle
-          : {
-              entries: [],
-              cycleConfig: DEFAULT_STUDY_CYCLE_CONFIG,
-              disciplines: [],
-              plans: [],
-              activePlanId: null,
-              activities: [],
-              questionLogs: [],
-              questionSessions: [],
-            };
-
-      const merged = mergeLegacyIntoBundle(currentBundle, legacyRes.raw, userId);
-      if (merged.summary.hasChanges) {
-        const saveRes = await saveUserBundleToDedicatedTables(sb, userId, merged.bundle);
-        if (saveRes.status === 'missing_tables') {
-          return NextResponse.json(
-            {
-              error:
-                'As tabelas dedicadas ainda não existem no Supabase. Execute migrate_study_planner_data_now.sql no SQL Editor.',
-            },
-            { status: 503 }
-          );
-        }
-        if (saveRes.status === 'error') {
-          return NextResponse.json(
-            {
-              error: `Falha ao transferir dados antigos: ${saveRes.error}. Você também pode executar migrate_study_planner_data_now.sql no SQL Editor do Supabase.`,
-            },
-            { status: 503 }
-          );
-        }
-      }
-
-      const { store } = await readStoreWithStatus(undefined, undefined, false);
-      if (!store.disciplinesByUser) store.disciplinesByUser = {};
-      if (!store.plansByUser) store.plansByUser = {};
-      if (!store.activePlanIdByUser) store.activePlanIdByUser = {};
-      if (!store.activitiesByUser) store.activitiesByUser = {};
-      if (!store.questionLogsByUser) store.questionLogsByUser = {};
-      if (!store.questionSessionsByUser) store.questionSessionsByUser = {};
-      if (!store.activeTimerByUser) store.activeTimerByUser = {};
-      if (!store.activeTimerUpdatedAtByUser) store.activeTimerUpdatedAtByUser = {};
-      if (!store.pendingCompletionByUser) store.pendingCompletionByUser = {};
-
-      store.byUser[userId] = merged.bundle.entries;
-      store.cycleByUser[userId] = merged.bundle.cycleConfig;
-      store.disciplinesByUser[userId] = merged.bundle.disciplines;
-      store.plansByUser[userId] = merged.bundle.plans;
-      store.activePlanIdByUser[userId] = merged.bundle.activePlanId;
-      store.activitiesByUser[userId] = merged.bundle.activities;
-      store.questionLogsByUser[userId] = merged.bundle.questionLogs;
-      store.questionSessionsByUser[userId] = merged.bundle.questionSessions;
-      if (!currentBundle.timerColumnsMissing) {
-        store.activeTimerByUser[userId] = currentBundle.activeTimer ?? null;
-        store.activeTimerUpdatedAtByUser[userId] = currentBundle.activeTimerUpdatedAt ?? null;
-        store.pendingCompletionByUser[userId] = currentBundle.pendingCompletion ?? null;
-      }
-
-      if (!globalForPlanner.__studyPlannerRemoteLoadedUsers) {
-        globalForPlanner.__studyPlannerRemoteLoadedUsers = new Set();
-      }
-      globalForPlanner.__studyPlannerRemoteLoadedUsers.add(userId);
-      await persistStoreToDisk(store);
-
-      return NextResponse.json({
-        ...buildUserBundle(store, userId),
-        migratedFromLegacy: merged.summary,
-      });
+      return NextResponse.json(
+        { error: 'A recuperação de backup antigo foi desativada.' },
+        { status: 410 }
+      );
     }
 
     const clientTodayKey =
       sanitizeDateKey(typeof body.todayKey === 'string' ? body.todayKey : undefined) ||
       getTodayDateKey();
 
-    const { store } = await readStoreWithStatus(userId, authToken);
-    rollbackContext = {
-      store,
-      userId,
-      snapshot: snapshotUserStore(store, userId),
-    };
-    const current = [...(store.byUser[userId] ?? [])];
-    const currentCycle = store.cycleByUser[userId] ?? DEFAULT_STUDY_CYCLE_CONFIG;
-    const nowIso = new Date().toISOString();
+    return await runWithUserLock(userId, async () => {
+      // Para contas autenticadas, sempre recarrega o estado real do Supabase antes de qualquer mutação
+      const { store, remoteError, remoteErrorMessage } = await readStoreWithStatus(
+        userId,
+        authToken,
+        userId !== 'guest'
+      );
+      if (remoteError) {
+        return NextResponse.json(
+          {
+            error:
+              remoteErrorMessage ||
+              'Não foi possível ler seus dados atuais no banco antes de salvar. Tente novamente.',
+          },
+          { status: 503 }
+        );
+      }
+      rollbackRef.current = {
+        store,
+        userId,
+        snapshot: snapshotUserStore(store, userId),
+      };
+      const current = [...(store.byUser[userId] ?? [])];
+      const currentCycle = store.cycleByUser[userId] ?? DEFAULT_STUDY_CYCLE_CONFIG;
+      const nowIso = new Date().toISOString();
 
     if (action === 'createEntry') {
       const payload = (body.entry ?? {}) as Partial<StudyPlanEntry> & {
@@ -2913,7 +2454,9 @@ export async function POST(req: NextRequest) {
       });
       currentDisciplines[idx] = updated;
       store.disciplinesByUser[userId] = currentDisciplines;
-      await writeStore(store, userId, undefined, authToken);
+      await writeStore(store, userId, undefined, authToken, {
+        pruneTopicsForDisciplineIds: [disciplineId],
+      });
       return NextResponse.json({ discipline: updated, ...buildUserBundle(store, userId) });
     }
 
@@ -3178,7 +2721,8 @@ export async function POST(req: NextRequest) {
           newName: cleanNewName,
           ...(rawParentTopicName ? { parentTopicName: rawParentTopicName } : {}),
         },
-        authToken
+        authToken,
+        { pruneTopicsForDisciplineIds: [disciplineId] }
       );
       return NextResponse.json({
         discipline: updatedDiscipline,
@@ -3276,7 +2820,9 @@ export async function POST(req: NextRequest) {
         });
       });
 
-      await writeStore(store, userId, undefined, authToken);
+      await writeStore(store, userId, undefined, authToken, {
+        pruneTopicsForDisciplineIds: [disciplineId],
+      });
       return NextResponse.json({
         discipline: updatedDiscipline,
         ...buildUserBundle(store, userId),
@@ -3535,7 +3081,9 @@ export async function POST(req: NextRequest) {
         })
       );
 
-      await writeStore(store, userId, undefined, authToken);
+      await writeStore(store, userId, undefined, authToken, {
+        pruneTopicsForDisciplineIds: [sourceDisciplineId, targetDisciplineId],
+      });
       return NextResponse.json({
         discipline: updatedSrc,
         targetDiscipline: updatedTgt,
@@ -3569,7 +3117,9 @@ export async function POST(req: NextRequest) {
           updatedAt: nowIso,
         };
       });
-      await writeStore(store, userId, undefined, authToken);
+      await writeStore(store, userId, undefined, authToken, {
+        deleteIds: { disciplines: disciplineId ? [disciplineId] : [] },
+      });
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -3620,7 +3170,9 @@ export async function POST(req: NextRequest) {
       if (store.activePlanIdByUser[userId] === planId) {
         store.activePlanIdByUser[userId] = remaining[0]?.id ?? null;
       }
-      await writeStore(store, userId, undefined, authToken);
+      await writeStore(store, userId, undefined, authToken, {
+        deleteIds: { plans: planId ? [planId] : [] },
+      });
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -3742,7 +3294,9 @@ export async function POST(req: NextRequest) {
       store.activitiesByUser[userId] = sortActivities(
         currentActivities.filter((a) => a.id !== activityId)
       );
-      await writeStore(store, userId, undefined, authToken);
+      await writeStore(store, userId, undefined, authToken, {
+        deleteIds: { activities: activityId ? [activityId] : [] },
+      });
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -3764,7 +3318,9 @@ export async function POST(req: NextRequest) {
       store.questionLogsByUser[userId] = sortQuestionLogs(
         currentQuestionLogs.filter((q) => q.id !== logId)
       );
-      await writeStore(store, userId, undefined, authToken);
+      await writeStore(store, userId, undefined, authToken, {
+        deleteIds: { questionLogs: logId ? [logId] : [] },
+      });
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -3806,7 +3362,13 @@ export async function POST(req: NextRequest) {
           })
         );
       }
-      await writeStore(store, userId, undefined, authToken);
+      const keptLogIdSet = new Set(store.questionLogsByUser[userId].map((q) => q.id));
+      const removedLogIds = currentQuestionLogs
+        .filter((q) => !keptLogIdSet.has(q.id))
+        .map((q) => q.id);
+      await writeStore(store, userId, undefined, authToken, {
+        deleteIds: { questionLogs: removedLogIds },
+      });
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
@@ -3937,14 +3499,27 @@ export async function POST(req: NextRequest) {
           )
         );
       }
-      await writeStore(store, userId, undefined, authToken);
+      const removedSessionLogIds = deleteLogs
+        ? currentQuestionLogs.filter((q) => q.sessionId === sessionId).map((q) => q.id)
+        : [];
+      await writeStore(store, userId, undefined, authToken, {
+        deleteIds: {
+          questionSessions: sessionId ? [sessionId] : [],
+          ...(removedSessionLogIds.length > 0 ? { questionLogs: removedSessionLogIds } : {}),
+        },
+      });
       return NextResponse.json(buildUserBundle(store, userId));
     }
 
     return NextResponse.json({ error: 'Ação inválida.' }, { status: 400 });
+    });
   } catch (err) {
-    if (rollbackContext) {
-      restoreUserStore(rollbackContext.store, rollbackContext.userId, rollbackContext.snapshot);
+    if (rollbackRef.current) {
+      restoreUserStore(
+        rollbackRef.current.store,
+        rollbackRef.current.userId,
+        rollbackRef.current.snapshot
+      );
     }
     if (err instanceof StudyPlannerPersistenceError) {
       return NextResponse.json({ error: err.message }, { status: 500 });

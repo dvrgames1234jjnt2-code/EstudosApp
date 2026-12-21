@@ -462,42 +462,6 @@ export async function fetchStudyPlannerBundle(
       ? data.questionSessions
       : [];
 
-    const serverEmpty =
-      serverEntries.length === 0 &&
-      serverCycle.items.length === 0 &&
-      serverCycle.weeklySlots.length === 0 &&
-      serverDisciplines.length === 0 &&
-      serverPlans.length === 0 &&
-      serverActivities.length === 0 &&
-      serverQuestionLogs.length === 0 &&
-      serverQuestionSessions.length === 0;
-    const localHasData =
-      localEntries.length > 0 ||
-      localCycle.items.length > 0 ||
-      localCycle.weeklySlots.length > 0 ||
-      localDisciplines.length > 0 ||
-      localPlans.length > 0 ||
-      localActivities.length > 0 ||
-      localQuestionLogs.length > 0 ||
-      localQuestionSessions.length > 0;
-
-    const serverHasLegacySummary = hasLegacyMigrationChanges(data.legacyBackupSummary);
-    const serverHasLegacyBlock =
-      serverHasLegacySummary ||
-      Boolean(data.legacyBackupError) ||
-      Boolean(data.migratedFromLegacy);
-
-    if (serverEmpty && localHasData && !serverHasLegacyBlock) {
-      return await apiSyncStudyPlannerBundle(uid, localEntries, localCycle, {
-        disciplines: localDisciplines,
-        plans: localPlans,
-        activePlanId: localActivePlanId,
-        activities: localActivities,
-        questionLogs: localQuestionLogs,
-        questionSessions: localQuestionSessions,
-      });
-    }
-
     const serverTimerSyncError =
       typeof data.timerSyncError === 'string' && data.timerSyncError
         ? data.timerSyncError
@@ -538,9 +502,6 @@ export async function fetchStudyPlannerBundle(
           }
         : {}),
       ...(serverTimerSyncError ? { timerSyncError: serverTimerSyncError } : {}),
-      ...(data.legacyBackupSummary ? { legacyBackupSummary: data.legacyBackupSummary } : {}),
-      ...(data.migratedFromLegacy ? { migratedFromLegacy: data.migratedFromLegacy } : {}),
-      ...(data.legacyBackupError ? { legacyBackupError: data.legacyBackupError } : {}),
     };
     persistBundleCaches(uid, bundle);
     return bundle;
@@ -622,9 +583,6 @@ async function postPlannerAction(
     activities,
     questionLogs,
     questionSessions,
-    ...(data.legacyBackupSummary ? { legacyBackupSummary: data.legacyBackupSummary } : {}),
-    ...(data.migratedFromLegacy ? { migratedFromLegacy: data.migratedFromLegacy } : {}),
-    ...(data.legacyBackupError ? { legacyBackupError: data.legacyBackupError } : {}),
     discipline: data.discipline,
     plan: data.plan,
     activity: data.activity,
