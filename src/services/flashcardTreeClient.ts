@@ -3,6 +3,7 @@ import {
   ReviewStatus,
   TreeExportPayload,
 } from '@/types/flashcardTree';
+import type { FlashcardRichContent } from '@/types/flashcardContent';
 import { supabase } from '@/lib/supabase';
 
 const API_ENDPOINT = '/api/flashcards-tree';
@@ -213,6 +214,9 @@ export function apiCreateCard(input: {
   deck_id: string;
   front: string;
   back: string;
+  front_content?: FlashcardRichContent | null;
+  back_content?: FlashcardRichContent | null;
+  topic?: string | null;
   classifications?: string[];
 }) {
   return postAction<{ snapshot: FlashcardTreeSnapshot; createdId: string }>({
@@ -225,6 +229,9 @@ export function apiUpdateCard(input: {
   id: string;
   front?: string;
   back?: string;
+  front_content?: FlashcardRichContent | null;
+  back_content?: FlashcardRichContent | null;
+  topic?: string | null;
   deck_id?: string;
   classifications?: string[];
 }) {

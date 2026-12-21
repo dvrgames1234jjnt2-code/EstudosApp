@@ -42,6 +42,7 @@ import {
 } from '@/services/flashcardMemoryClient';
 import { formatDurationSeconds } from '@/types/studyPlanner';
 import Flashcard3D from './Flashcard3D';
+import { FlashcardRichRenderer } from './FlashcardRichRenderer';
 import {
   playCardFlipSound,
   playCardRetrySound,
@@ -538,8 +539,18 @@ export default function FlashcardMemoryWorkspace({
         {/* Card atual com Flashcard3D (giro 180° + inclinação 3D + baralho) */}
         {card ? (
           <Flashcard3D
-            front={card.front}
-            back={card.back}
+            front={
+              <FlashcardRichRenderer
+                text={card.front}
+                content={card.front_content}
+              />
+            }
+            back={
+              <FlashcardRichRenderer
+                text={card.back}
+                content={card.back_content}
+              />
+            }
             flipped={revealed}
             onFlip={(next) => {
               playCardFlipSound();

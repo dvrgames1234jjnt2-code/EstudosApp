@@ -453,6 +453,9 @@ export default function FlashcardsView() {
   const handleCreateOrEditCard = async (values: {
     front: string;
     back: string;
+    front_content?: FlashcardRecord['front_content'];
+    back_content?: FlashcardRecord['back_content'];
+    topic?: string | null;
     deck_id: string;
     classifications: string[];
   }) => {

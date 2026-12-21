@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   try {
-    const snapshot = await getTreeSnapshot(auth.token);
+    const snapshot = await getTreeSnapshot(auth.token, auth.user.id);
     const exportDeckId = req.nextUrl.searchParams.get('exportDeckId');
     const exportAll = req.nextUrl.searchParams.get('export') === '1';
 
@@ -78,11 +78,11 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ snapshot });
       }
       case 'createCard': {
-        const res = await createCard(body, auth.token);
+        const res = await createCard(body, auth.token, auth.user.id);
         return NextResponse.json(res);
       }
       case 'updateCard': {
-        const snapshot = await updateCard(body, auth.token);
+        const snapshot = await updateCard(body, auth.token, auth.user.id);
         return NextResponse.json({ snapshot });
       }
       case 'updateCardClassifications': {
@@ -98,11 +98,11 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ snapshot });
       }
       case 'recordReview': {
-        const snapshot = await recordCardReview(body, auth.token);
+        const snapshot = await recordCardReview(body, auth.token, auth.user.id);
         return NextResponse.json({ snapshot });
       }
       case 'importTree': {
-        const snapshot = await importTreeStructure(body, auth.token);
+        const snapshot = await importTreeStructure(body, auth.token, auth.user.id);
         return NextResponse.json({ snapshot });
       }
       case 'syncSnapshot': {

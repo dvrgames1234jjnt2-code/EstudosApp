@@ -1,3 +1,5 @@
+import type { FlashcardRichContent } from './flashcardContent';
+
 export type ReviewStatus = 'new' | 'learning' | 'reviewing' | 'mastered';
 
 export type BuiltinCardClassificationId =
@@ -125,6 +127,9 @@ export interface FlashcardRecord {
   deck_id: string;
   front: string;
   back: string;
+  front_content?: FlashcardRichContent | null;
+  back_content?: FlashcardRichContent | null;
+  topic?: string | null;
   classifications?: string[];
   created_at: string;
   updated_at: string;
@@ -189,7 +194,14 @@ export interface TreeExportDeckNode {
   name: string;
   description: string;
   position: number;
-  cards: { front: string; back: string; classifications?: string[] }[];
+  cards: {
+    front: string;
+    back: string;
+    front_content?: FlashcardRichContent | null;
+    back_content?: FlashcardRichContent | null;
+    topic?: string | null;
+    classifications?: string[];
+  }[];
   children: TreeExportDeckNode[];
 }
 

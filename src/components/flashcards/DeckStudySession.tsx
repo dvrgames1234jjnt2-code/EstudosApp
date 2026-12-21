@@ -44,6 +44,7 @@ import {
   FlashcardRecord,
   ReviewStatus,
 } from '@/types/flashcardTree';
+import { FlashcardRichRenderer } from './FlashcardRichRenderer';
 import {
   getExtraClassificationMeta,
   normalizeClassifications,
@@ -1390,8 +1391,18 @@ export default function DeckStudySession({
                       />
                     )}
                     <Flashcard3D
-                      front={activeFront}
-                      back={activeBack}
+                      front={
+                        <FlashcardRichRenderer
+                          text={activeFront}
+                          content={swapped ? currentItem.card.back_content : currentItem.card.front_content}
+                        />
+                      }
+                      back={
+                        <FlashcardRichRenderer
+                          text={activeBack}
+                          content={swapped ? currentItem.card.front_content : currentItem.card.back_content}
+                        />
+                      }
                       flipped={isFlipped}
                       onFlip={handleFlip}
                       frontLabel={swapped ? `${currentItem.deckName} · Verso` : currentItem.deckName}
@@ -1473,8 +1484,20 @@ export default function DeckStudySession({
                   }`}
                 >
                   <Flashcard3D
-                    front={activeFront}
-                    back={activeBack}
+                    front={
+                      <FlashcardRichRenderer
+                        text={activeFront}
+                        content={swapped ? currentItem.card.back_content : currentItem.card.front_content}
+                        compact
+                      />
+                    }
+                    back={
+                      <FlashcardRichRenderer
+                        text={activeBack}
+                        content={swapped ? currentItem.card.front_content : currentItem.card.back_content}
+                        compact
+                      />
+                    }
                     flipped={isFlipped}
                     onFlip={handleFlip}
                     frontLabel={`${currentItem.deckName} · Quiz`}

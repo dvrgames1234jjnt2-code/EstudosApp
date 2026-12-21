@@ -52,6 +52,7 @@ export async function POST(req: NextRequest) {
     if (action === 'respondAppearance') {
       const res = await respondMemoryAppearance({
         userId: auth.user.id,
+        accessToken: auth.token,
         sessionId: String(body.sessionId ?? ''),
         appearanceId: String(body.appearanceId ?? ''),
         resposta: (body.resposta ?? null) as FlashcardDominio | null,
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest) {
     if (action === 'abandonSession') {
       const res = await abandonMemorySession({
         userId: auth.user.id,
+        accessToken: auth.token,
         sessionId: String(body.sessionId ?? ''),
       });
       return NextResponse.json(res);
@@ -71,6 +73,7 @@ export async function POST(req: NextRequest) {
     if (action === 'setCardActive') {
       const summary = await setCardActiveStatus({
         userId: auth.user.id,
+        accessToken: auth.token,
         cardId: String(body.cardId ?? ''),
         ativo: Boolean(body.ativo),
       });

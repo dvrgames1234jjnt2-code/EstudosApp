@@ -19,6 +19,7 @@ import {
   getLocationLabel,
   isDominioCorrect,
 } from '@/types/hotel';
+import { FlashcardRichRenderer } from '@/components/flashcards/FlashcardRichRenderer';
 
 interface HotelStudyModalProps {
   title: string;
@@ -364,9 +365,12 @@ export default function HotelStudyModal({
                 <div className="text-[11px] font-semibold tracking-wider text-amber-300/90">
                   FRENTE
                 </div>
-                <p className="text-base sm:text-xl text-white font-medium leading-relaxed whitespace-pre-wrap">
-                  {currentItem.card.front}
-                </p>
+                <div className="text-base sm:text-xl text-white font-medium leading-relaxed">
+                  <FlashcardRichRenderer
+                    text={currentItem.card.front}
+                    content={currentItem.card.front_content}
+                  />
+                </div>
               </div>
 
               {revealed ? (
@@ -374,9 +378,12 @@ export default function HotelStudyModal({
                   <div className="text-[11px] font-semibold tracking-wider text-emerald-300/90">
                     VERSO (RESPOSTA)
                   </div>
-                  <p className="text-sm sm:text-base text-slate-200 leading-relaxed whitespace-pre-wrap">
-                    {currentItem.card.back}
-                  </p>
+                  <div className="text-sm sm:text-base text-slate-200 leading-relaxed">
+                    <FlashcardRichRenderer
+                      text={currentItem.card.back}
+                      content={currentItem.card.back_content}
+                    />
+                  </div>
                 </div>
               ) : (
                 <div className="p-6 sm:p-8 bg-[#12161f] flex flex-col items-center justify-center gap-3 text-center">

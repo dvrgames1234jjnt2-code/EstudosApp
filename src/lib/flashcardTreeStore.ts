@@ -19,6 +19,11 @@ import {
   normalizeClassifications,
   sortDecks,
 } from '@/lib/flashcardTreeEngine';
+import {
+  type FlashcardRichContent,
+  normalizeRichContent,
+  validateCardSideInput,
+} from '@/types/flashcardContent';
 
 interface LocalStoreData {
   decks: DeckRecord[];
@@ -43,10 +48,12 @@ const globalForFlashcards = globalThis as typeof globalThis & {
 
 let cachedHierarchicalReady: boolean | null = null;
 let lastHierarchicalCheck = 0;
+let cachedV3Ready: boolean | null = null;
+let lastV3Check = 0;
 let cachedMinigamesReady: boolean | null = null;
 let lastMinigamesCheck = 0;
 
-function getServerSupabase(accessToken?: string): SupabaseClient | null {
+export function getServerSupabase(accessToken?: string): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key || url.includes('placeholder')) return null;
@@ -64,6 +71,35 @@ function getServerSupabase(accessToken?: string): SupabaseClient | null {
         }
       : {}),
   });
+}
+
+export async function isSupabaseV3Ready(accessToken?: string): Promise<boolean> {
+  const now = Date.now();
+  if (cachedV3Ready !== null && now - lastV3Check < 15000) {
+    return cachedV3Ready;
+  }
+
+  const sb = getServerSupabase(accessToken);
+  if (!sb) {
+    cachedV3Ready = false;
+    lastV3Check = now;
+    return false;
+  }
+
+  try {
+    const [fpRes, fcRes] = await Promise.all([
+      sb.from('flashcard_progress').select('user_id, card_id').limit(1),
+      sb.from('flashcards').select('id, front_content, back_content').limit(1),
+    ]);
+    const ok = !fpRes.error && !fcRes.error;
+    cachedV3Ready = ok;
+    lastV3Check = now;
+    return ok;
+  } catch {
+    cachedV3Ready = false;
+    lastV3Check = now;
+    return false;
+  }
 }
 
 async function isSupabaseHierarchicalReady(accessToken?: string): Promise<boolean> {
@@ -757,10 +793,15 @@ export class StoreValidationError extends Error {
 // READ SNAPSHOT
 // ──────────────────────────────────────────────────────────────────────────────
 
-export async function getTreeSnapshot(accessToken?: string): Promise<FlashcardTreeSnapshot> {
+export async function getTreeSnapshot(
+  accessToken?: string,
+  userId?: string
+): Promise<FlashcardTreeSnapshot> {
   const useHierarchical = await isSupabaseHierarchicalReady(accessToken);
   if (useHierarchical) {
     const sb = getServerSupabase(accessToken)!;
+    const useV3 = await isSupabaseV3Ready(accessToken);
+
     const [dRes, fRes] = await Promise.all([
       fetchAllRows<DeckRecord>(sb, 'decks', '*', [
         { col: 'position', ascending: true },
@@ -782,42 +823,105 @@ export async function getTreeSnapshot(accessToken?: string): Promise<FlashcardTr
     ]);
 
     if (!dRes.error && !fRes.error) {
+      const normalizedFlashcards: FlashcardRecord[] = fRes.data.map((f) => ({
+        id: f.id,
+        deck_id: f.deck_id,
+        front: f.front,
+        back: f.back,
+        front_content: normalizeRichContent(f.front_content, f.front),
+        back_content: normalizeRichContent(f.back_content, f.back),
+        topic: typeof f.topic === 'string' ? f.topic : null,
+        classifications: normalizeClassifications(f.classifications),
+        created_at: f.created_at,
+        updated_at: f.updated_at,
+      }));
+
+      const buildReviewFromStats = (stats: {
+        card_id: string;
+        dominio_atual?: string | null;
+        ultima_revisao_valida?: string | null;
+        total_revisoes_validas?: number;
+        total_erros?: number;
+        total_brancos?: number;
+        total_esforco?: number;
+        total_tranquilo?: number;
+        total_dominado?: number;
+        updated_at: string;
+      }): CardReviewRecord | null => {
+        const total = Number(stats.total_revisoes_validas || 0);
+        if (total <= 0 && !stats.ultima_revisao_valida) return null;
+        const errors = Number(stats.total_erros || 0) + Number(stats.total_brancos || 0);
+        const correct =
+          Number(stats.total_esforco || 0) +
+          Number(stats.total_tranquilo || 0) +
+          Number(stats.total_dominado || 0);
+        const dom = stats.dominio_atual;
+        const reviewStatus: ReviewStatus =
+          dom === 'DOMINADO'
+            ? 'mastered'
+            : dom === 'TRANQUILO' || dom === 'ESFORCO'
+            ? 'reviewing'
+            : dom === 'ERREI' || dom === 'BRANCO'
+            ? 'learning'
+            : 'new';
+        const confidence =
+          dom === 'DOMINADO' ? 4 : dom === 'TRANQUILO' ? 3 : dom === 'ESFORCO' ? 2 : 1;
+        return {
+          id: `v3_${stats.card_id}`,
+          card_id: stats.card_id,
+          review_status: reviewStatus,
+          confidence,
+          views_count: total,
+          correct_count: correct,
+          error_count: errors,
+          reviewed_at: stats.ultima_revisao_valida || stats.updated_at,
+          response_history: [],
+        };
+      };
+
       const reviews: CardReviewRecord[] = [];
-      for (const f of fRes.data) {
-        const total = Number(f.total_revisoes_validas || 0);
-        if (total > 0 || f.ultima_revisao_valida) {
-          const errors = Number(f.total_erros || 0) + Number(f.total_brancos || 0);
-          const correct =
-            Number(f.total_esforco || 0) +
-            Number(f.total_tranquilo || 0) +
-            Number(f.total_dominado || 0);
-          const dom = f.dominio_atual;
-          const reviewStatus: ReviewStatus =
-            dom === 'DOMINADO'
-              ? 'mastered'
-              : dom === 'TRANQUILO' || dom === 'ESFORCO'
-              ? 'reviewing'
-              : dom === 'ERREI' || dom === 'BRANCO'
-              ? 'learning'
-              : 'new';
-          const confidence =
-            dom === 'DOMINADO' ? 4 : dom === 'TRANQUILO' ? 3 : dom === 'ESFORCO' ? 2 : 1;
-          reviews.push({
-            id: `v2_${f.id}`,
+      if (useV3) {
+        let pQuery = sb.from('flashcard_progress').select('*');
+        if (userId) pQuery = pQuery.eq('user_id', userId);
+        const { data: progressRows, error: pErr } = await pQuery;
+        if (!pErr && Array.isArray(progressRows)) {
+          for (const p of progressRows) {
+            const built = buildReviewFromStats({
+              card_id: String(p.card_id),
+              dominio_atual: p.dominio_atual as string | null,
+              ultima_revisao_valida: p.ultima_revisao_valida as string | null,
+              total_revisoes_validas: Number(p.total_revisoes_validas || 0),
+              total_erros: Number(p.total_erros || 0),
+              total_brancos: Number(p.total_brancos || 0),
+              total_esforco: Number(p.total_esforco || 0),
+              total_tranquilo: Number(p.total_tranquilo || 0),
+              total_dominado: Number(p.total_dominado || 0),
+              updated_at: String(p.updated_at || ''),
+            });
+            if (built) reviews.push(built);
+          }
+        }
+      } else {
+        for (const f of fRes.data) {
+          const built = buildReviewFromStats({
             card_id: f.id,
-            review_status: reviewStatus,
-            confidence,
-            views_count: total,
-            correct_count: correct,
-            error_count: errors,
-            reviewed_at: f.ultima_revisao_valida || f.updated_at,
-            response_history: [],
+            dominio_atual: f.dominio_atual,
+            ultima_revisao_valida: f.ultima_revisao_valida,
+            total_revisoes_validas: f.total_revisoes_validas,
+            total_erros: f.total_erros,
+            total_brancos: f.total_brancos,
+            total_esforco: f.total_esforco,
+            total_tranquilo: f.total_tranquilo,
+            total_dominado: f.total_dominado,
+            updated_at: f.updated_at,
           });
+          if (built) reviews.push(built);
         }
       }
+
       return {
         decks: dRes.data,
-        flashcards: fRes.data,
+        flashcards: normalizedFlashcards,
         reviews,
         storageBackend: 'supabase',
       };
@@ -1486,46 +1590,75 @@ export async function deleteDeck(
 export async function createCard(
   input: {
     deck_id: string;
-    front: string;
-    back: string;
+    front?: string;
+    back?: string;
+    front_content?: FlashcardRichContent | null;
+    back_content?: FlashcardRichContent | null;
+    topic?: string | null;
     classifications?: string[];
   },
-  accessToken?: string
+  accessToken?: string,
+  userId?: string
 ): Promise<{ snapshot: FlashcardTreeSnapshot; createdId: string }> {
-  const front = (input.front || '').trim();
-  const back = (input.back || '').trim();
-  if (!front || !back) {
-    throw new StoreValidationError('Frente e verso do flashcard são obrigatórios.');
+  let frontSide: { text: string; content: FlashcardRichContent };
+  let backSide: { text: string; content: FlashcardRichContent };
+  try {
+    frontSide = validateCardSideInput({
+      text: input.front,
+      content: input.front_content,
+      sideLabel: 'Frente',
+    });
+    backSide = validateCardSideInput({
+      text: input.back,
+      content: input.back_content,
+      sideLabel: 'Verso',
+    });
+  } catch (err) {
+    throw new StoreValidationError(
+      err instanceof Error ? err.message : 'Frente e verso do flashcard são obrigatórios.'
+    );
   }
 
+  const front = frontSide.text;
+  const back = backSide.text;
+  const topic = typeof input.topic === 'string' && input.topic.trim() ? input.topic.trim() : null;
   const classifications = normalizeClassifications(input.classifications);
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
 
   if (await isSupabaseHierarchicalReady(accessToken)) {
     const sb = getServerSupabase(accessToken)!;
-    let { error } = await sb.from('flashcards').insert({
+    const baseRow: Record<string, unknown> = {
       id,
+      ...(userId ? { user_id: userId } : {}),
       deck_id: input.deck_id,
       front,
       back,
+      front_content: frontSide.content,
+      back_content: backSide.content,
+      topic,
       classifications,
       created_at: now,
       updated_at: now,
-    });
-    if (error && /classifications/i.test(error.message)) {
-      const retry = await sb.from('flashcards').insert({
+    };
+
+    let { error } = await sb.from('flashcards').insert(baseRow);
+    if (error && /(front_content|back_content|topic|classifications|user_id)/i.test(error.message)) {
+      const retryRow: Record<string, unknown> = {
         id,
         deck_id: input.deck_id,
         front,
         back,
         created_at: now,
         updated_at: now,
-      });
+      };
+      if (!/classifications/i.test(error.message)) retryRow.classifications = classifications;
+      if (userId && !/user_id/i.test(error.message)) retryRow.user_id = userId;
+      const retry = await sb.from('flashcards').insert(retryRow);
       error = retry.error;
     }
     if (error) throw new StoreValidationError(error.message, 500);
-    return { snapshot: await getTreeSnapshot(accessToken), createdId: id };
+    return { snapshot: await getTreeSnapshot(accessToken, userId), createdId: id };
   }
 
   if (await isSupabaseMinigamesReady(accessToken)) {
@@ -1550,7 +1683,7 @@ export async function createCard(
       meta.classificationsByCardId[createdId] = classifications;
       await saveMinigamesMeta(sb, meta);
     }
-    return { snapshot: await getTreeSnapshot(accessToken), createdId };
+    return { snapshot: await getTreeSnapshot(accessToken, userId), createdId };
   }
 
   const store = await readLocalStore();
@@ -1562,12 +1695,15 @@ export async function createCard(
     deck_id: input.deck_id,
     front,
     back,
+    front_content: frontSide.content,
+    back_content: backSide.content,
+    topic,
     classifications,
     created_at: now,
     updated_at: now,
   });
   await writeLocalStore(store);
-  return { snapshot: await getTreeSnapshot(accessToken), createdId: id };
+  return { snapshot: await getTreeSnapshot(accessToken, userId), createdId: id };
 }
 
 export async function updateCard(
@@ -1575,25 +1711,54 @@ export async function updateCard(
     id: string;
     front?: string;
     back?: string;
+    front_content?: FlashcardRichContent | null;
+    back_content?: FlashcardRichContent | null;
+    topic?: string | null;
     deck_id?: string;
     classifications?: string[];
   },
-  accessToken?: string
+  accessToken?: string,
+  userId?: string
 ): Promise<FlashcardTreeSnapshot> {
   const now = new Date().toISOString();
 
+  let frontUpdate: { text: string; content: FlashcardRichContent } | null = null;
+  let backUpdate: { text: string; content: FlashcardRichContent } | null = null;
+
+  try {
+    if (input.front !== undefined || input.front_content !== undefined) {
+      frontUpdate = validateCardSideInput({
+        text: input.front,
+        content: input.front_content,
+        sideLabel: 'Frente',
+      });
+    }
+    if (input.back !== undefined || input.back_content !== undefined) {
+      backUpdate = validateCardSideInput({
+        text: input.back,
+        content: input.back_content,
+        sideLabel: 'Verso',
+      });
+    }
+  } catch (err) {
+    throw new StoreValidationError(
+      err instanceof Error ? err.message : 'Conteúdo inválido no flashcard.'
+    );
+  }
+
   if (await isSupabaseHierarchicalReady(accessToken)) {
     const sb = getServerSupabase(accessToken)!;
-    const patch: Partial<FlashcardRecord> = { updated_at: now };
-    if (input.front !== undefined) {
-      const f = input.front.trim();
-      if (!f) throw new StoreValidationError('A frente do card não pode ficar vazia.');
-      patch.front = f;
+    const patch: Record<string, unknown> = { updated_at: now };
+    if (frontUpdate) {
+      patch.front = frontUpdate.text;
+      patch.front_content = frontUpdate.content;
     }
-    if (input.back !== undefined) {
-      const b = input.back.trim();
-      if (!b) throw new StoreValidationError('O verso do card não pode ficar vazio.');
-      patch.back = b;
+    if (backUpdate) {
+      patch.back = backUpdate.text;
+      patch.back_content = backUpdate.content;
+    }
+    if (input.topic !== undefined) {
+      patch.topic = typeof input.topic === 'string' && input.topic.trim() ? input.topic.trim() : null;
     }
     if (input.deck_id !== undefined) patch.deck_id = input.deck_id;
     if (input.classifications !== undefined) {
@@ -1601,14 +1766,17 @@ export async function updateCard(
     }
 
     let { error } = await sb.from('flashcards').update(patch).eq('id', input.id);
-    if (error && /classifications/i.test(error.message)) {
+    if (error && /(front_content|back_content|topic|classifications)/i.test(error.message)) {
       const fallbackPatch = { ...patch };
-      delete fallbackPatch.classifications;
+      if (/front_content/i.test(error.message)) delete fallbackPatch.front_content;
+      if (/back_content/i.test(error.message)) delete fallbackPatch.back_content;
+      if (/topic/i.test(error.message)) delete fallbackPatch.topic;
+      if (/classifications/i.test(error.message)) delete fallbackPatch.classifications;
       const retry = await sb.from('flashcards').update(fallbackPatch).eq('id', input.id);
       error = retry.error;
     }
     if (error) throw new StoreValidationError(error.message, 500);
-    return getTreeSnapshot(accessToken);
+    return getTreeSnapshot(accessToken, userId);
   }
 
   if (await isSupabaseMinigamesReady(accessToken)) {
@@ -1666,15 +1834,16 @@ export async function updateCard(
   const card = store.flashcards.find((c) => c.id === input.id);
   if (!card) throw new StoreValidationError('Flashcard não encontrado.', 404);
 
-  if (input.front !== undefined) {
-    const f = input.front.trim();
-    if (!f) throw new StoreValidationError('A frente do card não pode ficar vazia.');
-    card.front = f;
+  if (frontUpdate) {
+    card.front = frontUpdate.text;
+    card.front_content = frontUpdate.content;
   }
-  if (input.back !== undefined) {
-    const b = input.back.trim();
-    if (!b) throw new StoreValidationError('O verso do card não pode ficar vazio.');
-    card.back = b;
+  if (backUpdate) {
+    card.back = backUpdate.text;
+    card.back_content = backUpdate.content;
+  }
+  if (input.topic !== undefined) {
+    card.topic = typeof input.topic === 'string' && input.topic.trim() ? input.topic.trim() : null;
   }
   if (input.deck_id !== undefined) {
     if (!store.decks.some((d) => d.id === input.deck_id)) {
@@ -1687,7 +1856,7 @@ export async function updateCard(
   }
   card.updated_at = now;
   await writeLocalStore(store);
-  return getTreeSnapshot(accessToken);
+  return getTreeSnapshot(accessToken, userId);
 }
 
 export async function updateCardClassifications(
@@ -1809,8 +1978,10 @@ export async function recordCardReview(
     card_id: string;
     review_status: ReviewStatus;
     confidence: number;
+    dominio?: 'ERREI' | 'BRANCO' | 'ESFORCO' | 'TRANQUILO' | 'DOMINADO';
   },
-  accessToken?: string
+  accessToken?: string,
+  userId?: string
 ): Promise<FlashcardTreeSnapshot> {
   const now = new Date().toISOString();
   const confidence = Math.max(0, Math.min(4, Math.round(input.confidence)));
@@ -1824,31 +1995,81 @@ export async function recordCardReview(
 
   if (await isSupabaseHierarchicalReady(accessToken)) {
     const sb = getServerSupabase(accessToken)!;
+    const dom =
+      input.dominio ??
+      (confidence >= 4
+        ? 'DOMINADO'
+        : confidence === 3
+        ? 'TRANQUILO'
+        : confidence === 2
+        ? 'ESFORCO'
+        : 'ERREI');
+    const estado =
+      dom === 'DOMINADO'
+        ? 'DOMINADO'
+        : dom === 'TRANQUILO'
+        ? 'ESTAVEL'
+        : dom === 'ESFORCO'
+        ? 'FRACO'
+        : 'CRITICO';
+
+    // v3: grava EXCLUSIVAMENTE em flashcard_progress (sem alterar flashcards.updated_at)
+    if (userId && (await isSupabaseV3Ready(accessToken))) {
+      const { data: prev } = await sb
+        .from('flashcard_progress')
+        .select(
+          'total_revisoes_validas, total_erros, total_brancos, total_esforco, total_tranquilo, total_dominado, grave_recuperacoes'
+        )
+        .eq('user_id', userId)
+        .eq('card_id', input.card_id)
+        .maybeSingle();
+
+      const nextErros = Number(prev?.total_erros || 0) + (dom === 'ERREI' ? 1 : 0);
+      const nextBrancos = Number(prev?.total_brancos || 0) + (dom === 'BRANCO' ? 1 : 0);
+      const nextEsforco = Number(prev?.total_esforco || 0) + (dom === 'ESFORCO' ? 1 : 0);
+      const nextTranquilo = Number(prev?.total_tranquilo || 0) + (dom === 'TRANQUILO' ? 1 : 0);
+      const nextDominado = Number(prev?.total_dominado || 0) + (dom === 'DOMINADO' ? 1 : 0);
+      const nextTotal = nextErros + nextBrancos + nextEsforco + nextTranquilo + nextDominado;
+
+      await sb.from('flashcard_progress').upsert(
+        {
+          user_id: userId,
+          card_id: input.card_id,
+          dominio_atual: dom,
+          estado_memoria: estado,
+          ultima_revisao_valida: now,
+          total_revisoes_validas: nextTotal,
+          total_erros: nextErros,
+          total_brancos: nextBrancos,
+          total_esforco: nextEsforco,
+          total_tranquilo: nextTranquilo,
+          total_dominado: nextDominado,
+          grave_recuperacoes:
+            dom === 'ERREI' || dom === 'BRANCO' || dom === 'ESFORCO'
+              ? 0
+              : Number(prev?.grave_recuperacoes || 0),
+          updated_at: now,
+        },
+        { onConflict: 'user_id,card_id' }
+      );
+      return getTreeSnapshot(accessToken, userId);
+    }
+
+    // Fallback v2 (enquanto migration v3 ainda não foi rodada no Supabase)
     const { data: cardRow } = await sb
       .from('flashcards')
       .select(
-        'total_revisoes_validas, total_erros, total_esforco, total_tranquilo, total_dominado'
+        'total_revisoes_validas, total_erros, total_brancos, total_esforco, total_tranquilo, total_dominado'
       )
       .eq('id', input.card_id)
       .maybeSingle();
 
     if (cardRow) {
-      const dom =
-        confidence >= 4
-          ? 'DOMINADO'
-          : confidence === 3
-          ? 'TRANQUILO'
-          : confidence === 2
-          ? 'ESFORCO'
-          : 'ERREI';
-      const estado =
-        dom === 'DOMINADO'
-          ? 'DOMINADO'
-          : dom === 'TRANQUILO'
-          ? 'ESTAVEL'
-          : dom === 'ESFORCO'
-          ? 'FRACO'
-          : 'CRITICO';
+      const nextErros = Number(cardRow.total_erros || 0) + (dom === 'ERREI' ? 1 : 0);
+      const nextBrancos = Number(cardRow.total_brancos || 0) + (dom === 'BRANCO' ? 1 : 0);
+      const nextEsforco = Number(cardRow.total_esforco || 0) + (dom === 'ESFORCO' ? 1 : 0);
+      const nextTranquilo = Number(cardRow.total_tranquilo || 0) + (dom === 'TRANQUILO' ? 1 : 0);
+      const nextDominado = Number(cardRow.total_dominado || 0) + (dom === 'DOMINADO' ? 1 : 0);
 
       await sb
         .from('flashcards')
@@ -1856,16 +2077,17 @@ export async function recordCardReview(
           dominio_atual: dom,
           estado_memoria: estado,
           ultima_revisao_valida: now,
-          total_revisoes_validas: Number(cardRow.total_revisoes_validas || 0) + 1,
-          total_erros: Number(cardRow.total_erros || 0) + (dom === 'ERREI' ? 1 : 0),
-          total_esforco: Number(cardRow.total_esforco || 0) + (dom === 'ESFORCO' ? 1 : 0),
-          total_tranquilo: Number(cardRow.total_tranquilo || 0) + (dom === 'TRANQUILO' ? 1 : 0),
-          total_dominado: Number(cardRow.total_dominado || 0) + (dom === 'DOMINADO' ? 1 : 0),
+          total_revisoes_validas: nextErros + nextBrancos + nextEsforco + nextTranquilo + nextDominado,
+          total_erros: nextErros,
+          total_brancos: nextBrancos,
+          total_esforco: nextEsforco,
+          total_tranquilo: nextTranquilo,
+          total_dominado: nextDominado,
           updated_at: now,
         })
         .eq('id', input.card_id);
     }
-    return getTreeSnapshot(accessToken);
+    return getTreeSnapshot(accessToken, userId);
   }
 
   if (await isSupabaseMinigamesReady(accessToken)) {
@@ -2001,13 +2223,14 @@ export async function importTreeStructure(
     payload: TreeExportPayload;
     target_parent_id?: string | null;
   },
-  accessToken?: string
+  accessToken?: string,
+  userId?: string
 ): Promise<FlashcardTreeSnapshot> {
   if (!input.payload || !Array.isArray(input.payload.decks)) {
     throw new StoreValidationError('Formato JSON inválido. Esperado campo "decks" em array.');
   }
 
-  const snapshot = await getTreeSnapshot(accessToken);
+  const snapshot = await getTreeSnapshot(accessToken, userId);
   const parentId = input.target_parent_id || null;
   if (parentId && !snapshot.decks.some((d) => d.id === parentId)) {
     throw new StoreValidationError('Deck de destino para importação não encontrado.', 404);
@@ -2057,7 +2280,7 @@ export async function importTreeStructure(
     for (let i = 0; i < input.payload.decks.length; i++) {
       await importNode(input.payload.decks[i], parentId, i);
     }
-    return getTreeSnapshot(accessToken);
+    return getTreeSnapshot(accessToken, userId);
   }
 
   const now = new Date().toISOString();
@@ -2080,18 +2303,31 @@ export async function importTreeStructure(
 
     if (Array.isArray(node.cards)) {
       for (const c of node.cards) {
-        const front = (c.front || '').trim();
-        const back = (c.back || '').trim();
-        if (front && back) {
+        try {
+          const frontSide = validateCardSideInput({
+            text: c.front,
+            content: c.front_content,
+            sideLabel: 'Frente',
+          });
+          const backSide = validateCardSideInput({
+            text: c.back,
+            content: c.back_content,
+            sideLabel: 'Verso',
+          });
           cardsToInsert.push({
             id: crypto.randomUUID(),
             deck_id: deckId,
-            front,
-            back,
+            front: frontSide.text,
+            back: backSide.text,
+            front_content: frontSide.content,
+            back_content: backSide.content,
+            topic: typeof c.topic === 'string' && c.topic.trim() ? c.topic.trim() : null,
             classifications: normalizeClassifications(c.classifications),
             created_at: now,
             updated_at: now,
           });
+        } catch {
+          // Ignora card vazio inválido no JSON importado
         }
       }
     }
@@ -2105,16 +2341,35 @@ export async function importTreeStructure(
 
   if (await isSupabaseHierarchicalReady(accessToken)) {
     const sb = getServerSupabase(accessToken)!;
-    if (decksToInsert.length > 0) await sb.from('decks').insert(decksToInsert);
-    if (cardsToInsert.length > 0) await sb.from('flashcards').insert(cardsToInsert);
-    return getTreeSnapshot(accessToken);
+    if (decksToInsert.length > 0) {
+      await sb.from('decks').insert(
+        decksToInsert.map((d) => (userId ? { ...d, user_id: userId } : d))
+      );
+    }
+    if (cardsToInsert.length > 0) {
+      const payload = cardsToInsert.map((c) => (userId ? { ...c, user_id: userId } : c));
+      const { error } = await sb.from('flashcards').insert(payload);
+      if (error && /(front_content|back_content|topic|user_id)/i.test(error.message)) {
+        const legacyPayload = cardsToInsert.map((c) => ({
+          id: c.id,
+          deck_id: c.deck_id,
+          front: c.front,
+          back: c.back,
+          classifications: c.classifications ?? [],
+          created_at: c.created_at,
+          updated_at: c.updated_at,
+        }));
+        await sb.from('flashcards').insert(legacyPayload);
+      }
+    }
+    return getTreeSnapshot(accessToken, userId);
   }
 
   const store = await readLocalStore();
   store.decks.push(...decksToInsert);
   store.flashcards.push(...cardsToInsert);
   await writeLocalStore(store);
-  return getTreeSnapshot(accessToken);
+  return getTreeSnapshot(accessToken, userId);
 }
 
 export async function syncLocalSnapshot(

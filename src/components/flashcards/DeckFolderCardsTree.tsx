@@ -163,33 +163,33 @@ function AmberFolderShape({
   onToggleExpand: () => void;
   onOpenCards: () => void;
 }) {
-  const widthCls = isRoot ? 'w-[200px]' : 'w-[176px]';
-  const bodyHeightCls = isRoot ? 'h-[80px]' : 'h-[66px]';
+  const widthCls = isRoot ? 'min-w-[200px] max-w-[380px] w-auto' : 'min-w-[176px] max-w-[340px] w-auto';
+  const bodyHeightCls = isRoot ? 'h-[70px]' : 'h-[60px]';
   const tabHeightCls = isRoot ? 'h-[14px] w-[60px]' : 'h-[13px] w-[52px]';
 
   return (
     <div className={`relative shrink-0 select-none ${widthCls}`}>
-      {/* Aba superior fosca em bronze/âmbar dessaturado */}
+      {/* Aba superior clara em âmbar/areia suave */}
       <div
         aria-hidden="true"
-        className={`${tabHeightCls} rounded-t-[6px] bg-[#7D6846] border border-b-0 border-[#A38B62]/35 ml-px`}
+        className={`${tabHeightCls} rounded-t-[6px] bg-[#9E855B] border border-b-0 border-[#C7AD82]/45 ml-px`}
       />
 
-      {/* Corpo da pasta em âmbar escuro fosco com ótima leitura */}
+      {/* Corpo da pasta em âmbar suave mais claro com ótima leitura */}
       <button
         type="button"
         onClick={onOpenCards}
         aria-label={`Abrir cartas da pasta ${name} (${cardCount} ${cardCount === 1 ? 'carta' : 'cartas'})`}
-        className={`group/folder relative w-full ${bodyHeightCls} rounded-b-[9px] rounded-tr-[9px] bg-[#29241D] hover:bg-[#312B22] border border-[#8E764E]/45 hover:border-[#B09569]/65 shadow-[0_6px_16px_-10px_rgba(0,0,0,0.8)] flex flex-col justify-between px-3 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#191B20]`}
+        className={`group/folder relative w-full ${bodyHeightCls} rounded-b-[9px] rounded-tr-[9px] bg-[#4C4030] hover:bg-[#594B38] border border-[#B89D6E]/55 hover:border-[#CFB487]/75 shadow-[0_6px_16px_-10px_rgba(0,0,0,0.65)] flex flex-col justify-between px-3.5 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#191B20]`}
       >
-        {/* Friso superior sutil em ocre fosco */}
+        {/* Friso superior sutil em areia/ocre claro */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 inset-x-0 h-[2px] bg-[#9E8458]/70 rounded-tr-[8px]"
+          className="pointer-events-none absolute top-0 inset-x-0 h-[2px] bg-[#C9AF82]/65 rounded-tr-[8px]"
         />
 
         <span
-          className={`block font-medium text-[#EFEBE3] leading-snug line-clamp-2 ${
+          className={`block font-medium text-[#FAF6EE] leading-none whitespace-nowrap truncate ${
             isRoot ? 'text-[13.5px]' : 'text-[12.5px]'
           }`}
           title={name}
@@ -197,7 +197,7 @@ function AmberFolderShape({
           {name}
         </span>
 
-        <span className="text-[11px] font-normal text-[#BFA988] tabular-nums whitespace-nowrap">
+        <span className="text-[11px] font-normal text-[#E5D3B4] tabular-nums whitespace-nowrap">
           {cardCount} {cardCount === 1 ? 'carta' : 'cartas'}
         </span>
       </button>
@@ -213,7 +213,7 @@ function AmberFolderShape({
           aria-label={isExpanded ? `Recolher subpastas de ${name}` : `Expandir subpastas de ${name}`}
           aria-expanded={isExpanded}
           title={isExpanded ? 'Recolher subpastas' : 'Expandir subpastas'}
-          className="absolute -bottom-2.5 left-3 z-10 h-5 w-6 rounded-[5px] bg-[#191B20] border border-[#8E764E]/55 text-[#C7B08D] hover:bg-[#23262E] hover:text-[#EFEBE3] inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80"
+          className="absolute -bottom-2.5 left-3 z-10 h-5 w-6 rounded-[5px] bg-[#22252C] border border-[#B89D6E]/60 text-[#E5D3B4] hover:bg-[#2C3039] hover:text-[#FAF6EE] inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80"
         >
           {isExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
         </button>

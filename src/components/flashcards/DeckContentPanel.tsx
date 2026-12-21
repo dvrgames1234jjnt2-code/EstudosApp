@@ -58,6 +58,7 @@ import {
   normalizeClassifications,
 } from '@/lib/flashcardTreeEngine';
 import Flashcard3D, { Flashcard3DProps } from './Flashcard3D';
+import { FlashcardRichRenderer } from './FlashcardRichRenderer';
 import DeckBox3D from './DeckBox3D';
 import { StudyGameMode } from './DeckStudySession';
 import { playCardFlipSound } from '@/lib/flashcardAudio';
@@ -2024,8 +2025,20 @@ export default function DeckContentPanel({
 
                       {/* Cartão Retangular 3D interativo */}
                       <Flashcard3D
-                        front={card.front}
-                        back={card.back}
+                        front={
+                          <FlashcardRichRenderer
+                            text={card.front}
+                            content={card.front_content}
+                            compact
+                          />
+                        }
+                        back={
+                          <FlashcardRichRenderer
+                            text={card.back}
+                            content={card.back_content}
+                            compact
+                          />
+                        }
                         flipped={isFlippedCard}
                         onFlip={(next) => handleToggleFlipGridCard(card.id, next)}
                         frontLabel={

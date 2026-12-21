@@ -28,6 +28,15 @@ import {
   normalizeClassifications,
 } from '@/lib/flashcardTreeEngine';
 import Flashcard3D from './Flashcard3D';
+import { FlashcardRichEditor } from './FlashcardRichEditor';
+import { FlashcardRichRenderer } from './FlashcardRichRenderer';
+import {
+  extractRichContentImages,
+  type FlashcardRichContent,
+  plainTextToRichContent,
+  resolveCardSideContent,
+  richContentToPlainText,
+} from '@/types/flashcardContent';
 
 /* ─────────────────────────────────────────────────────────────
  * 1. Modal Criar / Editar Deck
@@ -180,6 +189,9 @@ interface CardFormModalProps {
   onSubmit: (values: {
     front: string;
     back: string;
+    front_content?: FlashcardRichContent | null;
+    back_content?: FlashcardRichContent | null;
+    topic?: string | null;
     deck_id: string;
     classifications: string[];
   }) => Promise<void>;
@@ -195,8 +207,17 @@ export function CardFormModal({
   onSubmit,
   onClose,
 }: CardFormModalProps) {
-  const [front, setFront] = useState(mode === 'edit' ? initialCard?.front ?? '' : '');
-  const [back, setBack] = useState(mode === 'edit' ? initialCard?.back ?? '' : '');
+  const [frontContent, setFrontContent] = useState<FlashcardRichContent>(() =>
+    mode === 'edit' && initialCard
+      ? resolveCardSideContent(initialCard.front, initialCard.front_content)
+      : plainTextToRichContent('')
+  );
+  const [backContent, setBackContent] = useState<FlashcardRichContent>(() =>
+    mode === 'edit' && initialCard
+      ? resolveCardSideContent(initialCard.back, initialCard.back_content)
+      : plainTextToRichContent('')
+  );
+  const [topic, setTopic] = useState(mode === 'edit' ? initialCard?.topic ?? '' : '');
   const [deckId, setDeckId] = useState(
     mode === 'edit' ? initialCard?.deck_id ?? defaultDeckId : defaultDeckId
   );
@@ -237,16 +258,26 @@ export function CardFormModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!front.trim() || !back.trim()) {
-      setError('Preencha a frente e o verso do flashcard.');
+    const frontDerived =
+      richContentToPlainText(frontContent) ||
+      (extractRichContentImages(frontContent).length > 0 ? '[Imagem]' : '');
+    const backDerived =
+      richContentToPlainText(backContent) ||
+      (extractRichContentImages(backContent).length > 0 ? '[Imagem]' : '');
+
+    if (!frontDerived || !backDerived) {
+      setError('Preencha a frente e o verso do flashcard (texto ou imagem).');
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
       await onSubmit({
-        front: front.trim(),
-        back: back.trim(),
+        front: frontDerived,
+        back: backDerived,
+        front_content: frontContent,
+        back_content: backContent,
+        topic: topic.trim() || null,
         deck_id: deckId,
         classifications,
       });
@@ -264,7 +295,7 @@ export function CardFormModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-xl bg-[#202020] border border-white/[0.09] shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
+        className="w-full max-w-2xl rounded-xl bg-[#202020] border border-white/[0.09] shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between shrink-0">
@@ -301,30 +332,31 @@ export function CardFormModal({
 
           <div className="space-y-1.5">
             <label className="block text-[11px] text-slate-400 font-normal">
-              Frente (pergunta)
+              Tópico / Subassunto (opcional)
             </label>
-            <textarea
-              rows={3}
-              autoFocus
-              value={front}
-              onChange={(e) => setFront(e.target.value)}
-              placeholder="Digite a pergunta ou conceito..."
-              className="w-full bg-[#141414] border border-white/[0.09] rounded-lg px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-white/25 resize-y"
+            <input
+              type="text"
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              placeholder="Ex.: Garantias bancárias, Crase..."
+              className="w-full bg-[#141414] border border-white/[0.09] rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-white/25"
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label className="block text-[11px] text-slate-400 font-normal">
-              Verso (resposta)
-            </label>
-            <textarea
-              rows={4}
-              value={back}
-              onChange={(e) => setBack(e.target.value)}
-              placeholder="Digite a resposta objetiva..."
-              className="w-full bg-[#141414] border border-white/[0.09] rounded-lg px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-white/25 resize-y"
-            />
-          </div>
+          <FlashcardRichEditor
+            label="Frente (pergunta)"
+            value={frontContent}
+            onChange={setFrontContent}
+            placeholder="Digite a pergunta, conceito ou adicione uma imagem..."
+            autoFocus
+          />
+
+          <FlashcardRichEditor
+            label="Verso (resposta)"
+            value={backContent}
+            onChange={setBackContent}
+            placeholder="Digite a resposta objetiva, destaque ou imagem..."
+          />
 
           {/* Classificações Extras */}
           <div className="space-y-2 pt-1 border-t border-white/[0.06]">
@@ -797,8 +829,18 @@ export function CardQuickPreviewModal({
         </div>
 
         <Flashcard3D
-          front={card.front}
-          back={card.back}
+          front={
+            <FlashcardRichRenderer
+              text={card.front}
+              content={card.front_content}
+            />
+          }
+          back={
+            <FlashcardRichRenderer
+              text={card.back}
+              content={card.back_content}
+            />
+          }
           flipped={flipped}
           onFlip={setFlipped}
           frontLabel="Pergunta"
