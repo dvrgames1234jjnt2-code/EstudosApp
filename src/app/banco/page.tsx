@@ -33,6 +33,7 @@ import {
   Check,
   CalendarClock,
   ShieldCheck,
+  Blocks,
 } from "lucide-react";
 import {
   isMissingSupabaseColumnError,
@@ -137,6 +138,7 @@ const ModalEditarQuestao = dynamic(
 );
 const VerificadorIDsTab = dynamic(() => import("../../components/banco/VerificadorIDsTab"), { ssr: false });
 const FlashcardsView = dynamic(() => import("../../components/flashcards/FlashcardsView"), { ssr: false });
+const BlocosEditorTab = dynamic(() => import("../../components/blocos-editor/BlocosEditorTab"), { ssr: false });
 const AdminManagerTab = dynamic(() => import("../../components/banco/AdminManagerTab"), { ssr: false });
 
 // ──────────────────────────────────────────────
@@ -169,7 +171,7 @@ export interface QuestionStats {
 /** Mapa questao_id → stats (derivado do histórico completo) */
 type UserAnswers = Record<string, QuestionStats>;
 
-type ActiveTab = "inicio" | "planejamento" | "resolver" | "simulados" | "fixacao" | "notion" | "flashcards" | "cadernos" | "verificador" | "admin";
+type ActiveTab = "inicio" | "planejamento" | "resolver" | "simulados" | "fixacao" | "notion" | "blocos" | "flashcards" | "cadernos" | "verificador" | "admin";
 
 // ──────────────────────────────────────────────
 // Helpers
@@ -2886,7 +2888,7 @@ export default function BancoPage() {
     [personalizedQuestions]
   );
 
-  const ADMIN_ONLY_TABS: ActiveTab[] = ["flashcards", "verificador", "admin"];
+  const ADMIN_ONLY_TABS: ActiveTab[] = ["blocos", "flashcards", "verificador", "admin"];
   const effectiveTab: ActiveTab =
     !isAdmin && ADMIN_ONLY_TABS.includes(activeTab) ? "planejamento" : activeTab;
 
@@ -2908,6 +2910,7 @@ export default function BancoPage() {
       { id: "cadernos" as ActiveTab, icon: FolderTree, label: "Cadernos" },
       ...(isAdmin
         ? [
+            { id: "blocos" as ActiveTab, icon: Blocks, label: "Editor de Blocos" },
             { id: "flashcards" as ActiveTab, icon: RotateCw, label: "Flashcards" },
             { id: "verificador" as ActiveTab, icon: CheckCheck, label: "Confrontar IDs" },
             { id: "admin" as ActiveTab, icon: SlidersHorizontal, label: "Admin" },
@@ -3163,7 +3166,7 @@ export default function BancoPage() {
                     ? [
                         {
                           label: "Gestão",
-                          ids: ["flashcards", "verificador", "admin"] as ActiveTab[],
+                          ids: ["blocos", "flashcards", "verificador", "admin"] as ActiveTab[],
                         },
                       ]
                     : []),
@@ -3306,7 +3309,7 @@ export default function BancoPage() {
                   ? [
                       {
                         label: "Gestão",
-                        ids: ["flashcards", "verificador", "admin"] as ActiveTab[],
+                        ids: ["blocos", "flashcards", "verificador", "admin"] as ActiveTab[],
                       },
                     ]
                   : []),
@@ -3604,6 +3607,13 @@ export default function BancoPage() {
           )}
 
 
+
+          {/* ── EDITOR DE BLOCOS ESTILO NOTION (ADMIN APENAS) ── */}
+          {effectiveTab === "blocos" && isAdmin && (
+            <div className="w-full max-w-[1680px] mx-auto">
+              <BlocosEditorTab />
+            </div>
+          )}
 
           {/* ── FLASHCARDS 3D (ADMIN APENAS) ── */}
           {effectiveTab === "flashcards" && isAdmin && (
