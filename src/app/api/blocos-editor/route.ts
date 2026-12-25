@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import { requireAdminUser } from '@/lib/serverAuth';
-import { createSupabaseServiceClient } from '@/lib/supabaseServer';
 import {
   isBlockDescendant,
   isSafeBlockImageUrl,
@@ -15,7 +15,25 @@ import {
 const SETUP_HINT =
   'Execute o arquivo setup_blocos_editor_admin.sql no SQL Editor do Supabase para salvar seus blocos na nuvem.';
 
+const RLS_HINT =
+  'Permissão bloqueada pelo RLS do Supabase. Confirme que seu e-mail de administrador está em public.notion_blocks_admins e execute novamente o setup_blocos_editor_admin.sql (ou configure SUPABASE_SERVICE_ROLE_KEY no servidor).';
+
 const ID_PATTERN = /^[a-zA-Z0-9_-]{4,80}$/;
+
+function getBlocosEditorSupabase(authToken: string) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co';
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (serviceKey) {
+    return createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder';
+  return createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${authToken}` } },
+  });
+}
 
 function isMissingTableError(error: { code?: string; message?: string; details?: string } | null): boolean {
   if (!error) return false;
@@ -27,6 +45,24 @@ function isMissingTableError(error: { code?: string; message?: string; details?:
     msg.includes('could not find the table') ||
     msg.includes('schema cache')
   );
+}
+
+function isRlsError(error: { code?: string; message?: string; details?: string } | null): boolean {
+  if (!error) return false;
+  const code = String(error.code ?? '');
+  if (code === '42501') return true;
+  const msg = `${error.message ?? ''} ${error.details ?? ''}`.toLowerCase();
+  return msg.includes('row-level security policy') || msg.includes('permission denied');
+}
+
+function formatDbErrorResponse(error: { code?: string; message?: string; details?: string }) {
+  if (isMissingTableError(error)) {
+    return NextResponse.json({ missingTables: true, setupHint: SETUP_HINT }, { status: 503 });
+  }
+  if (isRlsError(error)) {
+    return NextResponse.json({ error: RLS_HINT, rlsError: true }, { status: 403 });
+  }
+  return NextResponse.json({ error: error.message || 'Erro no banco de dados.' }, { status: 500 });
 }
 
 function isValidId(raw: unknown): raw is string {
@@ -100,9 +136,10 @@ function mapBlockRow(row: RawBlockRow): BlockEditorBlock {
 
 async function fetchAllRows<T>(
   table: 'blocos_editor_pages' | 'blocos_editor_blocks',
-  selectCols: string
+  selectCols: string,
+  authToken: string
 ): Promise<{ data: T[]; error: { code?: string; message?: string; details?: string } | null }> {
-  const sb = createSupabaseServiceClient();
+  const sb = getBlocosEditorSupabase(authToken);
   const pageSize = 1000;
   const out: T[] = [];
   let from = 0;
@@ -231,11 +268,13 @@ export async function GET(req: NextRequest) {
     const [pagesRes, blocksRes] = await Promise.all([
       fetchAllRows<RawPageRow>(
         'blocos_editor_pages',
-        'id, title, icon, parent_id, sort_order, created_at, updated_at'
+        'id, title, icon, parent_id, sort_order, created_at, updated_at',
+        auth.token
       ),
       fetchAllRows<RawBlockRow>(
         'blocos_editor_blocks',
-        'id, page_id, parent_id, type, content, image_url, image_caption, image_width_pct, icon, color, is_open, sort_order, created_at, updated_at'
+        'id, page_id, parent_id, type, content, image_url, image_caption, image_width_pct, icon, color, is_open, sort_order, created_at, updated_at',
+        auth.token
       ),
     ]);
 
@@ -249,8 +288,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (pagesRes.error || blocksRes.error) {
-      const msg = (pagesRes.error ?? blocksRes.error)?.message || 'Erro ao consultar tabelas.';
-      return NextResponse.json({ error: msg }, { status: 500 });
+      return formatDbErrorResponse((pagesRes.error ?? blocksRes.error)!);
     }
 
     return NextResponse.json({
@@ -273,7 +311,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as Record<string, unknown>;
     const action = typeof body.action === 'string' ? body.action : '';
-    const sb = createSupabaseServiceClient();
+    const sb = getBlocosEditorSupabase(auth.token);
 
     if (action === 'upsertPage') {
       const rawPage = body.page;
@@ -286,9 +324,16 @@ export async function POST(req: NextRequest) {
       }
 
       if (row.parent_id) {
-        const pagesRes = await fetchAllRows<RawPageRow>('blocos_editor_pages', 'id, parent_id, sort_order, created_at, title, icon, updated_at');
+        const pagesRes = await fetchAllRows<RawPageRow>(
+          'blocos_editor_pages',
+          'id, parent_id, sort_order, created_at, title, icon, updated_at',
+          auth.token
+        );
         if (isMissingTableError(pagesRes.error)) {
           return NextResponse.json({ missingTables: true, setupHint: SETUP_HINT }, { status: 503 });
+        }
+        if (pagesRes.error) {
+          return formatDbErrorResponse(pagesRes.error);
         }
         if (hasPageCycle(pagesRes.data, String(row.id), String(row.parent_id))) {
           return NextResponse.json(
@@ -301,11 +346,8 @@ export async function POST(req: NextRequest) {
       const { error } = await sb
         .from('blocos_editor_pages')
         .upsert(row, { onConflict: 'id' });
-      if (isMissingTableError(error)) {
-        return NextResponse.json({ missingTables: true, setupHint: SETUP_HINT }, { status: 503 });
-      }
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        return formatDbErrorResponse(error);
       }
       return NextResponse.json({ ok: true });
     }
@@ -319,11 +361,8 @@ export async function POST(req: NextRequest) {
         .from('blocos_editor_pages')
         .delete()
         .eq('id', pageId.trim());
-      if (isMissingTableError(error)) {
-        return NextResponse.json({ missingTables: true, setupHint: SETUP_HINT }, { status: 503 });
-      }
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        return formatDbErrorResponse(error);
       }
       return NextResponse.json({ ok: true });
     }
@@ -365,11 +404,8 @@ export async function POST(req: NextRequest) {
           .from('blocos_editor_blocks')
           .select('id, page_id, parent_id, type, content, image_url, image_caption, image_width_pct, icon, color, is_open, sort_order, created_at, updated_at')
           .in('page_id', pageIds);
-        if (isMissingTableError(exErr)) {
-          return NextResponse.json({ missingTables: true, setupHint: SETUP_HINT }, { status: 503 });
-        }
         if (exErr) {
-          return NextResponse.json({ error: exErr.message }, { status: 500 });
+          return formatDbErrorResponse(exErr);
         }
 
         const mergedById = new Map<string, BlockEditorBlock>();
@@ -433,11 +469,8 @@ export async function POST(req: NextRequest) {
         const { error } = await sb
           .from('blocos_editor_blocks')
           .upsert(chunk, { onConflict: 'id' });
-        if (isMissingTableError(error)) {
-          return NextResponse.json({ missingTables: true, setupHint: SETUP_HINT }, { status: 503 });
-        }
         if (error) {
-          return NextResponse.json({ error: error.message }, { status: 500 });
+          return formatDbErrorResponse(error);
         }
       }
 
@@ -460,11 +493,8 @@ export async function POST(req: NextRequest) {
         .from('blocos_editor_blocks')
         .delete()
         .in('id', ids);
-      if (isMissingTableError(error)) {
-        return NextResponse.json({ missingTables: true, setupHint: SETUP_HINT }, { status: 503 });
-      }
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        return formatDbErrorResponse(error);
       }
       return NextResponse.json({ ok: true });
     }
@@ -497,10 +527,9 @@ export async function POST(req: NextRequest) {
         const { error } = await sb
           .from('blocos_editor_pages')
           .upsert(pageRows, { onConflict: 'id' });
-        if (isMissingTableError(error)) {
-          return NextResponse.json({ missingTables: true, setupHint: SETUP_HINT }, { status: 503 });
+        if (error) {
+          return formatDbErrorResponse(error);
         }
-        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       }
 
       // Insere blocos em ordem topológica (pais antes de filhos)
@@ -531,10 +560,9 @@ export async function POST(req: NextRequest) {
         const { error } = await sb
           .from('blocos_editor_blocks')
           .upsert(ordered.slice(i, i + chunkSize), { onConflict: 'id' });
-        if (isMissingTableError(error)) {
-          return NextResponse.json({ missingTables: true, setupHint: SETUP_HINT }, { status: 503 });
+        if (error) {
+          return formatDbErrorResponse(error);
         }
-        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       }
 
       return NextResponse.json({

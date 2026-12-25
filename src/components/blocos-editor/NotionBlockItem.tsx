@@ -21,6 +21,11 @@ import {
 } from '@/types/blocosEditor';
 import BlockSlashMenu from './BlockSlashMenu';
 import BlockHandleMenu from './BlockHandleMenu';
+import InlineFormattedText, { hasInlineMarkdown } from './InlineFormattedText';
+import {
+  parseNotionClipboardData,
+  type ParsedBlockNode,
+} from '@/lib/notionClipboardParser';
 
 export type DropPosition = 'before' | 'after' | 'inside';
 
@@ -61,6 +66,17 @@ interface NotionBlockItemProps {
   onPreviewImage: (url: string, caption?: string | null) => void;
   onNotify: (msg: string) => void;
   onRequestFileUploadForBlock: (parentId: string | null, afterBlockId: string | null, replaceBlockId?: string) => void;
+  onInsertParsedNodes: (
+    nodes: ParsedBlockNode[],
+    options: {
+      parentId: string | null;
+      afterBlockId?: string | null;
+      replaceEmptyBlockId?: string;
+      openParent?: boolean;
+      imageCount: number;
+      hasExpiringNotionImage: boolean;
+    }
+  ) => void;
 }
 
 function readImageFileAsDataUrl(file: File): Promise<string> {
@@ -113,10 +129,12 @@ export default function NotionBlockItem({
   onPreviewImage,
   onNotify,
   onRequestFileUploadForBlock,
+  onInsertParsedNodes,
 }: NotionBlockItemProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const autoOpenTimerRef = useRef<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isEditingText, setIsEditingText] = useState(false);
   const [slashState, setSlashState] = useState<{ open: boolean; query: string }>({
     open: false,
     query: '',
@@ -150,13 +168,19 @@ export default function NotionBlockItem({
   // Focus block when requested
   useEffect(() => {
     if (focusedBlockId !== block.id) return;
-    const el = inputRef.current;
-    if (el) {
-      el.focus();
-      const len = el.value.length;
-      el.setSelectionRange(len, len);
-    }
+    const focusTimer = window.setTimeout(() => {
+      setIsEditingText(true);
+      window.requestAnimationFrame(() => {
+        const el = inputRef.current;
+        if (el) {
+          el.focus();
+          const len = el.value.length;
+          el.setSelectionRange(len, len);
+        }
+      });
+    }, 0);
     onFocusHandled();
+    return () => window.clearTimeout(focusTimer);
   }, [block.id, focusedBlockId, onFocusHandled]);
 
   // Clear auto-open timer on unmount
@@ -247,34 +271,56 @@ export default function NotionBlockItem({
   };
 
   const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const items = Array.from(e.clipboardData?.items ?? []);
-    const imgItem = items.find((item) => item.type.startsWith('image/'));
-    if (!imgItem) return;
-    const file = imgItem.getAsFile();
-    if (!file) return;
-    e.preventDefault();
-    try {
-      const dataUrl = await readImageFileAsDataUrl(file);
-      if (isToggle) {
-        onCreateBlock({
-          parentId: block.id,
+    const dt = e.clipboardData;
+    if (!dt) return;
+
+    // 1. Imagens copiadas diretamente (print ou múltiplas imagens)
+    const imageFiles = Array.from(dt.items ?? [])
+      .filter((item) => item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((f): f is File => Boolean(f));
+
+    if (imageFiles.length > 0) {
+      e.preventDefault();
+      try {
+        const dataUrls = await Promise.all(imageFiles.map(readImageFileAsDataUrl));
+        const imgNodes: ParsedBlockNode[] = dataUrls.map((url) => ({
           type: 'image',
-          imageUrl: dataUrl,
-          openParent: true,
+          content: '',
+          imageUrl: url,
+          children: [],
+        }));
+        const shouldReplace = block.type === 'paragraph' && block.content.trim() === '';
+        onInsertParsedNodes(imgNodes, {
+          parentId: isToggle ? block.id : block.parentId ?? null,
+          afterBlockId: isToggle ? null : block.id,
+          replaceEmptyBlockId: shouldReplace && !isToggle ? block.id : undefined,
+          openParent: isToggle,
+          imageCount: dataUrls.length,
+          hasExpiringNotionImage: false,
         });
-      } else if (block.type === 'paragraph' && block.content.trim() === '') {
-        onUpdateBlock(block.id, { type: 'image', imageUrl: dataUrl });
-      } else {
-        onCreateBlock({
-          parentId: block.parentId ?? null,
-          afterBlockId: block.id,
-          type: 'image',
-          imageUrl: dataUrl,
-        });
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'Erro ao colar imagem.');
       }
-      onNotify('Imagem colada com sucesso.');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao colar imagem.');
+      return;
+    }
+
+    // 2. Blocos ricos do Notion (HTML com toggles, listas, títulos, imagens, formatação) ou Markdown multi-linha
+    const htmlData = dt.getData('text/html') || '';
+    const plainData = dt.getData('text/plain') || '';
+    const parsed = parseNotionClipboardData(htmlData, plainData);
+
+    if (parsed.nodes.length > 0) {
+      e.preventDefault();
+      const shouldReplace = block.type === 'paragraph' && block.content.trim() === '';
+      onInsertParsedNodes(parsed.nodes, {
+        parentId: isToggle && block.isOpen ? block.id : block.parentId ?? null,
+        afterBlockId: isToggle && block.isOpen ? null : block.id,
+        replaceEmptyBlockId: shouldReplace ? block.id : undefined,
+        openParent: isToggle && block.isOpen,
+        imageCount: parsed.imageCount,
+        hasExpiringNotionImage: parsed.hasExpiringNotionImage,
+      });
     }
   };
 
@@ -737,16 +783,36 @@ export default function NotionBlockItem({
               />
             </div>
           ) : (
-            <textarea
-              ref={inputRef}
-              rows={1}
-              value={block.content}
-              onChange={(e) => handleChangeText(e.target.value)}
-              onKeyDown={handleKeyDown}
-              onPaste={handlePaste}
-              placeholder={placeholderText}
-              className={`w-full resize-none overflow-hidden bg-transparent py-[1px] outline-none placeholder:text-[#4f4f4c] ${typographyClass} ${textColorClass}`}
-            />
+            !isEditingText && hasInlineMarkdown(block.content) ? (
+              <div
+                role="textbox"
+                tabIndex={0}
+                onClick={() => {
+                  setIsEditingText(true);
+                  window.requestAnimationFrame(() => inputRef.current?.focus());
+                }}
+                onFocus={() => {
+                  setIsEditingText(true);
+                  window.requestAnimationFrame(() => inputRef.current?.focus());
+                }}
+                className={`w-full py-[1px] cursor-text whitespace-pre-wrap break-words ${typographyClass} ${textColorClass}`}
+              >
+                <InlineFormattedText text={block.content} />
+              </div>
+            ) : (
+              <textarea
+                ref={inputRef}
+                rows={1}
+                value={block.content}
+                onChange={(e) => handleChangeText(e.target.value)}
+                onFocus={() => setIsEditingText(true)}
+                onBlur={() => setIsEditingText(false)}
+                onKeyDown={handleKeyDown}
+                onPaste={handlePaste}
+                placeholder={placeholderText}
+                className={`w-full resize-none overflow-hidden bg-transparent py-[1px] outline-none placeholder:text-[#4f4f4c] ${typographyClass} ${textColorClass}`}
+              />
+            )
           )}
 
           {/* Menu Slash (/) */}
@@ -796,6 +862,7 @@ export default function NotionBlockItem({
                 onPreviewImage={onPreviewImage}
                 onNotify={onNotify}
                 onRequestFileUploadForBlock={onRequestFileUploadForBlock}
+                onInsertParsedNodes={onInsertParsedNodes}
               />
             ))
           ) : (

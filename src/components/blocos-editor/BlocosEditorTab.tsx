@@ -47,6 +47,11 @@ import {
   writeLocalBlockEditorSnapshot,
 } from '@/services/blocosEditorClient';
 import NotionBlockItem, { type DropPosition } from './NotionBlockItem';
+import {
+  materializeParsedBlocks,
+  parseNotionClipboardData,
+  type ParsedBlockNode,
+} from '@/lib/notionClipboardParser';
 
 const PAGE_EMOJIS = ['✅', '📝', '📚', '📐', '💡', '🎯', '🧠', '📄', '🗂️', '⚡', '🟢', '🔵', '🟠'];
 
@@ -85,18 +90,28 @@ CREATE TABLE IF NOT EXISTS public.blocos_editor_blocks (
 CREATE INDEX IF NOT EXISTS idx_blocos_editor_pages_parent_sort ON public.blocos_editor_pages(parent_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_blocos_editor_blocks_page_parent_sort ON public.blocos_editor_blocks(page_id, parent_id, sort_order);
 
+CREATE OR REPLACE FUNCTION public.is_blocos_editor_admin()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.notion_blocks_admins a
+    WHERE lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  );
+$$;
+REVOKE ALL ON FUNCTION public.is_blocos_editor_admin() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_blocos_editor_admin() TO authenticated;
+
 ALTER TABLE public.blocos_editor_pages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.blocos_editor_blocks ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS blocos_editor_pages_admin_all ON public.blocos_editor_pages;
 CREATE POLICY blocos_editor_pages_admin_all ON public.blocos_editor_pages FOR ALL TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.notion_blocks_admins a WHERE lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))))
-  WITH CHECK (EXISTS (SELECT 1 FROM public.notion_blocks_admins a WHERE lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))));
+  USING (public.is_blocos_editor_admin())
+  WITH CHECK (public.is_blocos_editor_admin());
 
 DROP POLICY IF EXISTS blocos_editor_blocks_admin_all ON public.blocos_editor_blocks;
 CREATE POLICY blocos_editor_blocks_admin_all ON public.blocos_editor_blocks FOR ALL TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.notion_blocks_admins a WHERE lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))))
-  WITH CHECK (EXISTS (SELECT 1 FROM public.notion_blocks_admins a WHERE lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))));`;
+  USING (public.is_blocos_editor_admin())
+  WITH CHECK (public.is_blocos_editor_admin());`;
 
 function readFileAsSafeImageDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -976,6 +991,174 @@ export default function BlocosEditorTab() {
     [handleUpdateBlock]
   );
 
+  const handleInsertParsedNodes = useCallback(
+    (
+      nodes: ParsedBlockNode[],
+      options: {
+        parentId: string | null;
+        afterBlockId?: string | null;
+        replaceEmptyBlockId?: string;
+        openParent?: boolean;
+        imageCount: number;
+        hasExpiringNotionImage: boolean;
+      }
+    ) => {
+      if (!activePageId || nodes.length === 0) return;
+      pushHistory();
+      const now = new Date().toISOString();
+      const targetParentId = options.parentId ?? null;
+
+      let baseBlocks = [...blocksRef.current];
+      let insertAfterId = options.afterBlockId ?? null;
+      let removedIds: string[] = [];
+
+      if (options.replaceEmptyBlockId) {
+        const emptyTarget = baseBlocks.find((b) => b.id === options.replaceEmptyBlockId);
+        if (emptyTarget) {
+          const prevSibs = baseBlocks
+            .filter(
+              (b) =>
+                b.pageId === activePageId &&
+                (b.parentId ?? null) === targetParentId &&
+                b.id !== emptyTarget.id
+            )
+            .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
+          const allSibs = baseBlocks
+            .filter(
+              (b) =>
+                b.pageId === activePageId && (b.parentId ?? null) === targetParentId
+            )
+            .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
+          const emptyIdx = allSibs.findIndex((s) => s.id === emptyTarget.id);
+          insertAfterId = emptyIdx > 0 ? allSibs[emptyIdx - 1].id : null;
+          baseBlocks = baseBlocks.filter((b) => b.id !== emptyTarget.id);
+          removedIds = [emptyTarget.id];
+          if (insertAfterId === null && prevSibs.length > 0 && emptyIdx > 0) {
+            insertAfterId = prevSibs[0].id;
+          }
+        }
+      }
+
+      const existingSiblings = baseBlocks
+        .filter(
+          (b) => b.pageId === activePageId && (b.parentId ?? null) === targetParentId
+        )
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
+
+      let insertIdx = existingSiblings.length;
+      if (options.replaceEmptyBlockId && insertAfterId === null) {
+        insertIdx = 0;
+      } else if (insertAfterId) {
+        const idx = existingSiblings.findIndex((s) => s.id === insertAfterId);
+        if (idx >= 0) insertIdx = idx + 1;
+      }
+
+      const newBlocks = materializeParsedBlocks(nodes, activePageId, targetParentId, insertIdx);
+      const topInserted = newBlocks.filter((b) => (b.parentId ?? null) === targetParentId);
+
+      const nextSiblings = [...existingSiblings];
+      nextSiblings.splice(insertIdx, 0, ...topInserted);
+      const orderMap = new Map<string, number>();
+      nextSiblings.forEach((s, i) => orderMap.set(s.id, i));
+
+      const changed: BlockEditorBlock[] = [...newBlocks];
+      const topIds = new Set(topInserted.map((b) => b.id));
+
+      const nextBlocks = [
+        ...baseBlocks.map((b) => {
+          if (orderMap.has(b.id) && b.sortOrder !== orderMap.get(b.id)!) {
+            const u = { ...b, sortOrder: orderMap.get(b.id)!, updatedAt: now };
+            changed.push(u);
+            return u;
+          }
+          if (options.openParent && targetParentId && b.id === targetParentId && !b.isOpen) {
+            const u = { ...b, isOpen: true, updatedAt: now };
+            changed.push(u);
+            return u;
+          }
+          return b;
+        }),
+        ...newBlocks.map((b) => (topIds.has(b.id) && orderMap.has(b.id) ? { ...b, sortOrder: orderMap.get(b.id)! } : b)),
+      ];
+
+      setBlocks(nextBlocks);
+      persistLocalMirror(pagesRef.current, nextBlocks);
+      if (removedIds.length > 0 && !missingTablesRef.current) {
+        void apiDeleteBlocks(removedIds).catch(() => undefined);
+      }
+      queueBlocksSave(changed, true);
+
+      if (options.hasExpiringNotionImage) {
+        showToast(
+          `${newBlocks.length} bloco(s) colado(s). Imagens privadas do Notion podem expirar — para fixar, cole o print direto.`
+        );
+      } else if (options.imageCount > 0) {
+        showToast(
+          `${newBlocks.length} bloco(s) colado(s) (${options.imageCount} imagem(ns)).`
+        );
+      } else {
+        showToast(`${newBlocks.length} bloco(s) colado(s).`);
+      }
+    },
+    [activePageId, persistLocalMirror, pushHistory, queueBlocksSave, showToast]
+  );
+
+  // Permite Ctrl+V direto na área da página mesmo sem nenhum bloco focado
+  useEffect(() => {
+    if (!activePageId) return;
+    const onGlobalPaste = async (e: ClipboardEvent) => {
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || (document.activeElement as HTMLElement | null)?.isContentEditable) {
+        return;
+      }
+      const dt = e.clipboardData;
+      if (!dt) return;
+
+      const imageFiles = Array.from(dt.items ?? [])
+        .filter((item) => item.type.startsWith('image/'))
+        .map((item) => item.getAsFile())
+        .filter((f): f is File => Boolean(f));
+
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        try {
+          const urls = await Promise.all(imageFiles.map(readFileAsSafeImageDataUrl));
+          handleInsertParsedNodes(
+            urls.map((url) => ({
+              type: 'image',
+              content: '',
+              imageUrl: url,
+              children: [],
+            })),
+            {
+              parentId: null,
+              imageCount: urls.length,
+              hasExpiringNotionImage: false,
+            }
+          );
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Erro ao colar imagem.');
+        }
+        return;
+      }
+
+      const parsed = parseNotionClipboardData(
+        dt.getData('text/html') || '',
+        dt.getData('text/plain') || ''
+      );
+      if (parsed.nodes.length > 0) {
+        e.preventDefault();
+        handleInsertParsedNodes(parsed.nodes, {
+          parentId: null,
+          imageCount: parsed.imageCount,
+          hasExpiringNotionImage: parsed.hasExpiringNotionImage,
+        });
+      }
+    };
+    window.addEventListener('paste', onGlobalPaste);
+    return () => window.removeEventListener('paste', onGlobalPaste);
+  }, [activePageId, handleInsertParsedNodes, showToast]);
+
   const handleRequestFileUploadForBlock = useCallback(
     (parentId: string | null, afterBlockId: string | null, replaceBlockId?: string) => {
       pendingUploadTargetRef.current = { parentId, afterBlockId, replaceBlockId };
@@ -1521,6 +1704,7 @@ export default function BlocosEditorTab() {
                     onPreviewImage={(url, caption) => setPreviewImage({ url, caption })}
                     onNotify={showToast}
                     onRequestFileUploadForBlock={handleRequestFileUploadForBlock}
+                    onInsertParsedNodes={handleInsertParsedNodes}
                   />
                 ))}
               </div>

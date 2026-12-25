@@ -329,7 +329,10 @@ export default function BancoPage() {
   const [editingQuestion, setEditingQuestion] = useState<BancoQuestion | null>(null);
   const [orgNodes, setOrgNodes]     = useState<any[]>([]);
   const [navMenuOpen, setNavMenuOpen] = useState(false);
-  const [sidebarSlim, setSidebarSlim] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(false);
+  const sidebarOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sidebarCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [plannerSubTab, setPlannerSubTab] = useState<
     "bench" | "trail" | "execute" | "timer"
   >("bench");
@@ -2892,14 +2895,71 @@ export default function BancoPage() {
   const effectiveTab: ActiveTab =
     !isAdmin && ADMIN_ONLY_TABS.includes(activeTab) ? "planejamento" : activeTab;
 
+  const clearSidebarTimers = useCallback(() => {
+    if (sidebarOpenTimerRef.current) {
+      clearTimeout(sidebarOpenTimerRef.current);
+      sidebarOpenTimerRef.current = null;
+    }
+    if (sidebarCloseTimerRef.current) {
+      clearTimeout(sidebarCloseTimerRef.current);
+      sidebarCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleSidebarOpen = useCallback(() => {
+    if (sidebarPinned) return;
+    if (sidebarCloseTimerRef.current) {
+      clearTimeout(sidebarCloseTimerRef.current);
+      sidebarCloseTimerRef.current = null;
+    }
+    if (sidebarOpen) return;
+    sidebarOpenTimerRef.current = setTimeout(() => {
+      setSidebarOpen(true);
+      sidebarOpenTimerRef.current = null;
+    }, 60);
+  }, [sidebarOpen, sidebarPinned]);
+
+  const scheduleSidebarClose = useCallback(() => {
+    if (sidebarPinned) return;
+    if (sidebarOpenTimerRef.current) {
+      clearTimeout(sidebarOpenTimerRef.current);
+      sidebarOpenTimerRef.current = null;
+    }
+    sidebarCloseTimerRef.current = setTimeout(() => {
+      setSidebarOpen(false);
+      sidebarCloseTimerRef.current = null;
+    }, 220);
+  }, [sidebarPinned]);
+
+  const handleToggleSidebarFromBrand = useCallback(() => {
+    clearSidebarTimers();
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setNavMenuOpen((v) => !v);
+      return;
+    }
+    if (sidebarPinned || sidebarOpen) {
+      setSidebarPinned(false);
+      setSidebarOpen(false);
+    } else {
+      setSidebarOpen(true);
+    }
+  }, [clearSidebarTimers, sidebarOpen, sidebarPinned]);
+
   useEffect(() => {
-    if (!navMenuOpen) return;
+    return () => clearSidebarTimers();
+  }, [clearSidebarTimers]);
+
+  useEffect(() => {
+    if (!navMenuOpen && (!sidebarOpen || sidebarPinned)) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setNavMenuOpen(false);
+      if (e.key === "Escape") {
+        setNavMenuOpen(false);
+        if (!sidebarPinned) setSidebarOpen(false);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [navMenuOpen]);
+  }, [navMenuOpen, sidebarOpen, sidebarPinned]);
 
   const navTabs = useMemo(
     () => [
@@ -2946,9 +3006,25 @@ export default function BancoPage() {
             {navMenuOpen ? <X size={17} /> : <Menu size={17} />}
           </button>
 
-          <div className="w-8 h-8 bg-blue-600 rounded-xl flex items-center justify-center shrink-0">
+          <button
+            type="button"
+            onClick={handleToggleSidebarFromBrand}
+            onMouseEnter={() => {
+              if (typeof window !== "undefined" && window.innerWidth >= 768) {
+                scheduleSidebarOpen();
+              }
+            }}
+            aria-label={sidebarOpen || sidebarPinned ? "Ocultar menu de navegação" : "Abrir menu de navegação"}
+            aria-expanded={sidebarOpen || sidebarPinned}
+            title="Clique ou passe o mouse na borda esquerda para abrir o menu"
+            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 ${
+              sidebarOpen || sidebarPinned
+                ? "bg-blue-500 ring-2 ring-blue-400/40"
+                : "bg-blue-600 hover:bg-blue-500"
+            }`}
+          >
             <GraduationCap size={16} className="text-white" />
-          </div>
+          </button>
           <span className="sm:hidden text-xs font-medium text-white tracking-tight truncate">
             {currentTabMeta?.label || "Banco"}
           </span>
@@ -3287,11 +3363,33 @@ export default function BancoPage() {
 
       {/* Workspace Body */}
       <div className="flex flex-1 w-full min-w-0 relative">
-        {/* Barra Lateral Principal (Desktop) — agrupada, fosca e alinhada */}
+        {/* Zona invisível de detecção do mouse na borda esquerda (Desktop) */}
+        {!sidebarPinned && !sidebarOpen && (
+          <div
+            onMouseEnter={scheduleSidebarOpen}
+            aria-hidden="true"
+            className="hidden md:flex fixed left-0 top-14 bottom-0 w-3 z-40 items-center group cursor-pointer"
+          >
+            <span className="w-[3px] h-14 rounded-r-full bg-white/[0.10] group-hover:bg-blue-400/60 group-hover:h-20 transition-all duration-150" />
+          </div>
+        )}
+
+        {/* Barra Lateral Principal (Desktop) — oculta por padrão, abre ao passar o mouse na borda esquerda ou clicar no ícone */}
         <aside
           aria-label="Navegação principal"
-          className={`hidden md:flex shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] bg-[#14161B] border-r border-white/[0.07] flex-col select-none transition-[width] duration-200 ${
-            sidebarSlim ? "w-[54px]" : "w-[180px]"
+          onMouseEnter={() => {
+            if (sidebarCloseTimerRef.current) {
+              clearTimeout(sidebarCloseTimerRef.current);
+              sidebarCloseTimerRef.current = null;
+            }
+          }}
+          onMouseLeave={scheduleSidebarClose}
+          className={`hidden md:flex shrink-0 bg-[#14161B]/98 backdrop-blur-md border-r border-white/[0.08] flex-col select-none transition-transform duration-200 ease-out w-[204px] ${
+            sidebarPinned
+              ? "sticky top-14 h-[calc(100vh-3.5rem)] translate-x-0"
+              : `fixed left-0 top-14 h-[calc(100vh-3.5rem)] z-40 shadow-2xl ${
+                  sidebarOpen ? "translate-x-0 pointer-events-auto" : "-translate-x-full pointer-events-none"
+                }`
           }`}
         >
           <nav className="flex flex-col gap-3 p-2 flex-1 overflow-y-auto no-scrollbar">
@@ -3329,11 +3427,9 @@ export default function BancoPage() {
                       : "space-y-0.5"
                   }
                 >
-                  {!sidebarSlim && (
-                    <p className="px-2 pb-1 text-[11px] font-medium text-[#7E8999]">
-                      {group.label}
-                    </p>
-                  )}
+                  <p className="px-2 pb-1 text-[11px] font-medium text-[#7E8999]">
+                    {group.label}
+                  </p>
 
                   {items.map((tab) => {
                     const Icon = tab.icon;
@@ -3348,14 +3444,11 @@ export default function BancoPage() {
                             if (isDisabled) return;
                             if (!isAdmin && ADMIN_ONLY_TABS.includes(tab.id)) return;
                             setActiveTab(tab.id);
+                            if (!sidebarPinned) setSidebarOpen(false);
                           }}
                           disabled={isDisabled}
-                          title={sidebarSlim ? tab.label : undefined}
-                          aria-label={sidebarSlim ? tab.label : undefined}
                           aria-current={isSelected ? "page" : undefined}
-                          className={`group/item w-full h-8 rounded-lg flex items-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed shrink-0 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 ${
-                            sidebarSlim ? "justify-center px-0" : "px-2 gap-2"
-                          } ${
+                          className={`group/item w-full h-8 rounded-lg flex items-center px-2 gap-2 transition-colors disabled:opacity-35 disabled:cursor-not-allowed shrink-0 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 ${
                             isSelected
                               ? "bg-[#232730] text-[#F1F5F9] font-medium"
                               : "text-[#A9B4C2] hover:text-[#F1F5F9] hover:bg-white/[0.05]"
@@ -3370,28 +3463,26 @@ export default function BancoPage() {
                                 : "text-[#7E8999] group-hover/item:text-[#CBD5E1]"
                             }`}
                           />
-                          {!sidebarSlim && (
-                            <span className="flex items-center justify-between flex-1 min-w-0">
-                              <span className="text-[12.5px] truncate">{tab.label}</span>
-                              {tab.count !== undefined && (
-                                <span
-                                  className={`ml-1.5 text-[11px] tabular-nums shrink-0 ${
-                                    isSelected ? "text-[#CBD5E1]" : "text-[#7E8999]"
-                                  }`}
-                                >
-                                  {tab.count}
-                                </span>
-                              )}
-                              {tab.badge && (
-                                <span className="ml-1.5 text-[10px] font-medium text-blue-400 shrink-0" aria-label="Questão ativa">
-                                  Ativa
-                                </span>
-                              )}
-                            </span>
-                          )}
+                          <span className="flex items-center justify-between flex-1 min-w-0">
+                            <span className="text-[12.5px] truncate">{tab.label}</span>
+                            {tab.count !== undefined && (
+                              <span
+                                className={`ml-1.5 text-[11px] tabular-nums shrink-0 ${
+                                  isSelected ? "text-[#CBD5E1]" : "text-[#7E8999]"
+                                }`}
+                              >
+                                {tab.count}
+                              </span>
+                            )}
+                            {tab.badge && (
+                              <span className="ml-1.5 text-[10px] font-medium text-blue-400 shrink-0" aria-label="Questão ativa">
+                                Ativa
+                              </span>
+                            )}
+                          </span>
                         </button>
 
-                        {tab.id === "planejamento" && !sidebarSlim && (
+                        {tab.id === "planejamento" && (
                           <div className="ml-3.5 pl-2 border-l border-white/[0.08] flex flex-col gap-0.5 my-1">
                             {(
                               [
@@ -3410,6 +3501,7 @@ export default function BancoPage() {
                                   onClick={() => {
                                     setActiveTab("planejamento");
                                     setPlannerSubTab(sub.id);
+                                    if (!sidebarPinned) setSidebarOpen(false);
                                   }}
                                   aria-current={subActive ? "page" : undefined}
                                   className={`h-7 px-2 rounded-md text-left text-[11.5px] flex items-center justify-between transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 ${
@@ -3444,18 +3536,29 @@ export default function BancoPage() {
           <div className="p-2 border-t border-white/[0.07] shrink-0">
             <button
               type="button"
-              onClick={() => setSidebarSlim((v) => !v)}
-              aria-expanded={!sidebarSlim}
-              aria-label={sidebarSlim ? "Expandir barra lateral" : "Compactar barra lateral"}
-              title={sidebarSlim ? "Expandir barra lateral" : "Compactar para ícones"}
+              onClick={() => {
+                if (sidebarPinned) {
+                  setSidebarPinned(false);
+                  setSidebarOpen(false);
+                } else {
+                  setSidebarPinned(true);
+                  setSidebarOpen(true);
+                }
+              }}
+              aria-pressed={sidebarPinned}
+              aria-label={sidebarPinned ? "Ocultar automaticamente a barra lateral" : "Fixar barra lateral"}
+              title={sidebarPinned ? "Desafixar e ocultar automaticamente" : "Fixar barra lateral aberta"}
               className="w-full h-8 rounded-lg text-[11.5px] text-[#9AA5B4] hover:text-[#F1F5F9] hover:bg-white/[0.06] flex items-center justify-center gap-1.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
             >
-              {sidebarSlim ? (
-                <ChevronRight size={14} />
-              ) : (
+              {sidebarPinned ? (
                 <>
                   <ChevronLeft size={14} />
-                  <span>Compactar</span>
+                  <span>Auto-ocultar</span>
+                </>
+              ) : (
+                <>
+                  <ChevronRight size={14} />
+                  <span>Fixar barra</span>
                 </>
               )}
             </button>

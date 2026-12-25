@@ -53,8 +53,25 @@ CREATE INDEX IF NOT EXISTS idx_blocos_editor_pages_parent_sort
 CREATE INDEX IF NOT EXISTS idx_blocos_editor_blocks_page_parent_sort
   ON public.blocos_editor_blocks(page_id, parent_id, sort_order);
 
--- Segurança (RLS): acesso direto pelo cliente restrito a admins cadastrados em notion_blocks_admins.
--- A rota /api/blocos-editor valida o admin no servidor via requireAdminUser antes de usar service role.
+-- Segurança (RLS): função auxiliar SECURITY DEFINER para verificar se o e-mail
+-- autenticado consta em public.notion_blocks_admins mesmo se o RLS dessa tabela for restrito.
+CREATE OR REPLACE FUNCTION public.is_blocos_editor_admin()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.notion_blocks_admins a
+    WHERE lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.is_blocos_editor_admin() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_blocos_editor_admin() TO authenticated;
+
 ALTER TABLE public.blocos_editor_pages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.blocos_editor_blocks ENABLE ROW LEVEL SECURITY;
 
@@ -63,33 +80,14 @@ CREATE POLICY blocos_editor_pages_admin_all
   ON public.blocos_editor_pages
   FOR ALL
   TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.notion_blocks_admins a
-      WHERE lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
-    )
-  )
-  WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.notion_blocks_admins a
-      WHERE lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
-    )
-  );
+  USING (public.is_blocos_editor_admin())
+  WITH CHECK (public.is_blocos_editor_admin());
 
 DROP POLICY IF EXISTS blocos_editor_blocks_admin_all ON public.blocos_editor_blocks;
 CREATE POLICY blocos_editor_blocks_admin_all
   ON public.blocos_editor_blocks
   FOR ALL
   TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.notion_blocks_admins a
-      WHERE lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
-    )
-  )
-  WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.notion_blocks_admins a
-      WHERE lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
-    )
-  );
+  USING (public.is_blocos_editor_admin())
+  WITH CHECK (public.is_blocos_editor_admin());
+
