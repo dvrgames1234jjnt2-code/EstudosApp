@@ -7,6 +7,7 @@ import {
   EyeOff,
   Eye,
   Play,
+  Folder,
   FolderOpen,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -18,6 +19,8 @@ import {
   buildMemorySummary,
   createInitialMemoryState,
 } from '@/lib/flashcardMemoryEngine';
+import type { HotelRoomId } from '@/types/hotel';
+import { HotelRoomSceneSvg } from '@/components/hotel/HotelScenesSvg';
 
 export type CardMemoryFilterKey =
   | 'all'
@@ -78,63 +81,78 @@ export function computeSubtreeMemoryCounts(
   return counts;
 }
 
-const MINI_CARD_SLOTS: {
+const ROOM_COLUMNS: {
   key: Exclude<CardMemoryFilterKey, 'all' | 'sem_avaliacao'>;
+  roomId: HotelRoomId;
+  roomName: string;
   label: string;
   countField: keyof FolderCardCounts;
-  textActive: string;
+  headerAccent: string;
+  badgeActive: string;
   borderActive: string;
-  topBar: string;
-  surfaceActive: string;
   isGrave?: boolean;
 }[] = [
   {
     key: 'dominados',
+    roomId: 'piscina',
+    roomName: 'Piscina',
     label: 'Dominados',
     countField: 'dominados',
-    textActive: 'text-[#9CB9D6]',
-    borderActive: 'border-[#6E8EAE]/45 hover:border-[#8BA8C6]/70',
-    topBar: 'bg-[#5E84AD]',
-    surfaceActive: 'bg-[#1D232B]',
+    headerAccent: 'text-sky-200/85',
+    badgeActive: 'text-sky-50 border-sky-300/45 bg-[#0d1d24]/90',
+    borderActive: 'border-sky-300/40 hover:border-sky-200/70',
   },
   {
     key: 'faceis',
+    roomId: 'descanso',
+    roomName: 'Descanso',
     label: 'Fáceis',
     countField: 'faceis',
-    textActive: 'text-[#99BFA9]',
-    borderActive: 'border-[#648C78]/45 hover:border-[#82AA95]/70',
-    topBar: 'bg-[#5C8A73]',
-    surfaceActive: 'bg-[#1C2420]',
+    headerAccent: 'text-[#bdd6c3]',
+    badgeActive: 'text-[#e3f1e6] border-[#8fb398]/50 bg-[#152019]/90',
+    borderActive: 'border-[#8fb398]/40 hover:border-[#a7c8af]/70',
   },
   {
     key: 'lentos',
+    roomId: 'academia',
+    roomName: 'Academia',
     label: 'Lentos',
     countField: 'lentos',
-    textActive: 'text-[#CEB487]',
-    borderActive: 'border-[#967C53]/45 hover:border-[#B2976B]/70',
-    topBar: 'bg-[#9E8254]',
-    surfaceActive: 'bg-[#25211B]',
+    headerAccent: 'text-amber-200/90',
+    badgeActive: 'text-amber-50 border-amber-300/45 bg-[#241b11]/90',
+    borderActive: 'border-amber-300/35 hover:border-amber-200/65',
   },
   {
     key: 'erros',
+    roomId: 'estudos',
+    roomName: 'Estudos',
     label: 'Erros',
     countField: 'erros',
-    textActive: 'text-[#D0959B]',
-    borderActive: 'border-[#946066]/45 hover:border-[#B0777D]/70',
-    topBar: 'bg-[#9B5F66]',
-    surfaceActive: 'bg-[#271E20]',
+    headerAccent: 'text-rose-200/85',
+    badgeActive: 'text-rose-50 border-rose-300/45 bg-[#261618]/90',
+    borderActive: 'border-rose-300/35 hover:border-rose-200/65',
   },
   {
     key: 'graves',
+    roomId: 'enfermaria',
+    roomName: 'Enfermaria',
     label: 'Graves',
     countField: 'graves',
-    textActive: 'text-[#D8A0A5]',
-    borderActive: 'border-[#A3666D]/60 hover:border-[#C08087]/80',
-    topBar: 'bg-[#A65F67]',
-    surfaceActive: 'bg-[#2B1E21]',
+    headerAccent: 'text-rose-300/90',
+    badgeActive: 'text-rose-50 border-rose-400/55 bg-[#2f1216]/95',
+    borderActive: 'border-rose-400/50 hover:border-rose-300/80',
     isGrave: true,
   },
 ];
+
+interface FlatTreeRow {
+  node: DeckTreeNode;
+  depth: number;
+  hasVisibleChildren: boolean;
+  isExpanded: boolean;
+  isLastSibling: boolean;
+  ancestorHasNext: boolean[];
+}
 
 interface DeckFolderCardsTreeProps {
   rootNodes: DeckTreeNode[];
@@ -144,285 +162,6 @@ interface DeckFolderCardsTreeProps {
   onOpenFilteredCards: (deckId: string, filter: CardMemoryFilterKey) => void;
   onPlayBranch: (deckId: string) => void;
   onCreateDeck: (parentId: string | null) => void;
-}
-
-function AmberFolderShape({
-  name,
-  cardCount,
-  isRoot,
-  hasChildren,
-  isExpanded,
-  onToggleExpand,
-  onOpenCards,
-}: {
-  name: string;
-  cardCount: number;
-  isRoot: boolean;
-  hasChildren: boolean;
-  isExpanded: boolean;
-  onToggleExpand: () => void;
-  onOpenCards: () => void;
-}) {
-  const widthCls = isRoot ? 'min-w-[200px] max-w-[380px] w-auto' : 'min-w-[176px] max-w-[340px] w-auto';
-  const bodyHeightCls = isRoot ? 'h-[70px]' : 'h-[60px]';
-  const tabHeightCls = isRoot ? 'h-[14px] w-[60px]' : 'h-[13px] w-[52px]';
-
-  return (
-    <div className={`relative shrink-0 select-none ${widthCls}`}>
-      {/* Aba superior clara em âmbar/areia suave */}
-      <div
-        aria-hidden="true"
-        className={`${tabHeightCls} rounded-t-[6px] bg-[#9E855B] border border-b-0 border-[#C7AD82]/45 ml-px`}
-      />
-
-      {/* Corpo da pasta em âmbar suave mais claro com ótima leitura */}
-      <button
-        type="button"
-        onClick={onOpenCards}
-        aria-label={`Abrir cartas da pasta ${name} (${cardCount} ${cardCount === 1 ? 'carta' : 'cartas'})`}
-        className={`group/folder relative w-full ${bodyHeightCls} rounded-b-[9px] rounded-tr-[9px] bg-[#4C4030] hover:bg-[#594B38] border border-[#B89D6E]/55 hover:border-[#CFB487]/75 shadow-[0_6px_16px_-10px_rgba(0,0,0,0.65)] flex flex-col justify-between px-3.5 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#191B20]`}
-      >
-        {/* Friso superior sutil em areia/ocre claro */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute top-0 inset-x-0 h-[2px] bg-[#C9AF82]/65 rounded-tr-[8px]"
-        />
-
-        <span
-          className={`block font-medium text-[#FAF6EE] leading-none whitespace-nowrap truncate ${
-            isRoot ? 'text-[13.5px]' : 'text-[12.5px]'
-          }`}
-          title={name}
-        >
-          {name}
-        </span>
-
-        <span className="text-[11px] font-normal text-[#E5D3B4] tabular-nums whitespace-nowrap">
-          {cardCount} {cardCount === 1 ? 'carta' : 'cartas'}
-        </span>
-      </button>
-
-      {/* Controle discreto de expandir/recolher subpastas */}
-      {hasChildren && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleExpand();
-          }}
-          aria-label={isExpanded ? `Recolher subpastas de ${name}` : `Expandir subpastas de ${name}`}
-          aria-expanded={isExpanded}
-          title={isExpanded ? 'Recolher subpastas' : 'Expandir subpastas'}
-          className="absolute -bottom-2.5 left-3 z-10 h-5 w-6 rounded-[5px] bg-[#22252C] border border-[#B89D6E]/60 text-[#E5D3B4] hover:bg-[#2C3039] hover:text-[#FAF6EE] inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80"
-        >
-          {isExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function FolderRowAndBranches({
-  node,
-  depth,
-  countsByDeckId,
-  collapsedIds,
-  hideEmpty,
-  onToggleCollapse,
-  onOpenFilteredCards,
-  onPlayBranch,
-}: {
-  node: DeckTreeNode;
-  depth: number;
-  countsByDeckId: Map<string, FolderCardCounts>;
-  collapsedIds: Set<string>;
-  hideEmpty: boolean;
-  onToggleCollapse: (deckId: string) => void;
-  onOpenFilteredCards: (deckId: string, filter: CardMemoryFilterKey) => void;
-  onPlayBranch: (deckId: string) => void;
-}) {
-  const counts = countsByDeckId.get(node.deck.id) ?? {
-    total: 0,
-    dominados: 0,
-    faceis: 0,
-    lentos: 0,
-    erros: 0,
-    graves: 0,
-    sem_avaliacao: 0,
-  };
-
-  const visibleChildren = useMemo(() => {
-    if (!hideEmpty) return node.children;
-    return node.children.filter(
-      (child) => (countsByDeckId.get(child.deck.id)?.total ?? 0) > 0
-    );
-  }, [countsByDeckId, hideEmpty, node.children]);
-
-  const hasChildren = visibleChildren.length > 0;
-  const isExpanded = !collapsedIds.has(node.deck.id);
-  const isRoot = depth === 0;
-
-  return (
-    <div className="relative">
-      {/* Linha da pasta + 5 mini cartinhas alinhadas sobre a linha tracejada */}
-      <div className="flex items-end gap-5 pb-1">
-        <AmberFolderShape
-          name={node.deck.name}
-          cardCount={counts.total}
-          isRoot={isRoot}
-          hasChildren={hasChildren}
-          isExpanded={isExpanded}
-          onToggleExpand={() => onToggleCollapse(node.deck.id)}
-          onOpenCards={() => onOpenFilteredCards(node.deck.id, 'all')}
-        />
-
-        <div className="flex flex-col justify-end min-w-0">
-          <div className="flex items-end gap-1.5 pb-1.5 border-b border-dashed border-white/[0.12] pr-2">
-            {MINI_CARD_SLOTS.map((slot) => {
-              const value = counts[slot.countField];
-              const isActive = value > 0;
-
-              return (
-                <div
-                  key={slot.key}
-                  className="w-[68px] flex flex-col items-center gap-1.5 shrink-0"
-                >
-                  <span
-                    className={`text-[10.5px] leading-none whitespace-nowrap ${
-                      slot.isGrave
-                        ? 'font-medium text-[#C89499]'
-                        : 'font-normal text-[#8D96A5]'
-                    }`}
-                  >
-                    {slot.label}
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenFilteredCards(node.deck.id, slot.key)}
-                    aria-label={`${slot.label} em ${node.deck.name}: ${value} ${value === 1 ? 'carta' : 'cartas'}`}
-                    className={`group/slot relative flex flex-col items-center justify-center rounded-[6px] border transition-all duration-150 hover:-translate-y-0.5 outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80 ${
-                      slot.isGrave
-                        ? 'w-[52px] h-[62px]'
-                        : 'w-[48px] h-[58px]'
-                    } ${
-                      isActive
-                        ? `${slot.surfaceActive} ${slot.borderActive}`
-                        : slot.isGrave
-                        ? 'bg-[#1D1B1F] border-white/[0.14] hover:border-[#A3666D]/55'
-                        : 'bg-[#14161B] border-white/[0.08] hover:border-white/[0.2]'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`absolute top-0 inset-x-0 h-[2px] rounded-t-[5px] ${
-                        isActive
-                          ? slot.topBar
-                          : slot.isGrave
-                          ? 'bg-white/[0.14]'
-                          : 'bg-white/[0.06]'
-                      }`}
-                    />
-                    <span
-                      className={`text-[14px] tabular-nums leading-none ${
-                        slot.isGrave ? 'font-semibold' : 'font-medium'
-                      } ${
-                        isActive
-                          ? slot.textActive
-                          : slot.isGrave
-                          ? 'text-[#BFC7D4]'
-                          : 'text-[#667080]'
-                      }`}
-                    >
-                      {value}
-                    </span>
-                  </button>
-                </div>
-              );
-            })}
-
-            {/* Ações discretas e alinhadas da pasta */}
-            <div className="flex flex-col justify-end gap-1.5 pl-3 pb-0.5 shrink-0">
-              <button
-                type="button"
-                disabled={counts.total === 0}
-                onClick={() => onPlayBranch(node.deck.id)}
-                title={`Estudar ${node.deck.name}`}
-                aria-label={`Estudar ${node.deck.name}`}
-                className="h-7 w-[74px] rounded-md border border-white/[0.1] bg-[#22262E] hover:bg-[#2C313B] hover:border-white/[0.18] disabled:opacity-30 text-[11px] font-medium text-[#EAECEF] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80"
-              >
-                <Play size={10} fill="currentColor" className="text-[#8EB0D3]" />
-                <span>Jogar</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenFilteredCards(node.deck.id, 'all')}
-                title={`Gerenciar cartas de ${node.deck.name}`}
-                aria-label={`Gerenciar cartas de ${node.deck.name}`}
-                className="h-7 w-[74px] rounded-md border border-white/[0.07] bg-transparent hover:bg-white/[0.05] text-[11px] font-normal text-[#9AA3B2] hover:text-[#EAECEF] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80"
-              >
-                <FolderOpen size={11} />
-                <span>Cartas</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Subpastas com hastes verticais e setas alinhadas ao centro do corpo */}
-      {hasChildren && isExpanded && (
-        <div className={`relative mt-5 ${isRoot ? 'pl-10' : 'pl-8'} space-y-5`}>
-          {visibleChildren.map((child, idx) => {
-            const childIsLast = idx === visibleChildren.length - 1;
-            const trunkOffset = isRoot ? '-left-[24px]' : '-left-[20px]';
-            const branchWidth = isRoot ? 'w-[22px]' : 'w-[18px]';
-
-            return (
-              <div key={child.deck.id} className="relative">
-                <span
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute ${trunkOffset} -top-5 w-px bg-[#444C5B] ${
-                    childIsLast ? 'h-[67px]' : 'bottom-[-20px]'
-                  }`}
-                />
-                <span
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute ${trunkOffset} top-[46px] ${branchWidth} h-px bg-[#444C5B] flex items-center justify-end`}
-                >
-                  <svg
-                    width="5"
-                    height="8"
-                    viewBox="0 0 5 8"
-                    fill="none"
-                    className="-mr-[1px] shrink-0 text-[#596274]"
-                  >
-                    <path
-                      d="M1 1L4 4L1 7"
-                      stroke="currentColor"
-                      strokeWidth="1.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </span>
-
-                <FolderRowAndBranches
-                  node={child}
-                  depth={depth + 1}
-                  countsByDeckId={countsByDeckId}
-                  collapsedIds={collapsedIds}
-                  hideEmpty={hideEmpty}
-                  onToggleCollapse={onToggleCollapse}
-                  onOpenFilteredCards={onOpenFilteredCards}
-                  onPlayBranch={onPlayBranch}
-                />
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export default function DeckFolderCardsTree({
@@ -460,12 +199,44 @@ export default function DeckFolderCardsTree({
     return ids;
   }, [rootNodes]);
 
-  const visibleRoots = useMemo(() => {
-    if (!hideEmpty) return rootNodes;
-    return rootNodes.filter(
-      (root) => (countsByDeckId.get(root.deck.id)?.total ?? 0) > 0
-    );
-  }, [countsByDeckId, hideEmpty, rootNodes]);
+  const visibleRows = useMemo(() => {
+    const rows: FlatTreeRow[] = [];
+
+    const filterNodes = (nodes: DeckTreeNode[]) => {
+      if (!hideEmpty) return nodes;
+      return nodes.filter((n) => (countsByDeckId.get(n.deck.id)?.total ?? 0) > 0);
+    };
+
+    const walk = (
+      nodes: DeckTreeNode[],
+      depth: number,
+      ancestorHasNext: boolean[]
+    ) => {
+      const visible = filterNodes(nodes);
+      visible.forEach((node, idx) => {
+        const isLastSibling = idx === visible.length - 1;
+        const visibleChildren = filterNodes(node.children);
+        const hasVisibleChildren = visibleChildren.length > 0;
+        const isExpanded = !collapsedIds.has(node.deck.id);
+
+        rows.push({
+          node,
+          depth,
+          hasVisibleChildren,
+          isExpanded,
+          isLastSibling,
+          ancestorHasNext,
+        });
+
+        if (hasVisibleChildren && isExpanded) {
+          walk(node.children, depth + 1, [...ancestorHasNext, !isLastSibling]);
+        }
+      });
+    };
+
+    walk(rootNodes, 0, []);
+    return rows;
+  }, [collapsedIds, countsByDeckId, hideEmpty, rootNodes]);
 
   const toggleCollapse = (deckId: string) => {
     setCollapsedIds((prev) => {
@@ -486,7 +257,7 @@ export default function DeckFolderCardsTree({
       aria-labelledby="folder-tree-heading"
       className="rounded-xl border border-white/[0.08] bg-[#191B20] overflow-hidden"
     >
-      {/* Topo limpo, linha única no desktop e hierarquia clara */}
+      {/* Cabeçalho principal */}
       <div className="px-5 py-3.5 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2
@@ -496,7 +267,7 @@ export default function DeckFolderCardsTree({
             {headingTitle}
           </h2>
           <p className="text-[11.5px] text-[#8D96A5] mt-0.5 truncate">
-            Clique em uma cartinha para filtrar ou na pasta para gerenciar
+            Clique em um quarto para filtrar ou na pasta para gerenciar
           </p>
         </div>
 
@@ -537,52 +308,280 @@ export default function DeckFolderCardsTree({
         </div>
       </div>
 
-      {/* Área da árvore de pastas */}
-      <div className="p-5 sm:p-6 overflow-x-auto custom-scrollbar">
-        {visibleRoots.length === 0 ? (
-          <div className="py-14 text-center space-y-3">
-            <p className="text-sm text-[#C6CDD8]">
-              {hideEmpty
-                ? 'Todas as pastas visíveis estão sem cartas.'
-                : 'Nenhum baralho criado ainda.'}
-            </p>
-            {hideEmpty ? (
-              <button
-                type="button"
-                onClick={() => setHideEmpty(false)}
-                className="h-9 px-4 rounded-lg border border-white/[0.1] bg-[#20232A] hover:bg-[#272B34] text-xs font-medium text-[#EAECEF] transition-colors whitespace-nowrap"
-              >
-                Mostrar pastas vazias
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onCreateDeck(null)}
-                className="h-9 px-4 rounded-lg bg-[#3A6491] hover:bg-[#4572A3] text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-              >
-                <Plus size={13} />
-                <span>Criar primeiro baralho</span>
-              </button>
-            )}
+      {/* Lista padronizada em grade alinhada */}
+      {visibleRows.length === 0 ? (
+        <div className="py-14 px-5 text-center space-y-3">
+          <p className="text-sm text-[#C6CDD8]">
+            {hideEmpty
+              ? 'Todas as pastas visíveis estão sem cartas.'
+              : 'Nenhum baralho criado ainda.'}
+          </p>
+          {hideEmpty ? (
+            <button
+              type="button"
+              onClick={() => setHideEmpty(false)}
+              className="h-9 px-4 rounded-lg border border-white/[0.1] bg-[#20232A] hover:bg-[#272B34] text-xs font-medium text-[#EAECEF] transition-colors whitespace-nowrap"
+            >
+              Mostrar pastas vazias
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onCreateDeck(null)}
+              className="h-9 px-4 rounded-lg bg-[#3A6491] hover:bg-[#4572A3] text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <Plus size={13} />
+              <span>Criar primeiro baralho</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="overflow-x-auto custom-scrollbar">
+          <div className="min-w-[800px]">
+            {/* Cabeçalho fixo das colunas — garante padronização vertical total */}
+            <div className="flex items-center gap-4 px-5 py-2.5 bg-[#15171C] border-b border-white/[0.07] select-none">
+              <div className="flex-1 min-w-[200px] text-[11px] font-medium text-[#8D96A5]">
+                Baralho
+              </div>
+
+              <div className="w-[428px] shrink-0 grid grid-cols-5 gap-2">
+                {ROOM_COLUMNS.map((col) => (
+                  <div key={col.key} className="text-center leading-tight">
+                    <div
+                      className={`text-[10.5px] font-medium whitespace-nowrap truncate ${col.headerAccent}`}
+                    >
+                      {col.roomName}
+                    </div>
+                    <div className="text-[9.5px] text-[#7A8494] whitespace-nowrap truncate">
+                      {col.label}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="w-[108px] shrink-0 text-right text-[11px] font-medium text-[#8D96A5]">
+                Ações
+              </div>
+            </div>
+
+            {/* Linhas padronizadas da hierarquia */}
+            <div role="tree" aria-label={headingTitle}>
+              {visibleRows.map((row, rowIndex) => {
+                const { node, depth, hasVisibleChildren, isExpanded, isLastSibling, ancestorHasNext } = row;
+                const isRoot = depth === 0;
+                const counts = countsByDeckId.get(node.deck.id) ?? {
+                  total: 0,
+                  dominados: 0,
+                  faceis: 0,
+                  lentos: 0,
+                  erros: 0,
+                  graves: 0,
+                  sem_avaliacao: 0,
+                };
+                const subCount = node.children.length;
+
+                return (
+                  <div
+                    key={node.deck.id}
+                    role="treeitem"
+                    aria-expanded={hasVisibleChildren ? isExpanded : undefined}
+                    aria-selected={false}
+                    className={`group/row flex items-center gap-4 px-5 min-h-[62px] transition-colors ${
+                      isRoot
+                        ? `bg-[#1C1F26]/70 hover:bg-[#22262F] ${
+                            rowIndex > 0 ? 'border-t border-white/[0.08]' : ''
+                          }`
+                        : 'bg-[#191B20] hover:bg-white/[0.03] border-t border-white/[0.045]'
+                    }`}
+                  >
+                    {/* Coluna esquerda: pasta padronizada com indentação e guias verticais */}
+                    <div className="flex-1 min-w-[200px] self-stretch flex items-center">
+                      {/* Guias hierárquicas discretas para níveis aninhados */}
+                      {depth > 0 && (
+                        <div className="flex self-stretch shrink-0" aria-hidden="true">
+                          {Array.from({ length: depth }).map((_, levelIdx) => {
+                            const isCurrentConnector = levelIdx === depth - 1;
+                            const drawLine = isCurrentConnector
+                              ? true
+                              : Boolean(ancestorHasNext[levelIdx]);
+
+                            return (
+                              <div
+                                key={levelIdx}
+                                className="relative w-5 self-stretch shrink-0"
+                              >
+                                {drawLine && (
+                                  <span
+                                    className={`absolute left-2.5 top-0 w-px bg-white/[0.11] ${
+                                      isCurrentConnector && isLastSibling
+                                        ? 'h-1/2'
+                                        : 'bottom-0'
+                                    }`}
+                                  />
+                                )}
+                                {isCurrentConnector && (
+                                  <span className="absolute left-2.5 top-1/2 w-2.5 h-px bg-white/[0.11]" />
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Toggle de expandir/recolher */}
+                      <div className="w-6 shrink-0 flex items-center justify-center mr-1">
+                        {hasVisibleChildren ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleCollapse(node.deck.id)}
+                            aria-label={
+                              isExpanded
+                                ? `Recolher subpastas de ${node.deck.name}`
+                                : `Expandir subpastas de ${node.deck.name}`
+                            }
+                            aria-expanded={isExpanded}
+                            title={isExpanded ? 'Recolher subpastas' : 'Expandir subpastas'}
+                            className="w-6 h-6 rounded-md text-[#8D96A5] hover:text-[#EAECEF] hover:bg-white/[0.07] inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80"
+                          >
+                            {isExpanded ? (
+                              <ChevronDown size={13} />
+                            ) : (
+                              <ChevronRight size={13} />
+                            )}
+                          </button>
+                        ) : null}
+                      </div>
+
+                      {/* Ícone uniforme + título + metadados sem pílulas */}
+                      <button
+                        type="button"
+                        onClick={() => onOpenFilteredCards(node.deck.id, 'all')}
+                        className="flex-1 min-w-0 py-2 flex items-center gap-2.5 text-left rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`w-8 h-8 rounded-lg shrink-0 inline-flex items-center justify-center border transition-colors ${
+                            isRoot
+                              ? 'bg-[#2A241B] border-[#C9AF82]/25 text-[#D8BE90] group-hover/row:border-[#C9AF82]/45'
+                              : 'bg-white/[0.035] border-white/[0.08] text-[#9AA5B4] group-hover/row:text-[#CBD5E1] group-hover/row:border-white/[0.15]'
+                          }`}
+                        >
+                          {hasVisibleChildren && isExpanded ? (
+                            <FolderOpen size={15} />
+                          ) : (
+                            <Folder size={15} />
+                          )}
+                        </span>
+
+                        <div className="min-w-0 flex-1">
+                          <div
+                            title={node.deck.name}
+                            className={`truncate leading-snug ${
+                              isRoot
+                                ? 'text-[13.5px] font-semibold text-[#F1F5F9]'
+                                : 'text-[13px] font-medium text-[#D8DEE8] group-hover/row:text-[#F1F5F9]'
+                            }`}
+                          >
+                            {node.deck.name}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 text-[11px] text-[#848E9D] tabular-nums leading-tight mt-0.5 whitespace-nowrap">
+                            <span>
+                              {counts.total} {counts.total === 1 ? 'carta' : 'cartas'}
+                            </span>
+                            {subCount > 0 && (
+                              <>
+                                <span aria-hidden="true" className="text-[#565F6D]">
+                                  ·
+                                </span>
+                                <span>
+                                  {subCount} {subCount === 1 ? 'subpasta' : 'subpastas'}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    </div>
+
+                    {/* Coluna central: 5 quartos do Hotel alinhados rigorosamente em grade */}
+                    <div className="w-[428px] shrink-0 grid grid-cols-5 gap-2 py-2">
+                      {ROOM_COLUMNS.map((slot) => {
+                        const value = counts[slot.countField];
+                        const isActive = value > 0;
+
+                        return (
+                          <button
+                            key={slot.key}
+                            type="button"
+                            onClick={() => onOpenFilteredCards(node.deck.id, slot.key)}
+                            title={`${slot.roomName} (${slot.label}) em ${node.deck.name}: ${value} ${
+                              value === 1 ? 'carta' : 'cartas'
+                            }`}
+                            aria-label={`${slot.roomName} (${slot.label}) em ${node.deck.name}: ${value} ${
+                              value === 1 ? 'carta' : 'cartas'
+                            }`}
+                            className={`group/slot relative w-full aspect-[260/140] overflow-hidden rounded-md border bg-[#111318] transition-all duration-150 hover:-translate-y-0.5 outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80 ${
+                              isActive
+                                ? slot.borderActive
+                                : slot.isGrave
+                                ? 'border-white/[0.09] hover:border-rose-400/45'
+                                : 'border-white/[0.07] hover:border-white/[0.22]'
+                            }`}
+                          >
+                            <HotelRoomSceneSvg
+                              roomId={slot.roomId}
+                              className={`w-full h-full object-cover block transition-all duration-150 ${
+                                isActive
+                                  ? 'opacity-100'
+                                  : 'opacity-30 grayscale-[45%] group-hover/slot:opacity-80 group-hover/slot:grayscale-0'
+                              }`}
+                            />
+                            <span
+                              className={`absolute top-1 right-1 rounded-[4px] border px-1 py-[1px] text-[10px] font-semibold tabular-nums leading-none backdrop-blur-[2px] ${
+                                isActive
+                                  ? slot.badgeActive
+                                  : 'text-[#9AA3B2] border-white/[0.1] bg-[#0F1216]/80'
+                              }`}
+                            >
+                              {value}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Coluna direita: ações compactas e alinhadas */}
+                    <div className="w-[108px] shrink-0 flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        disabled={counts.total === 0}
+                        onClick={() => onPlayBranch(node.deck.id)}
+                        title={`Estudar ${node.deck.name}`}
+                        aria-label={`Estudar ${node.deck.name}`}
+                        className="h-8 px-2.5 rounded-lg border border-white/[0.09] bg-[#22262E] hover:bg-[#2C313B] hover:border-white/[0.16] disabled:opacity-30 text-[11.5px] font-medium text-[#EAECEF] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80"
+                      >
+                        <Play size={10} fill="currentColor" className="text-[#8EB0D3]" />
+                        <span>Jogar</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenFilteredCards(node.deck.id, 'all')}
+                        title={`Gerenciar cartas de ${node.deck.name}`}
+                        aria-label={`Gerenciar cartas de ${node.deck.name}`}
+                        className="h-8 w-8 rounded-lg border border-white/[0.08] bg-transparent hover:bg-white/[0.06] text-[#8D96A5] hover:text-[#EAECEF] inline-flex items-center justify-center transition-colors shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80"
+                      >
+                        <FolderOpen size={13} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        ) : (
-          <div className="min-w-max space-y-9">
-            {visibleRoots.map((rootNode) => (
-              <FolderRowAndBranches
-                key={rootNode.deck.id}
-                node={rootNode}
-                depth={0}
-                countsByDeckId={countsByDeckId}
-                collapsedIds={collapsedIds}
-                hideEmpty={hideEmpty}
-                onToggleCollapse={toggleCollapse}
-                onOpenFilteredCards={onOpenFilteredCards}
-                onPlayBranch={onPlayBranch}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }
