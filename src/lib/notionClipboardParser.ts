@@ -19,8 +19,18 @@ export interface ClipboardParseResult {
   nodes: ParsedBlockNode[];
   imageCount: number;
   hasExpiringNotionImage: boolean;
-  source: 'html' | 'markdown' | 'none';
+  skippedUnsupportedImages: number;
+  source: 'notion-json' | 'html' | 'markdown' | 'plain' | 'none';
+  detectedTypes: string[];
 }
+
+interface ParseStats {
+  imageCount: number;
+  hasExpiringNotionImage: boolean;
+  skippedUnsupportedImages: number;
+}
+
+const MAX_NOTION_JSON_LENGTH = 5_000_000;
 
 function isLikelyExpiringNotionImageUrl(url: string): boolean {
   const lower = url.toLowerCase();
@@ -32,7 +42,391 @@ function isLikelyExpiringNotionImageUrl(url: string): boolean {
   );
 }
 
-/** Converte nós inline de HTML (negrito, itálico, tachado, código, link) em Markdown seguro. */
+function registerImageUrl(
+  rawUrl: string | null | undefined,
+  caption: string | null | undefined,
+  stats: ParseStats
+): ParsedBlockNode | null {
+  const trimmed = (rawUrl ?? '').trim();
+  if (!trimmed) return null;
+
+  // Ignora esquemas internos não renderizáveis no navegador (ex: attachment:, blob:)
+  if (!isSafeBlockImageUrl(trimmed)) {
+    stats.skippedUnsupportedImages += 1;
+    return null;
+  }
+
+  stats.imageCount += 1;
+  if (isLikelyExpiringNotionImageUrl(trimmed)) {
+    stats.hasExpiringNotionImage = true;
+  }
+  const cleanCaption = (caption ?? '').trim();
+  return {
+    type: 'image',
+    content: '',
+    imageUrl: trimmed,
+    imageCaption:
+      cleanCaption && cleanCaption.toLowerCase() !== 'image'
+        ? cleanCaption.slice(0, 300)
+        : null,
+    children: [],
+  };
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// 1. Parser NATIVO de JSON do Notion (text/_notion-blocks-v3-production / v2)
+// ──────────────────────────────────────────────────────────────────────────────
+
+type NotionRichTextSegment = [string] | [string, Array<[string, ...unknown[]]>];
+
+function wrapInlineMarker(text: string, marker: string): string {
+  const leading = text.match(/^\s*/)?.[0] ?? '';
+  const trailing = text.match(/\s*$/)?.[0] ?? '';
+  const core = text.slice(leading.length, text.length - trailing.length);
+  if (!core) return text;
+  return `${leading}${marker}${core}${marker}${trailing}`;
+}
+
+function convertNotionRichText(raw: unknown): string {
+  if (!Array.isArray(raw)) return '';
+  const out: string[] = [];
+
+  for (const item of raw) {
+    if (!Array.isArray(item) || typeof item[0] !== 'string') continue;
+    let text = item[0];
+    const annotations = Array.isArray((item as NotionRichTextSegment)[1])
+      ? ((item as NotionRichTextSegment)[1] as Array<[string, ...unknown[]]>)
+      : [];
+
+    // Ignora menções especiais sem texto legível
+    if (text === '‣' && annotations.length > 0) {
+      const dateAnn = annotations.find((a) => Array.isArray(a) && a[0] === 'd');
+      if (dateAnn && dateAnn[1] && typeof dateAnn[1] === 'object') {
+        const startDate = (dateAnn[1] as { start_date?: string }).start_date;
+        if (typeof startDate === 'string') {
+          out.push(startDate);
+          continue;
+        }
+      }
+      continue;
+    }
+
+    let isBold = false;
+    let isItalic = false;
+    let isStrike = false;
+    let isCode = false;
+    let linkHref: string | null = null;
+
+    for (const ann of annotations) {
+      if (!Array.isArray(ann) || typeof ann[0] !== 'string') continue;
+      if (ann[0] === 'b') isBold = true;
+      else if (ann[0] === 'i') isItalic = true;
+      else if (ann[0] === 's') isStrike = true;
+      else if (ann[0] === 'c') isCode = true;
+      else if (ann[0] === 'a' && typeof ann[1] === 'string' && /^https?:\/\//i.test(ann[1].trim())) {
+        linkHref = ann[1].trim();
+      }
+    }
+
+    if (isCode && !text.includes('`')) text = wrapInlineMarker(text, '`');
+    if (isStrike) text = wrapInlineMarker(text, '~~');
+    if (isItalic) text = wrapInlineMarker(text, '*');
+    if (isBold) text = wrapInlineMarker(text, '**');
+    if (linkHref) text = `[${text}](${linkHref})`;
+
+    out.push(text);
+  }
+
+  return out.join('');
+}
+
+interface NotionBlockValue {
+  id?: string;
+  type?: string;
+  properties?: {
+    title?: unknown;
+    caption?: unknown;
+    source?: unknown;
+    checked?: unknown;
+    language?: unknown;
+    [key: string]: unknown;
+  };
+  content?: unknown;
+  format?: {
+    display_source?: unknown;
+    page_icon?: unknown;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+function unwrapNotionBlockValue(entry: unknown): NotionBlockValue | null {
+  if (!entry || typeof entry !== 'object') return null;
+  const obj = entry as Record<string, unknown>;
+  // Notion v3 encapsula em { value: { role, value: { id, type, ... } } } ou { value: { id, type, ... } }
+  if (obj.value && typeof obj.value === 'object') {
+    const inner = obj.value as Record<string, unknown>;
+    if (inner.value && typeof inner.value === 'object' && typeof (inner.value as Record<string, unknown>).type === 'string') {
+      return inner.value as NotionBlockValue;
+    }
+    if (typeof inner.type === 'string') {
+      return inner as NotionBlockValue;
+    }
+  }
+  if (typeof obj.type === 'string') {
+    return obj as NotionBlockValue;
+  }
+  return null;
+}
+
+function mapNotionTypeToEditorType(rawType: string): BlockEditorBlockType {
+  switch (rawType) {
+    case 'toggle':
+    case 'sub_sub_header':
+      return rawType === 'toggle' ? 'toggle' : 'heading_3';
+    case 'header':
+      return 'heading_1';
+    case 'sub_header':
+      return 'heading_2';
+    case 'bulleted_list':
+    case 'to_do':
+      return 'bullet';
+    case 'numbered_list':
+      return 'numbered';
+    case 'callout':
+    case 'quote':
+      return 'callout';
+    case 'code':
+      return 'code';
+    case 'divider':
+      return 'divider';
+    case 'image':
+      return 'image';
+    case 'page':
+      return 'toggle';
+    default:
+      return 'paragraph';
+  }
+}
+
+function extractNotionImageUrl(value: NotionBlockValue): string | null {
+  const displaySource = value.format?.display_source;
+  if (typeof displaySource === 'string' && isSafeBlockImageUrl(displaySource)) {
+    return displaySource.trim();
+  }
+  const propSource = value.properties?.source;
+  if (Array.isArray(propSource) && Array.isArray(propSource[0]) && typeof propSource[0][0] === 'string') {
+    const raw = propSource[0][0].trim();
+    if (isSafeBlockImageUrl(raw)) return raw;
+    return raw; // deixa registerImageUrl contabilizar se for attachment:
+  }
+  return null;
+}
+
+function buildNodeFromNotionId(
+  id: string,
+  blockMap: Map<string, NotionBlockValue>,
+  visited: Set<string>,
+  stats: ParseStats
+): ParsedBlockNode | null {
+  if (visited.has(id)) return null;
+  const value = blockMap.get(id);
+  if (!value || !value.type) return null;
+  visited.add(id);
+
+  // Ignora wrappers estruturais de coluna, parseando os filhos diretamente como lista sequencial
+  const rawType = value.type;
+  const childIds = Array.isArray(value.content)
+    ? value.content.filter((cid): cid is string => typeof cid === 'string')
+    : [];
+
+  if (rawType === 'divider') {
+    return { type: 'divider', content: '', children: [] };
+  }
+
+  if (rawType === 'image') {
+    const caption = convertNotionRichText(value.properties?.caption);
+    const url = extractNotionImageUrl(value);
+    const imgNode = registerImageUrl(url, caption, stats);
+    if (imgNode) return imgNode;
+    // Cria bloco de imagem vazio para o usuário colar o print/enviar o arquivo facilmente
+    return {
+      type: 'image',
+      content: '',
+      imageUrl: null,
+      imageCaption: caption || 'Imagem do Notion (cole o print ou envie o arquivo)',
+      children: [],
+    };
+  }
+
+  const children: ParsedBlockNode[] = [];
+  for (const cid of childIds) {
+    const childVal = blockMap.get(cid);
+    if (childVal?.type === 'column_list' || childVal?.type === 'column') {
+      const grandIds = Array.isArray(childVal.content)
+        ? childVal.content.filter((g): g is string => typeof g === 'string')
+        : [];
+      for (const gid of grandIds) {
+        const gNode = buildNodeFromNotionId(gid, blockMap, visited, stats);
+        if (gNode) children.push(gNode);
+      }
+      continue;
+    }
+    const cNode = buildNodeFromNotionId(cid, blockMap, visited, stats);
+    if (cNode) children.push(cNode);
+  }
+
+  let title = convertNotionRichText(value.properties?.title).trim();
+  if (rawType === 'to_do') {
+    const checkedRaw = value.properties?.checked;
+    const isChecked =
+      Array.isArray(checkedRaw) &&
+      Array.isArray(checkedRaw[0]) &&
+      checkedRaw[0][0] === 'Yes';
+    title = `${isChecked ? '✅ ' : '☐ '}${title}`.trim();
+  }
+  if (rawType === 'page' && typeof value.format?.page_icon === 'string') {
+    const icon = value.format.page_icon.trim();
+    if (icon && icon.length <= 4) {
+      title = `${icon} ${title}`.trim();
+    }
+  }
+  if (rawType === 'callout' && typeof value.format?.page_icon === 'string') {
+    const icon = value.format.page_icon.trim();
+    if (icon && icon.length <= 4) {
+      title = `${icon} ${title}`.trim();
+    }
+  }
+
+  let editorType = mapNotionTypeToEditorType(rawType);
+  // Se for heading toggleável (tem filhos no Notion), mantém como toggle para preservar a hierarquia
+  if (
+    children.length > 0 &&
+    (editorType === 'heading_1' || editorType === 'heading_2' || editorType === 'heading_3' || editorType === 'paragraph')
+  ) {
+    editorType = 'toggle';
+  }
+
+  if (!title && children.length === 0) return null;
+
+  return {
+    type: editorType,
+    content: title.slice(0, MAX_BLOCK_CONTENT_LENGTH),
+    isOpen: editorType === 'toggle' ? children.length > 0 : undefined,
+    children,
+  };
+}
+
+function parseNotionJsonPayload(rawJson: string): ClipboardParseResult | null {
+  if (!rawJson || rawJson.length > MAX_NOTION_JSON_LENGTH) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return null;
+  }
+
+  const blockMap = new Map<string, NotionBlockValue>();
+  const rootIds: string[] = [];
+
+  const registerSubtree = (subtreeObj: unknown) => {
+    if (!subtreeObj || typeof subtreeObj !== 'object') return;
+    const rec = subtreeObj as Record<string, unknown>;
+    if (rec.block && typeof rec.block === 'object') {
+      for (const [k, v] of Object.entries(rec.block as Record<string, unknown>)) {
+        const val = unwrapNotionBlockValue(v);
+        if (val) {
+          blockMap.set(val.id || k, val);
+        }
+      }
+    }
+  };
+
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const rootObj = parsed as Record<string, unknown>;
+    if (Array.isArray(rootObj.blocks)) {
+      for (const item of rootObj.blocks) {
+        if (!item || typeof item !== 'object') continue;
+        const entry = item as Record<string, unknown>;
+        if (entry.blockSubtree) {
+          registerSubtree(entry.blockSubtree);
+        }
+        if (typeof entry.blockId === 'string') {
+          rootIds.push(entry.blockId);
+        }
+        if (entry.recordMap && typeof entry.recordMap === 'object') {
+          registerSubtree(entry.recordMap);
+        }
+        const direct = unwrapNotionBlockValue(entry);
+        if (direct?.id) {
+          blockMap.set(direct.id, direct);
+          if (!rootIds.includes(direct.id)) rootIds.push(direct.id);
+        }
+      }
+    }
+    if (rootObj.recordMap && typeof rootObj.recordMap === 'object') {
+      registerSubtree(rootObj.recordMap);
+    }
+    if (Array.isArray(rootObj.blockIds)) {
+      for (const id of rootObj.blockIds) {
+        if (typeof id === 'string' && !rootIds.includes(id)) rootIds.push(id);
+      }
+    }
+  } else if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      const val = unwrapNotionBlockValue(item);
+      if (val?.id) {
+        blockMap.set(val.id, val);
+        rootIds.push(val.id);
+      }
+    }
+  }
+
+  if (blockMap.size === 0) return null;
+
+  // Se não vieram rootIds explícitos, descobre os nós que não são filhos de nenhum outro bloco do mapa
+  let targets = rootIds.filter((id) => blockMap.has(id));
+  if (targets.length === 0) {
+    const referenced = new Set<string>();
+    for (const val of blockMap.values()) {
+      if (Array.isArray(val.content)) {
+        for (const cid of val.content) {
+          if (typeof cid === 'string') referenced.add(cid);
+        }
+      }
+    }
+    targets = Array.from(blockMap.keys()).filter((id) => !referenced.has(id));
+  }
+
+  const stats: ParseStats = {
+    imageCount: 0,
+    hasExpiringNotionImage: false,
+    skippedUnsupportedImages: 0,
+  };
+  const visited = new Set<string>();
+  const nodes: ParsedBlockNode[] = [];
+
+  for (const id of targets) {
+    const node = buildNodeFromNotionId(id, blockMap, visited, stats);
+    if (node) nodes.push(node);
+  }
+
+  if (nodes.length === 0) return null;
+
+  return {
+    nodes,
+    imageCount: stats.imageCount,
+    hasExpiringNotionImage: stats.hasExpiringNotionImage,
+    skippedUnsupportedImages: stats.skippedUnsupportedImages,
+    source: 'notion-json',
+    detectedTypes: [],
+  };
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// 2. Parser de HTML (Exportação do Notion + Notion Web/Desktop + Docs/Web)
+// ──────────────────────────────────────────────────────────────────────────────
+
 function extractInlineMarkdown(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) {
     return (node.textContent ?? '').replace(/\u00a0/g, ' ');
@@ -43,35 +437,32 @@ function extractInlineMarkdown(node: Node): string {
   const tag = el.tagName.toLowerCase();
 
   if (tag === 'br') return '\n';
-  if (tag === 'img' || tag === 'figure' || tag === 'script' || tag === 'style') return '';
+  if (tag === 'img' || tag === 'figure' || tag === 'script' || tag === 'style' || tag === 'svg') {
+    return '';
+  }
 
-  // Evita puxar texto de blocos filhos aninhados quando estivermos lendo o título do pai
   if (
     tag === 'details' ||
     tag === 'ul' ||
     tag === 'ol' ||
-    tag === 'div' ||
     tag === 'blockquote' ||
     tag === 'pre'
   ) {
     return '';
   }
 
+  // Evita engolir blocos filhos do Notion marcados com data-block-id
+  if (tag === 'div' && el.hasAttribute('data-block-id')) {
+    return '';
+  }
+
   const inner = Array.from(el.childNodes).map(extractInlineMarkdown).join('');
   if (!inner) return '';
 
-  if (tag === 'strong' || tag === 'b') {
-    return `**${inner}**`;
-  }
-  if (tag === 'em' || tag === 'i') {
-    return `*${inner}*`;
-  }
-  if (tag === 's' || tag === 'del' || tag === 'strike') {
-    return `~~${inner}~~`;
-  }
-  if (tag === 'code') {
-    return inner.includes('`') ? inner : `\`${inner}\``;
-  }
+  if (tag === 'strong' || tag === 'b') return `**${inner}**`;
+  if (tag === 'em' || tag === 'i') return `*${inner}*`;
+  if (tag === 's' || tag === 'del' || tag === 'strike') return `~~${inner}~~`;
+  if (tag === 'code') return inner.includes('`') ? inner : `\`${inner}\``;
   if (tag === 'a') {
     const href = (el.getAttribute('href') ?? '').trim();
     if (/^https?:\/\//i.test(href)) {
@@ -79,14 +470,38 @@ function extractInlineMarkdown(node: Node): string {
     }
     return inner;
   }
+
   if (tag === 'span') {
-    const fw = el.style?.fontWeight ?? '';
-    const fs = el.style?.fontStyle ?? '';
-    const td = el.style?.textDecoration ?? '';
+    const styleAttr = (el.getAttribute('style') ?? '').toLowerCase();
+    const fw = (el.style?.fontWeight ?? '').toLowerCase();
+    const fs = (el.style?.fontStyle ?? '').toLowerCase();
+    const td = (el.style?.textDecoration ?? '').toLowerCase();
+    const ff = (el.style?.fontFamily ?? '').toLowerCase();
+
     let out = inner;
-    if (fw === 'bold' || fw === '600' || fw === '700') out = `**${out}**`;
-    if (fs === 'italic') out = `*${out}*`;
-    if (td.includes('line-through')) out = `~~${out}~~`;
+    if (
+      ff.includes('mono') ||
+      ff.includes('consolas') ||
+      ff.includes('courier') ||
+      styleAttr.includes('monospace')
+    ) {
+      if (!out.includes('`')) out = `\`${out}\``;
+    }
+    if (
+      fw === 'bold' ||
+      fw === '600' ||
+      fw === '700' ||
+      fw === '800' ||
+      /font-weight\s*:\s*(bold|600|700|800)/i.test(styleAttr)
+    ) {
+      out = `**${out}**`;
+    }
+    if (fs === 'italic' || /font-style\s*:\s*italic/i.test(styleAttr)) {
+      out = `*${out}*`;
+    }
+    if (td.includes('line-through') || /text-decoration[^;]*line-through/i.test(styleAttr)) {
+      out = `~~${out}~~`;
+    }
     return out;
   }
 
@@ -99,7 +514,8 @@ function getDirectInlineMarkdown(el: Element): string {
     if (child.nodeType === Node.TEXT_NODE) {
       parts.push((child.textContent ?? '').replace(/\u00a0/g, ' '));
     } else if (child.nodeType === Node.ELEMENT_NODE) {
-      const cTag = (child as HTMLElement).tagName.toLowerCase();
+      const cEl = child as HTMLElement;
+      const cTag = cEl.tagName.toLowerCase();
       if (
         cTag === 'details' ||
         cTag === 'ul' ||
@@ -107,7 +523,9 @@ function getDirectInlineMarkdown(el: Element): string {
         cTag === 'figure' ||
         cTag === 'img' ||
         cTag === 'blockquote' ||
-        cTag === 'pre'
+        cTag === 'pre' ||
+        cTag === 'svg' ||
+        cEl.hasAttribute('data-block-id')
       ) {
         continue;
       }
@@ -121,35 +539,117 @@ function getDirectInlineMarkdown(el: Element): string {
   return parts.join('').replace(/\s+/g, ' ').trim();
 }
 
-function parseImageElement(
-  img: HTMLImageElement,
-  caption?: string | null
-): { node: ParsedBlockNode | null; expiring: boolean } {
-  const rawSrc = (img.getAttribute('src') ?? '').trim();
-  if (!isSafeBlockImageUrl(rawSrc)) {
-    return { node: null, expiring: false };
-  }
-  const expiring = isLikelyExpiringNotionImageUrl(rawSrc);
-  const alt = caption ?? (img.getAttribute('alt') ?? '').trim();
-  return {
-    node: {
-      type: 'image',
-      content: '',
-      imageUrl: rawSrc,
-      imageCaption: alt && alt.toLowerCase() !== 'image' ? alt.slice(0, 300) : null,
-      children: [],
-    },
-    expiring,
-  };
+function detectNotionBlockClass(el: Element): BlockEditorBlockType | null {
+  const cls = (el.getAttribute('class') ?? '').toLowerCase();
+  if (!cls.includes('notion-')) return null;
+
+  if (cls.includes('notion-toggle-block')) return 'toggle';
+  if (cls.includes('notion-header-block')) return 'heading_1';
+  if (cls.includes('notion-sub_header-block')) return 'heading_2';
+  if (cls.includes('notion-sub_sub_header-block')) return 'heading_3';
+  if (cls.includes('notion-bulleted_list-block') || cls.includes('notion-to_do-block')) return 'bullet';
+  if (cls.includes('notion-numbered_list-block')) return 'numbered';
+  if (cls.includes('notion-callout-block') || cls.includes('notion-quote-block')) return 'callout';
+  if (cls.includes('notion-code-block')) return 'code';
+  if (cls.includes('notion-divider-block')) return 'divider';
+  if (cls.includes('notion-image-block')) return 'image';
+  if (cls.includes('notion-text-block')) return 'paragraph';
+  return null;
 }
 
-function parseHtmlElement(
+function parseImageElement(
+  img: HTMLImageElement,
+  stats: ParseStats,
+  caption?: string | null
+): ParsedBlockNode | null {
+  const rawSrc = (
+    img.getAttribute('src') ||
+    img.getAttribute('data-src') ||
+    img.getAttribute('data-lazy-src') ||
+    ''
+  ).trim();
+  const alt = caption ?? (img.getAttribute('alt') ?? '').trim();
+  return registerImageUrl(rawSrc, alt, stats);
+}
+
+function parseNotionDivBlock(
   el: Element,
-  stats: { imageCount: number; hasExpiringNotionImage: boolean }
+  notionType: BlockEditorBlockType,
+  stats: ParseStats
 ): ParsedBlockNode[] {
+  if (notionType === 'divider') {
+    return [{ type: 'divider', content: '', children: [] }];
+  }
+
+  if (notionType === 'image') {
+    const img = el.querySelector('img');
+    const caption = el.querySelector('figcaption')?.textContent?.trim() ?? null;
+    if (img) {
+      const node = parseImageElement(img, stats, caption);
+      if (node) return [node];
+    }
+    return [
+      {
+        type: 'image',
+        content: '',
+        imageUrl: null,
+        imageCaption: caption || 'Imagem do Notion (cole o print ou envie o arquivo)',
+        children: [],
+      },
+    ];
+  }
+
+  // Separa os blocos filhos com data-block-id (ou notion-*-block) do texto próprio deste bloco
+  const nestedBlockEls = Array.from(el.querySelectorAll(':scope [data-block-id], :scope .notion-selectable')).filter(
+    (candidate) => {
+      if (candidate === el) return false;
+      // Mantém apenas os filhos diretos deste bloco
+      let parent = candidate.parentElement;
+      while (parent && parent !== el) {
+        if (parent.hasAttribute('data-block-id') || parent.classList.contains('notion-selectable')) {
+          return false;
+        }
+        parent = parent.parentElement;
+      }
+      return true;
+    }
+  );
+
+  const children: ParsedBlockNode[] = [];
+  for (const childEl of nestedBlockEls) {
+    children.push(...parseHtmlElement(childEl, stats));
+  }
+
+  // Extrai o texto próprio ignorando os sub-blocos
+  const clone = el.cloneNode(true) as Element;
+  for (const nested of Array.from(clone.querySelectorAll('[data-block-id], .notion-selectable'))) {
+    nested.remove();
+  }
+  const ownText =
+    notionType === 'code'
+      ? (clone.textContent ?? '').replace(/\r\n/g, '\n').trimEnd()
+      : Array.from(clone.childNodes)
+          .map(extractInlineMarkdown)
+          .join('')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+  if (!ownText && children.length === 0) return [];
+
+  return [
+    {
+      type: notionType,
+      content: ownText.slice(0, MAX_BLOCK_CONTENT_LENGTH),
+      isOpen: notionType === 'toggle' ? children.length > 0 : undefined,
+      children,
+    },
+  ];
+}
+
+function parseHtmlElement(el: Element, stats: ParseStats): ParsedBlockNode[] {
   const tag = el.tagName.toLowerCase();
 
-  if (tag === 'script' || tag === 'style' || tag === 'meta' || tag === 'link') {
+  if (tag === 'script' || tag === 'style' || tag === 'meta' || tag === 'link' || tag === 'svg') {
     return [];
   }
 
@@ -158,23 +658,25 @@ function parseHtmlElement(
   }
 
   if (tag === 'img') {
-    const { node, expiring } = parseImageElement(el as HTMLImageElement);
-    if (!node) return [];
-    stats.imageCount += 1;
-    if (expiring) stats.hasExpiringNotionImage = true;
-    return [node];
+    const node = parseImageElement(el as HTMLImageElement, stats);
+    return node ? [node] : [];
   }
 
   if (tag === 'figure') {
     const img = el.querySelector('img');
     if (img) {
       const caption = el.querySelector('figcaption')?.textContent?.trim() ?? null;
-      const { node, expiring } = parseImageElement(img, caption);
-      if (node) {
-        stats.imageCount += 1;
-        if (expiring) stats.hasExpiringNotionImage = true;
-        return [node];
-      }
+      const node = parseImageElement(img, stats, caption);
+      if (node) return [node];
+      return [
+        {
+          type: 'image',
+          content: '',
+          imageUrl: null,
+          imageCaption: caption || 'Imagem do Notion (cole o print ou envie o arquivo)',
+          children: [],
+        },
+      ];
     }
     return parseChildNodes(el, stats);
   }
@@ -182,7 +684,11 @@ function parseHtmlElement(
   if (tag === 'details') {
     const summary = el.querySelector(':scope > summary');
     const title = summary
-      ? Array.from(summary.childNodes).map(extractInlineMarkdown).join('').replace(/\s+/g, ' ').trim()
+      ? Array.from(summary.childNodes)
+          .map(extractInlineMarkdown)
+          .join('')
+          .replace(/\s+/g, ' ')
+          .trim()
       : '';
     const children: ParsedBlockNode[] = [];
     for (const child of Array.from(el.children)) {
@@ -202,7 +708,11 @@ function parseHtmlElement(
   if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
     const type: BlockEditorBlockType =
       tag === 'h1' ? 'heading_1' : tag === 'h2' ? 'heading_2' : 'heading_3';
-    const text = Array.from(el.childNodes).map(extractInlineMarkdown).join('').replace(/\s+/g, ' ').trim();
+    const text = Array.from(el.childNodes)
+      .map(extractInlineMarkdown)
+      .join('')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (!text) return [];
     return [{ type, content: text.slice(0, MAX_BLOCK_CONTENT_LENGTH), children: [] }];
   }
@@ -210,18 +720,12 @@ function parseHtmlElement(
   if (tag === 'pre') {
     const codeText = (el.textContent ?? '').replace(/\r\n/g, '\n').trimEnd();
     if (!codeText) return [];
-    return [
-      {
-        type: 'code',
-        content: codeText.slice(0, MAX_BLOCK_CONTENT_LENGTH),
-        children: [],
-      },
-    ];
+    return [{ type: 'code', content: codeText.slice(0, MAX_BLOCK_CONTENT_LENGTH), children: [] }];
   }
 
   if (tag === 'blockquote') {
     const text = Array.from(el.childNodes)
-      .map((c) => (c.nodeType === Node.ELEMENT_NODE && (c as Element).tagName.toLowerCase() === 'p' ? extractInlineMarkdown(c) : extractInlineMarkdown(c)))
+      .map(extractInlineMarkdown)
       .join(' ')
       .replace(/\s+/g, ' ')
       .trim();
@@ -229,13 +733,7 @@ function parseHtmlElement(
       c.tagName.toLowerCase() === 'p' ? [] : parseHtmlElement(c, stats)
     );
     if (!text && childNodes.length === 0) return [];
-    return [
-      {
-        type: 'callout',
-        content: text.slice(0, MAX_BLOCK_CONTENT_LENGTH),
-        children: childNodes,
-      },
-    ];
+    return [{ type: 'callout', content: text.slice(0, MAX_BLOCK_CONTENT_LENGTH), children: childNodes }];
   }
 
   if (tag === 'ul' || tag === 'ol') {
@@ -249,11 +747,9 @@ function parseHtmlElement(
         continue;
       }
 
-      // Notion costuma embrulhar toggles como <ul class="toggle"><li><details>...</details></li></ul>
       const nestedDetails = child.querySelector(':scope > details');
       if (nestedDetails) {
-        const parsed = parseHtmlElement(nestedDetails, stats);
-        out.push(...parsed);
+        out.push(...parseHtmlElement(nestedDetails, stats));
         continue;
       }
 
@@ -268,27 +764,20 @@ function parseHtmlElement(
           gTag === 'figure' ||
           gTag === 'img' ||
           gTag === 'blockquote' ||
-          gTag === 'pre'
+          gTag === 'pre' ||
+          gTag === 'div'
         ) {
           children.push(...parseHtmlElement(grand, stats));
-        } else if (gTag === 'div') {
-          const inner = parseHtmlElement(grand, stats);
-          children.push(...inner);
         }
       }
 
       if (!text && children.length === 0) continue;
 
-      const nodeType: BlockEditorBlockType =
-        isToggleList || children.length > 0
-          ? isToggleList
-            ? 'toggle'
-            : isOrdered
-            ? 'numbered'
-            : 'bullet'
-          : isOrdered
-          ? 'numbered'
-          : 'bullet';
+      const nodeType: BlockEditorBlockType = isToggleList
+        ? 'toggle'
+        : isOrdered
+        ? 'numbered'
+        : 'bullet';
 
       out.push({
         type: nodeType,
@@ -302,28 +791,27 @@ function parseHtmlElement(
 
   if (tag === 'p') {
     const imgs = Array.from(el.querySelectorAll('img'));
-    const text = Array.from(el.childNodes).map(extractInlineMarkdown).join('').replace(/\r?\n/g, ' ').trim();
+    const text = Array.from(el.childNodes)
+      .map(extractInlineMarkdown)
+      .join('')
+      .replace(/\r?\n/g, ' ')
+      .trim();
     const out: ParsedBlockNode[] = [];
     if (text) {
-      out.push({
-        type: 'paragraph',
-        content: text.slice(0, MAX_BLOCK_CONTENT_LENGTH),
-        children: [],
-      });
+      out.push({ type: 'paragraph', content: text.slice(0, MAX_BLOCK_CONTENT_LENGTH), children: [] });
     }
     for (const img of imgs) {
-      const { node, expiring } = parseImageElement(img);
-      if (node) {
-        stats.imageCount += 1;
-        if (expiring) stats.hasExpiringNotionImage = true;
-        out.push(node);
-      }
+      const node = parseImageElement(img, stats);
+      if (node) out.push(node);
     }
     return out;
   }
 
   if (tag === 'div' || tag === 'section' || tag === 'article' || tag === 'main' || tag === 'body') {
-    // Notion às vezes coloca toggle como <div role="button"> + filhos, ou só agrupa blocos em <div>
+    const notionType = detectNotionBlockClass(el);
+    if (notionType) {
+      return parseNotionDivBlock(el, notionType, stats);
+    }
     const nested = parseChildNodes(el, stats);
     if (nested.length > 0) return nested;
     const text = getDirectInlineMarkdown(el);
@@ -333,14 +821,10 @@ function parseHtmlElement(
     return [];
   }
 
-  // Fallback para outros elementos
   return parseChildNodes(el, stats);
 }
 
-function parseChildNodes(
-  parent: Element,
-  stats: { imageCount: number; hasExpiringNotionImage: boolean }
-): ParsedBlockNode[] {
+function parseChildNodes(parent: Element, stats: ParseStats): ParsedBlockNode[] {
   const out: ParsedBlockNode[] = [];
   let inlineBuffer = '';
 
@@ -348,11 +832,7 @@ function parseChildNodes(
     const cleaned = inlineBuffer.replace(/\s+/g, ' ').trim();
     inlineBuffer = '';
     if (cleaned) {
-      out.push({
-        type: 'paragraph',
-        content: cleaned.slice(0, MAX_BLOCK_CONTENT_LENGTH),
-        children: [],
-      });
+      out.push({ type: 'paragraph', content: cleaned.slice(0, MAX_BLOCK_CONTENT_LENGTH), children: [] });
     }
   };
 
@@ -365,7 +845,7 @@ function parseChildNodes(
     const el = child as Element;
     const tag = el.tagName.toLowerCase();
     const isInline = ['strong', 'b', 'em', 'i', 's', 'del', 'strike', 'code', 'a', 'span', 'br'].includes(tag);
-    if (isInline && !el.querySelector('img, details, ul, ol, figure, div, p')) {
+    if (isInline && !el.querySelector('img, details, ul, ol, figure, div, p, [data-block-id]')) {
       inlineBuffer += extractInlineMarkdown(el);
       continue;
     }
@@ -377,12 +857,19 @@ function parseChildNodes(
   return out;
 }
 
-/** Parser de Markdown/texto identado (fallback quando o clipboard traz só text/plain). */
+// ──────────────────────────────────────────────────────────────────────────────
+// 3. Parser de Texto / Markdown identado (fallback universal)
+// ──────────────────────────────────────────────────────────────────────────────
+
 export function parsePlainTextToBlocks(rawText: string): ClipboardParseResult {
   const lines = rawText.replace(/\r\n/g, '\n').split('\n');
   const root: ParsedBlockNode[] = [];
   const stack: { indent: number; node: ParsedBlockNode }[] = [];
-  const stats = { imageCount: 0, hasExpiringNotionImage: false };
+  const stats: ParseStats = {
+    imageCount: 0,
+    hasExpiringNotionImage: false,
+    skippedUnsupportedImages: 0,
+  };
 
   for (const rawLine of lines) {
     if (!rawLine.trim()) continue;
@@ -394,15 +881,13 @@ export function parsePlainTextToBlocks(rawText: string): ClipboardParseResult {
 
     // Imagem em Markdown: ![legenda](url)
     const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
-    if (imgMatch && isSafeBlockImageUrl(imgMatch[2].trim())) {
-      const url = imgMatch[2].trim();
-      stats.imageCount += 1;
-      if (isLikelyExpiringNotionImageUrl(url)) stats.hasExpiringNotionImage = true;
-      node = {
+    if (imgMatch) {
+      const imgNode = registerImageUrl(imgMatch[2].trim(), imgMatch[1].trim(), stats);
+      node = imgNode ?? {
         type: 'image',
         content: '',
-        imageUrl: url,
-        imageCaption: imgMatch[1].trim() || null,
+        imageUrl: null,
+        imageCaption: imgMatch[1].trim() || 'Imagem do Notion (cole o print ou envie o arquivo)',
         children: [],
       };
     } else if (/^---+$/.test(trimmed)) {
@@ -415,10 +900,17 @@ export function parsePlainTextToBlocks(rawText: string): ClipboardParseResult {
       node = { type: 'heading_1', content: trimmed.slice(2).trim(), children: [] };
     } else if (trimmed.startsWith('> ')) {
       node = { type: 'callout', content: trimmed.slice(2).trim(), children: [] };
-    } else if (/^[-*•]\s+/.test(trimmed)) {
+    } else if (/^[-*•+]\s+\[([ xX])\]\s+/.test(trimmed)) {
+      const checked = /^[-*•+]\s+\[[xX]\]\s+/.test(trimmed);
       node = {
         type: 'bullet',
-        content: trimmed.replace(/^[-*•]\s+/, '').trim(),
+        content: `${checked ? '✅ ' : '☐ '}${trimmed.replace(/^[-*•+]\s+\[[ xX]\]\s+/, '').trim()}`,
+        children: [],
+      };
+    } else if (/^[-*•+]\s+/.test(trimmed)) {
+      node = {
+        type: 'bullet',
+        content: trimmed.replace(/^[-*•+]\s+/, '').trim(),
         children: [],
       };
     } else if (/^\d+\.\s+/.test(trimmed)) {
@@ -427,10 +919,10 @@ export function parsePlainTextToBlocks(rawText: string): ClipboardParseResult {
         content: trimmed.replace(/^\d+\.\s+/, '').trim(),
         children: [],
       };
-    } else if (/^[▸▾▶▼]\s+/.test(trimmed)) {
+    } else if (/^[▸▾▶▼]\s*/.test(trimmed)) {
       node = {
         type: 'toggle',
-        content: trimmed.replace(/^[▸▾▶▼]\s+/, '').trim(),
+        content: trimmed.replace(/^[▸▾▶▼]\s*/, '').trim(),
         isOpen: true,
         children: [],
       };
@@ -450,7 +942,6 @@ export function parsePlainTextToBlocks(rawText: string): ClipboardParseResult {
       root.push(node);
     } else {
       const parent = stack[stack.length - 1].node;
-      // No estilo Notion, qualquer item com filhos vira toggle (exceto listas explícitas)
       if (parent.type === 'paragraph') {
         parent.type = 'toggle';
         parent.isOpen = true;
@@ -464,63 +955,139 @@ export function parsePlainTextToBlocks(rawText: string): ClipboardParseResult {
     nodes: root,
     imageCount: stats.imageCount,
     hasExpiringNotionImage: stats.hasExpiringNotionImage,
+    skippedUnsupportedImages: stats.skippedUnsupportedImages,
     source: root.length > 0 ? 'markdown' : 'none',
+    detectedTypes: [],
   };
 }
 
-/** Decide se vale interceptar o paste como múltiplos blocos vindos do Notion/HTML/Markdown. */
+// ──────────────────────────────────────────────────────────────────────────────
+// 4. Entrypoints públicos
+// ──────────────────────────────────────────────────────────────────────────────
+
 export function parseNotionClipboardData(
   htmlData: string,
-  plainData: string
+  plainData: string,
+  options?: { notionJson?: string; allowSinglePlainParagraph?: boolean; detectedTypes?: string[] }
 ): ClipboardParseResult {
+  const detectedTypes = options?.detectedTypes ?? [];
+
+  // Estratégia A: JSON nativo do Notion (fidelidade máxima)
+  if (options?.notionJson) {
+    const notionRes = parseNotionJsonPayload(options.notionJson);
+    if (notionRes && notionRes.nodes.length > 0) {
+      return { ...notionRes, detectedTypes };
+    }
+  }
+
+  // Estratégia B: HTML rico (Notion Export, Notion Web/Desktop, Google Docs, Web)
   const hasHtml = Boolean(htmlData && htmlData.trim());
   const isRichHtml =
     hasHtml &&
-    (/<(details|summary|ul|ol|li|h1|h2|h3|figure|img|blockquote|pre|hr)\b/i.test(htmlData) ||
-      (htmlData.match(/<p\b/gi)?.length ?? 0) >= 2 ||
-      /<(strong|b|em|i|s|del|code|a)\b/i.test(htmlData));
+    (/<(details|summary|ul|ol|li|h1|h2|h3|h4|figure|img|blockquote|pre|hr|strong|b|em|i|s|del|code|a)\b/i.test(
+      htmlData
+    ) ||
+      /notion-|data-block-id|font-weight\s*:|font-style\s*:|text-decoration\s*:/i.test(htmlData) ||
+      (htmlData.match(/<(p|div)\b/gi)?.length ?? 0) >= 2);
 
   if (isRichHtml && typeof DOMParser !== 'undefined') {
     const parser = new DOMParser();
     const doc = parser.parseFromString(htmlData, 'text/html');
-    const stats = { imageCount: 0, hasExpiringNotionImage: false };
+    const stats: ParseStats = {
+      imageCount: 0,
+      hasExpiringNotionImage: false,
+      skippedUnsupportedImages: 0,
+    };
     const nodes = parseChildNodes(doc.body, stats);
 
-    // Se houver apenas 1 parágrafo simples sem imagem e sem filhos, deixa o textarea tratar se quiser
     const isSinglePlainText =
       nodes.length === 1 &&
       nodes[0].type === 'paragraph' &&
       nodes[0].children.length === 0 &&
       !/(\*\*|\*|~~|`|\[\S+\]\()/.test(nodes[0].content);
 
-    if (nodes.length > 0 && !isSinglePlainText) {
+    if (nodes.length > 0 && (!isSinglePlainText || options?.allowSinglePlainParagraph)) {
       return {
         nodes,
         imageCount: stats.imageCount,
         hasExpiringNotionImage: stats.hasExpiringNotionImage,
+        skippedUnsupportedImages: stats.skippedUnsupportedImages,
         source: 'html',
+        detectedTypes,
       };
     }
   }
 
-  // Fallback para texto multi-linha ou Markdown com indentação
-  if (plainData && (plainData.includes('\n') || /^(\s*[-*•#>▸▾▶▼]|\s*\d+\.|!\[)/m.test(plainData))) {
+  // Estratégia C: Markdown / Texto identado multi-linha
+  if (
+    plainData &&
+    (plainData.includes('\n') || /^(\s*[-*•+#>▸▾▶▼]|\s*\d+\.|!\[)/m.test(plainData))
+  ) {
     const md = parsePlainTextToBlocks(plainData);
     if (
       md.nodes.length > 1 ||
       (md.nodes.length === 1 &&
-        (md.nodes[0].type !== 'paragraph' || md.nodes[0].children.length > 0))
+        (md.nodes[0].type !== 'paragraph' ||
+          md.nodes[0].children.length > 0 ||
+          options?.allowSinglePlainParagraph))
     ) {
-      return md;
+      return { ...md, detectedTypes };
     }
+  }
+
+  // Estratégia D: Um único parágrafo simples (usado no paste global e no modal)
+  if (options?.allowSinglePlainParagraph && plainData && plainData.trim()) {
+    return {
+      nodes: [
+        {
+          type: 'paragraph',
+          content: plainData.trim().slice(0, MAX_BLOCK_CONTENT_LENGTH),
+          children: [],
+        },
+      ],
+      imageCount: 0,
+      hasExpiringNotionImage: false,
+      skippedUnsupportedImages: 0,
+      source: 'plain',
+      detectedTypes,
+    };
   }
 
   return {
     nodes: [],
     imageCount: 0,
     hasExpiringNotionImage: false,
+    skippedUnsupportedImages: 0,
     source: 'none',
+    detectedTypes,
   };
+}
+
+/** Lê todos os formatos disponíveis no DataTransfer de um evento de paste (incluindo JSON nativo do Notion). */
+export function parseNotionDataTransfer(
+  dt: DataTransfer,
+  options?: { allowSinglePlainParagraph?: boolean }
+): ClipboardParseResult {
+  const detectedTypes = Array.from(dt.types ?? []);
+  let notionJson = '';
+  for (const t of detectedTypes) {
+    if (/_notion-blocks/i.test(t) || /notion.*block/i.test(t)) {
+      const candidate = dt.getData(t);
+      if (candidate && candidate.trim().length > 2) {
+        notionJson = candidate;
+        break;
+      }
+    }
+  }
+
+  const htmlData = dt.getData('text/html') || '';
+  const plainData = dt.getData('text/plain') || '';
+
+  return parseNotionClipboardData(htmlData, plainData, {
+    notionJson,
+    allowSinglePlainParagraph: options?.allowSinglePlainParagraph,
+    detectedTypes,
+  });
 }
 
 /** Achata a árvore parseada em BlockEditorBlock[] prontos para inserir no editor e salvar no banco. */

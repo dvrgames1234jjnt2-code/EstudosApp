@@ -23,7 +23,7 @@ import BlockSlashMenu from './BlockSlashMenu';
 import BlockHandleMenu from './BlockHandleMenu';
 import InlineFormattedText, { hasInlineMarkdown } from './InlineFormattedText';
 import {
-  parseNotionClipboardData,
+  parseNotionDataTransfer,
   type ParsedBlockNode,
 } from '@/lib/notionClipboardParser';
 
@@ -142,6 +142,7 @@ export default function NotionBlockItem({
   const [urlDraft, setUrlDraft] = useState('');
   const [editingUrl, setEditingUrl] = useState(false);
   const [isFileHover, setIsFileHover] = useState(false);
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
   const children = childrenMap.get(block.id) ?? [];
   const hasChildren = children.length > 0;
@@ -270,7 +271,7 @@ export default function NotionBlockItem({
     }
   };
 
-  const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+  const handlePaste = async (e: React.ClipboardEvent<HTMLElement>) => {
     const dt = e.clipboardData;
     if (!dt) return;
 
@@ -305,10 +306,8 @@ export default function NotionBlockItem({
       return;
     }
 
-    // 2. Blocos ricos do Notion (HTML com toggles, listas, títulos, imagens, formatação) ou Markdown multi-linha
-    const htmlData = dt.getData('text/html') || '';
-    const plainData = dt.getData('text/plain') || '';
-    const parsed = parseNotionClipboardData(htmlData, plainData);
+    // 2. Blocos ricos do Notion (JSON nativo, HTML ou Markdown multi-linha)
+    const parsed = parseNotionDataTransfer(dt);
 
     if (parsed.nodes.length > 0) {
       e.preventDefault();
@@ -634,7 +633,7 @@ export default function NotionBlockItem({
             </div>
           ) : block.type === 'image' ? (
             <div className="py-1.5 space-y-2">
-              {validImageUrl && !editingUrl ? (
+              {validImageUrl && !editingUrl && failedImageUrl !== validImageUrl ? (
                 <div
                   className="group/img relative inline-block max-w-full rounded-md overflow-hidden border border-white/10 bg-white"
                   style={{ width: `${imgWidth}%` }}
@@ -643,6 +642,8 @@ export default function NotionBlockItem({
                   <img
                     src={validImageUrl}
                     alt={block.imageCaption || 'Imagem da questão'}
+                    referrerPolicy="no-referrer"
+                    onError={() => setFailedImageUrl(validImageUrl)}
                     onClick={() => onPreviewImage(validImageUrl, block.imageCaption)}
                     className="block w-full h-auto cursor-zoom-in"
                   />
@@ -695,7 +696,11 @@ export default function NotionBlockItem({
                 <div className="rounded-lg border border-dashed border-white/15 bg-[#202020] p-3.5 space-y-2.5 max-w-xl">
                   <div className="flex items-center gap-2 text-xs text-[#b5b4b0]">
                     <ImageIcon className="w-4 h-4 text-[#9b9a97]" />
-                    <span>Adicione uma imagem (PNG, JPG, WebP, GIF até ~2 MB)</span>
+                    <span>
+                      {failedImageUrl === validImageUrl && validImageUrl
+                        ? 'O link desta imagem do Notion expirou ou foi bloqueado. Envie o arquivo ou cole o print (Ctrl+V).'
+                        : 'Adicione uma imagem (PNG, JPG, WebP, GIF até ~2 MB)'}
+                    </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -795,6 +800,7 @@ export default function NotionBlockItem({
                   setIsEditingText(true);
                   window.requestAnimationFrame(() => inputRef.current?.focus());
                 }}
+                onPaste={handlePaste}
                 className={`w-full py-[1px] cursor-text whitespace-pre-wrap break-words ${typographyClass} ${textColorClass}`}
               >
                 <InlineFormattedText text={block.content} />

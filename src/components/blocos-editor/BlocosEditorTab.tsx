@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
   ChevronRight,
+  ClipboardPaste,
   Copy,
   Download,
   FilePlus2,
@@ -47,9 +48,11 @@ import {
   writeLocalBlockEditorSnapshot,
 } from '@/services/blocosEditorClient';
 import NotionBlockItem, { type DropPosition } from './NotionBlockItem';
+import NotionPasteModal from './NotionPasteModal';
 import {
   materializeParsedBlocks,
-  parseNotionClipboardData,
+  parseNotionDataTransfer,
+  type ClipboardParseResult,
   type ParsedBlockNode,
 } from '@/lib/notionClipboardParser';
 
@@ -158,6 +161,7 @@ export default function BlocosEditorTab() {
   const [previewImage, setPreviewImage] = useState<{ url: string; caption?: string | null } | null>(
     null
   );
+  const [pasteModalOpen, setPasteModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<HistorySnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<HistorySnapshot[]>([]);
@@ -259,13 +263,16 @@ export default function BlocosEditorTab() {
     }
     setSaveState('saving');
     try {
-      const res = await apiUpsertBlocks(batch);
-      if (res.missingTables) {
-        setMissingTables(true);
-        setSaveState('local');
-      } else {
-        setSaveState('saved');
+      const chunkSize = 200;
+      for (let i = 0; i < batch.length; i += chunkSize) {
+        const res = await apiUpsertBlocks(batch.slice(i, i + chunkSize));
+        if (res.missingTables) {
+          setMissingTables(true);
+          setSaveState('local');
+          return;
+        }
       }
+      setSaveState('saved');
     } catch (err) {
       setSaveState('error');
       showToast(err instanceof Error ? err.message : 'Erro ao salvar bloco.');
@@ -1103,10 +1110,65 @@ export default function BlocosEditorTab() {
     [activePageId, persistLocalMirror, pushHistory, queueBlocksSave, showToast]
   );
 
-  // Permite Ctrl+V direto na área da página mesmo sem nenhum bloco focado
+  const handleInsertIntoPageOrCreate = useCallback(
+    (result: ClipboardParseResult) => {
+      if (result.nodes.length === 0) return;
+
+      let targetPageId = activePageId;
+      let nextPages = pagesRef.current;
+      let createdPage: BlockEditorPage | null = null;
+
+      if (!targetPageId) {
+        const now = new Date().toISOString();
+        const firstHeading =
+          result.nodes[0].type !== 'image' && result.nodes[0].content.trim()
+            ? result.nodes[0].content.replace(/[#*_~`]/g, '').trim().slice(0, 60)
+            : 'Importado do Notion';
+        createdPage = {
+          id: makeBlockEditorId('bpg'),
+          title: firstHeading || 'Importado do Notion',
+          icon: '📝',
+          parentId: null,
+          sortOrder: pagesRef.current.length,
+          createdAt: now,
+          updatedAt: now,
+        };
+        targetPageId = createdPage.id;
+        nextPages = [...pagesRef.current, createdPage];
+        setPages(nextPages);
+        setActivePageId(targetPageId);
+        queuePageSave(createdPage, true);
+      }
+
+      if (createdPage) {
+        const newBlocks = materializeParsedBlocks(result.nodes, targetPageId, null, 0);
+        const nextBlocks = [...blocksRef.current, ...newBlocks];
+        setBlocks(nextBlocks);
+        persistLocalMirror(nextPages, nextBlocks);
+        queueBlocksSave(newBlocks, true);
+        if (result.hasExpiringNotionImage) {
+          showToast(
+            `Página criada com ${newBlocks.length} bloco(s). Imagens privadas do Notion podem expirar — para fixar, cole o print direto.`
+          );
+        } else {
+          showToast(`Página criada com ${newBlocks.length} bloco(s).`);
+        }
+        return;
+      }
+
+      handleInsertParsedNodes(result.nodes, {
+        parentId: null,
+        imageCount: result.imageCount,
+        hasExpiringNotionImage: result.hasExpiringNotionImage,
+      });
+    },
+    [activePageId, handleInsertParsedNodes, persistLocalMirror, queueBlocksSave, queuePageSave, showToast]
+  );
+
+  // Permite Ctrl+V direto na área da página mesmo sem nenhum bloco focado (ou sem página criada)
   useEffect(() => {
-    if (!activePageId) return;
     const onGlobalPaste = async (e: ClipboardEvent) => {
+      if (pasteModalOpen) return;
       const tag = (document.activeElement?.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || (document.activeElement as HTMLElement | null)?.isContentEditable) {
         return;
@@ -1123,41 +1185,34 @@ export default function BlocosEditorTab() {
         e.preventDefault();
         try {
           const urls = await Promise.all(imageFiles.map(readFileAsSafeImageDataUrl));
-          handleInsertParsedNodes(
-            urls.map((url) => ({
+          handleInsertIntoPageOrCreate({
+            nodes: urls.map((url) => ({
               type: 'image',
               content: '',
               imageUrl: url,
               children: [],
             })),
-            {
-              parentId: null,
-              imageCount: urls.length,
-              hasExpiringNotionImage: false,
-            }
-          );
+            imageCount: urls.length,
+            hasExpiringNotionImage: false,
+            skippedUnsupportedImages: 0,
+            source: 'html',
+            detectedTypes: Array.from(dt.types ?? []),
+          });
         } catch (err) {
           showToast(err instanceof Error ? err.message : 'Erro ao colar imagem.');
         }
         return;
       }
 
-      const parsed = parseNotionClipboardData(
-        dt.getData('text/html') || '',
-        dt.getData('text/plain') || ''
-      );
+      const parsed = parseNotionDataTransfer(dt, { allowSinglePlainParagraph: true });
       if (parsed.nodes.length > 0) {
         e.preventDefault();
-        handleInsertParsedNodes(parsed.nodes, {
-          parentId: null,
-          imageCount: parsed.imageCount,
-          hasExpiringNotionImage: parsed.hasExpiringNotionImage,
-        });
+        handleInsertIntoPageOrCreate(parsed);
       }
     };
     window.addEventListener('paste', onGlobalPaste);
     return () => window.removeEventListener('paste', onGlobalPaste);
-  }, [activePageId, handleInsertParsedNodes, showToast]);
+  }, [handleInsertIntoPageOrCreate, pasteModalOpen, showToast]);
 
   const handleRequestFileUploadForBlock = useCallback(
     (parentId: string | null, afterBlockId: string | null, replaceBlockId?: string) => {
@@ -1515,6 +1570,16 @@ export default function BlocosEditorTab() {
 
                 <button
                   type="button"
+                  title="Colar blocos direto do Notion com prévia"
+                  onClick={() => setPasteModalOpen(true)}
+                  className="px-2 py-1 rounded text-[11px] text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 transition inline-flex items-center gap-1 mr-1"
+                >
+                  <ClipboardPaste className="w-3 h-3" />
+                  <span className="hidden sm:inline">Colar do Notion</span>
+                </button>
+
+                <button
+                  type="button"
                   title="Expandir todos os toggles"
                   onClick={() => handleExpandAll(true)}
                   className="px-2 py-1 rounded text-[11px] text-[#9b9a97] hover:text-white hover:bg-white/[0.07] transition hidden md:inline-flex items-center gap-1"
@@ -1613,6 +1678,14 @@ export default function BlocosEditorTab() {
                 >
                   <Sparkles className="w-4 h-4" />
                   Criar com modelo de questões
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPasteModalOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-100 px-4 py-2 text-sm font-medium transition"
+                >
+                  <ClipboardPaste className="w-4 h-4" />
+                  Colar do Notion
                 </button>
                 <button
                   type="button"
@@ -1768,6 +1841,7 @@ export default function BlocosEditorTab() {
           <img
             src={previewImage.url}
             alt={previewImage.caption || 'Imagem ampliada'}
+            referrerPolicy="no-referrer"
             onClick={(e) => e.stopPropagation()}
             className="max-w-full max-h-[85vh] rounded-lg shadow-2xl bg-white"
           />
@@ -1776,6 +1850,14 @@ export default function BlocosEditorTab() {
           )}
         </div>
       )}
+
+      {/* Modal dedicado para colar blocos do Notion com prévia */}
+      <NotionPasteModal
+        open={pasteModalOpen}
+        hasActivePage={Boolean(activePageId)}
+        onClose={() => setPasteModalOpen(false)}
+        onInsert={handleInsertIntoPageOrCreate}
+      />
 
       {/* Toast sutil */}
       {toast && (
