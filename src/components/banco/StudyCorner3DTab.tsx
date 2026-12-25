@@ -190,29 +190,21 @@ export default function StudyCorner3DTab({ user, onRequireAuth }: StudyCorner3DT
           }
         }
 
-        const questionRootIds = Array.from(
-          new Set(allQuestions.map((q) => q.bloco_raiz_id).filter(Boolean))
-        );
-
-        const mergedCadernos = mergeCadernoSources({
-          dbRows: (blocksRes.data as StudyCornerBlock[]) ?? [],
-          detCacheEntries: (detRes.data ?? []) as Array<{ block_id?: string; data_json?: unknown; updated_at?: string }>,
-          remoteMetaMap,
-          questionRootIds,
-        }).map((b) => {
-          const clean = cleanCadernoId(b.block_id || b.id);
-          const meta = remoteMetaMap.get(clean);
-          return {
+        const dbCadernos = ((blocksRes.data as StudyCornerBlock[]) ?? [])
+          .map((b) => ({
             id: b.id,
             block_id: b.block_id,
-            nome: meta?.nome ?? b.nome,
-            descricao: meta ? meta.descricao : (b.descricao ?? null),
-            materia: meta ? meta.materia : (b.materia ?? null),
+            nome: b.nome,
+            descricao: b.descricao ?? null,
+            materia: b.materia ?? null,
             ordem: b.ordem ?? null,
-          } satisfies StudyCornerBlock;
-        });
+          } satisfies StudyCornerBlock))
+          .sort(
+            (a, b) =>
+              (a.ordem ?? Number.MAX_SAFE_INTEGER) - (b.ordem ?? Number.MAX_SAFE_INTEGER)
+          );
 
-        setBlocks(mergedCadernos);
+        setBlocks(dbCadernos);
         setQuestions(allQuestions);
       } catch (err) {
         console.error("Erro ao carregar dados do Cantinho 3D:", err);

@@ -6713,64 +6713,48 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
   const fetchBlocks = useCallback(async () => {
     setLoadingBlocks(true);
     try {
-      const remoteMetaMap = new Map<string, { nome?: string; materia?: string | null; descricao?: string | null }>();
-      const localSaved = readLocalBlocksFallback();
-      const deletedCleanIds = readDeletedCadernoIds();
-
-      let metaRows: any[] = [];
-      if (isSupabaseConfigured) {
-        try {
-          const { data } = await supabase
-            .from("notion_cache_blocos")
-            .select("block_id, data_json")
-            .like("block_id", "caderno_meta_%");
-          metaRows = data ?? [];
-        } catch {}
-      }
-      for (const row of metaRows) {
-        const clean = String((row as any).block_id || "").replace(/^caderno_meta_/, "").replace(/-/g, "").toLowerCase();
-        const payload = typeof (row as any).data_json === "string"
-          ? JSON.parse((row as any).data_json)
-          : (row as any).data_json;
-        if (clean && payload && typeof payload === "object") {
-          remoteMetaMap.set(clean, payload);
-        }
-      }
-
-      const [blocksResult, auxSources] = await Promise.all([
-        supabase
-          .from("notion_blocks")
-          .select("*")
-          .order("ordem", { ascending: true, nullsFirst: false })
-          .order("created_at", { ascending: false }),
-        fetchRecoveryAuxSources().catch(() => ({ detCacheEntries: [], questionRootIds: [] })),
-      ]);
-
-      const { data, error } = blocksResult;
+      const { data, error } = await supabase
+        .from("notion_blocks")
+        .select("*")
+        .order("ordem", { ascending: true, nullsFirst: false })
+        .order("created_at", { ascending: false });
 
       if (error && !isMissingSupabaseTableError(error)) {
         throw error;
       }
 
-      const mergedBase = mergeCadernoSources({
-        dbRows: !error && Array.isArray(data) ? data : [],
-        localFallbackRows: localSaved,
-        detCacheEntries: auxSources.detCacheEntries,
-        remoteMetaMap,
-        questionRootIds: auxSources.questionRootIds,
-        deletedCleanIds,
-      });
-
-      const merged = applyCadernoOverrides(mergedBase, remoteMetaMap);
-      writeLocalBlocksFallback(merged);
-      setBlocks(merged);
-    } catch (e: any) {
-      const recovered = applyCadernoOverrides(await recoverNotionBlocksFromCache().catch(() => []));
-      if (recovered.length > 0) {
-        setBlocks(recovered);
-      } else {
-        console.error(e?.message || e);
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.removeItem(LOCAL_NOTION_BLOCKS_KEY);
+          window.localStorage.removeItem(LOCAL_DELETED_CADERNOS_KEY);
+          window.localStorage.removeItem(LOCAL_CADERNO_OVERRIDES_KEY);
+        } catch {}
       }
+
+      if (error && isMissingSupabaseTableError(error)) {
+        setBlocks([]);
+        return;
+      }
+
+      const rows: NotionBlockRow[] = (Array.isArray(data) ? data : [])
+        .map((row: any) => ({
+          id: String(row.id),
+          block_id: String(row.block_id || row.id),
+          nome: String(row.nome || "Sem nome"),
+          descricao: row.descricao ?? undefined,
+          materia: row.materia ?? undefined,
+          ordem: typeof row.ordem === "number" ? row.ordem : undefined,
+          created_at: String(row.created_at || new Date().toISOString()),
+        }))
+        .sort(
+          (a, b) =>
+            (a.ordem ?? Number.MAX_SAFE_INTEGER) - (b.ordem ?? Number.MAX_SAFE_INTEGER) ||
+            String(b.created_at).localeCompare(String(a.created_at))
+        );
+
+      setBlocks(rows);
+    } catch (e: any) {
+      console.error(e?.message || e);
     } finally {
       setLoadingBlocks(false);
     }
@@ -6779,13 +6763,11 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
   const handleReorder = useCallback(async (newBlocks: NotionBlockRow[]) => {
     const updatedBlocks = newBlocks.map((b, index) => ({ ...b, ordem: index + 1 }));
     const reorderedIds = new Set(updatedBlocks.map(block => block.id));
-    setBlocks(prev => {
-      const merged = [...prev.filter(block => !reorderedIds.has(block.id)), ...updatedBlocks].sort(
+    setBlocks(prev =>
+      [...prev.filter(block => !reorderedIds.has(block.id)), ...updatedBlocks].sort(
         (a, b) => (a.ordem ?? Number.MAX_SAFE_INTEGER) - (b.ordem ?? Number.MAX_SAFE_INTEGER)
-      );
-      writeLocalBlocksFallback(merged);
-      return merged;
-    });
+      )
+    );
     try {
       const updates = updatedBlocks.map((b) =>
         supabase.from("notion_blocks").update({ ordem: b.ordem }).eq("id", b.id)
@@ -6794,16 +6776,14 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
       const anySuccess = results.some(r => r.status === "fulfilled" && !r.value.error);
       if (anySuccess) await fetchBlocks();
     } catch {
-      // fallback local já aplicado
+      await fetchBlocks();
     }
   }, [fetchBlocks]);
 
   const handleSingleOrdemChange = useCallback(async (blockId: string, newOrdem: number | null) => {
-    setBlocks(prev => {
-      const next = prev.map(b => b.id === blockId ? { ...b, ordem: newOrdem ?? undefined } : b);
-      writeLocalBlocksFallback(next);
-      return next;
-    });
+    setBlocks(prev =>
+      prev.map(b => b.id === blockId ? { ...b, ordem: newOrdem ?? undefined } : b)
+    );
     try {
       const { error } = await supabase
         .from("notion_blocks")
@@ -6811,7 +6791,7 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
         .eq("id", blockId);
       if (!error) await fetchBlocks();
     } catch {
-      // fallback local já aplicado
+      await fetchBlocks();
     }
   }, [fetchBlocks]);
 
@@ -7261,17 +7241,6 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
         ordem: newRow.ordem,
       });
       if (error) {
-        if (isMissingSupabaseTableError(error)) {
-          const next = [...blocks, newRow];
-          writeLocalBlocksFallback(next);
-          setBlocks(next);
-          if (isLocalNewBlock) {
-            await writeSupabaseCacheBlocks(notionId, []).catch(() => {});
-          }
-          clearNotionClientCache();
-          setFormId(""); setFormNome(""); setFormDesc(""); setFormMateria(""); setIsLocalNewBlock(false); setShowForm(false);
-          return;
-        }
         throw error;
       }
       if (isLocalNewBlock) {
@@ -7318,8 +7287,8 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
       descricao: trimmedDescricao,
     });
 
-    setBlocks(prev => {
-      const next = prev.map(b =>
+    setBlocks(prev =>
+      prev.map(b =>
         b.id === data.id ||
         extractNotionBlockId(b.block_id || b.id).replace(/-/g, "").toLowerCase() === cleanTarget
           ? {
@@ -7329,10 +7298,8 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
               descricao: trimmedDescricao,
             }
           : b
-      );
-      writeLocalBlocksFallback(next);
-      return next;
-    });
+      )
+    );
 
     if (!isSupabaseConfigured) {
       clearNotionClientCache(false);
@@ -7559,27 +7526,84 @@ export default function NotionQuestionTab({ user, onRequireAuth }: { user: any; 
 
   const handleDelete = async (id: string) => {
     if (!isAdmin) return;
-    if (!confirm("Remover?")) return;
+    if (!confirm("Remover permanentemente este caderno em todos os dispositivos?")) return;
     const targetBlock = blocks.find(b => b.id === id);
-    const cleanTarget = cleanCadernoId(targetBlock?.block_id || id);
-    if (cleanTarget) {
-      markCadernoDeleted(cleanTarget);
-      clearCadernoOverride(cleanTarget);
+    const rawBlockId = String(targetBlock?.block_id || id).trim();
+    const cleanTarget = cleanCadernoId(rawBlockId);
+    const canonicalTarget = cleanTarget ? formatCanonicalCadernoUuid(cleanTarget) : "";
+
+    // Encontra todas as linhas duplicadas com o mesmo block_id limpo para exclusão definitiva
+    const matchingRowIds = blocks
+      .filter((b) => {
+        if (b.id === id) return true;
+        if (!cleanTarget) return false;
+        return cleanCadernoId(b.block_id || b.id) === cleanTarget;
+      })
+      .map((b) => b.id);
+
+    const uniqueIds = Array.from(new Set([id, ...matchingRowIds]));
+
+    const { error } = await supabase
+      .from("notion_blocks")
+      .delete()
+      .in("id", uniqueIds);
+
+    if (error) {
+      setSaveErr(`Erro ao excluir no Supabase: ${error.message}`);
+      await fetchBlocks();
+      return;
     }
-    setBlocks(prev => {
-      const next = prev.filter(b => b.id !== id);
-      writeLocalBlocksFallback(next);
-      return next;
-    });
-    const { error } = await supabase.from("notion_blocks").delete().eq("id", id);
+
     if (cleanTarget && isSupabaseConfigured) {
+      const cacheKeys = Array.from(
+        new Set(
+          [
+            cleanTarget,
+            `caderno_meta_${cleanTarget}`,
+            `det_${cleanTarget}`,
+            `ids_${cleanTarget}`,
+            `qfull_${cleanTarget}`,
+            canonicalTarget,
+            canonicalTarget ? `caderno_meta_${canonicalTarget}` : "",
+            canonicalTarget ? `det_${canonicalTarget}` : "",
+            canonicalTarget ? `ids_${canonicalTarget}` : "",
+            canonicalTarget ? `qfull_${canonicalTarget}` : "",
+          ].filter(Boolean)
+        )
+      );
       await supabase
         .from("notion_cache_blocos")
         .delete()
-        .eq("block_id", `caderno_meta_${cleanTarget}`)
+        .in("block_id", cacheKeys)
         .then(() => {}, () => {});
     }
-    if (!error) await fetchBlocks();
+
+    if (typeof window !== "undefined") {
+      try {
+        clearCadernoOverride(cleanTarget);
+        window.localStorage.removeItem(LOCAL_NOTION_BLOCKS_KEY);
+        window.localStorage.removeItem(LOCAL_DELETED_CADERNOS_KEY);
+        window.localStorage.removeItem(LOCAL_CADERNO_OVERRIDES_KEY);
+        const matchNeedle = cleanTarget.toLowerCase();
+        if (matchNeedle) {
+          for (let i = window.localStorage.length - 1; i >= 0; i--) {
+            const k = window.localStorage.key(i);
+            if (k && k.startsWith("notion_c_") && k.toLowerCase().includes(matchNeedle)) {
+              window.localStorage.removeItem(k);
+            }
+          }
+          for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
+            const k = window.sessionStorage.key(i);
+            if (k && k.startsWith("notion_c_") && k.toLowerCase().includes(matchNeedle)) {
+              window.sessionStorage.removeItem(k);
+            }
+          }
+        }
+      } catch {}
+    }
+
+    setBlocks(prev => prev.filter(b => !uniqueIds.includes(b.id)));
+    await fetchBlocks();
   };
 
   const materiasDisponiveis = useMemo(() => {

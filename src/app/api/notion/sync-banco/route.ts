@@ -697,19 +697,11 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const allBlocos = mergeCadernoSources({
-    dbRows: !blocoError && Array.isArray(dbBlocos) ? dbBlocos : [],
-    detCacheEntries: Array.isArray(cacheRows) ? cacheRows : [],
-    remoteMetaMap,
-  }).map((b) => {
-    const clean = cleanCadernoId(b.block_id || b.id);
-    const meta = remoteMetaMap.get(clean);
-    return {
-      id: b.id,
-      block_id: b.block_id,
-      nome: meta?.nome ?? b.nome,
-    };
-  });
+  const allBlocos = (!blocoError && Array.isArray(dbBlocos) ? dbBlocos : []).map((b: any) => ({
+    id: String(b.id),
+    block_id: String(b.block_id || b.id),
+    nome: String(b.nome || `Caderno ${String(b.block_id || b.id).slice(0, 6)}`),
+  }));
 
   if (allBlocos.length === 0) {
     return NextResponse.json({ error: 'Nenhum caderno encontrado no banco.', detail: blocoError }, { status: 400 });
