@@ -509,6 +509,7 @@ interface DeckFolderCardsTreeProps {
   activeRoomFilter: CardMemoryFilterKey;
   searchQuery: string;
   hideEmpty?: boolean;
+  editMode?: boolean;
   onToggleDeckExpand: (deckId: string) => void;
   onExpandDeck: (deckId: string) => void;
   onToggleCardBack: (cardId: string) => void;
@@ -552,6 +553,7 @@ export default function DeckFolderCardsTree({
   activeRoomFilter,
   searchQuery,
   hideEmpty = false,
+  editMode = false,
   onToggleDeckExpand,
   onExpandDeck,
   onToggleCardBack,
@@ -838,21 +840,23 @@ export default function DeckFolderCardsTree({
       <div key={node.deck.id} className="relative">
         {/* Linha estilo Toggle do Editor de Blocos + 5 Quartos do Hotel */}
         <div
-          className={`group/deck flex flex-wrap md:flex-nowrap items-center justify-between gap-2 rounded-md py-1.5 px-1.5 transition-colors ${
+          className={`group/deck flex flex-wrap md:flex-nowrap items-center justify-between gap-2 rounded-md py-1 px-1 transition-colors ${
             depth === 0 ? 'hover:bg-white/[0.035]' : 'hover:bg-white/[0.03]'
           }`}
         >
-          {/* Lado esquerdo: + rápido, chevron, ícone de pasta, nome editável */}
+          {/* Lado esquerdo: + rápido (só Editar), chevron, ícone de pasta, nome */}
           <div className="flex items-center gap-1 min-w-0 flex-1">
-            <button
-              type="button"
-              title="Adicionar flashcard neste deck"
-              aria-label={`Adicionar flashcard em ${node.deck.name}`}
-              onClick={() => openInlineCardCreator(node.deck.id, null)}
-              className="w-5 h-5 rounded flex items-center justify-center text-[#7c7b77] hover:text-[#e8e8e6] hover:bg-white/10 opacity-0 group-hover/deck:opacity-100 focus-visible:opacity-100 transition shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+            {editMode && (
+              <button
+                type="button"
+                title="Adicionar flashcard neste deck"
+                aria-label={`Adicionar flashcard em ${node.deck.name}`}
+                onClick={() => openInlineCardCreator(node.deck.id, null)}
+                className="w-5 h-5 rounded flex items-center justify-center text-[#7c7b77] hover:text-[#e8e8e6] hover:bg-white/10 opacity-0 group-hover/deck:opacity-100 focus-visible:opacity-100 transition shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            )}
 
             <button
               type="button"
@@ -887,7 +891,7 @@ export default function DeckFolderCardsTree({
               )}
             </button>
 
-            {isRenaming ? (
+            {editMode && isRenaming ? (
               <input
                 ref={renameInputRef}
                 type="text"
@@ -903,28 +907,33 @@ export default function DeckFolderCardsTree({
                   }
                 }}
                 onBlur={() => void commitRenameDeck(node.deck)}
-                className="flex-1 min-w-[120px] rounded bg-[#141414] border border-white/[0.18] px-2 py-0.5 text-[14.5px] font-medium text-[#f1f1ef] outline-none"
+                className="flex-1 min-w-[120px] rounded bg-[#141414] border border-white/[0.18] px-2 py-0.5 text-[14px] font-medium text-[#f1f1ef] outline-none"
               />
             ) : (
               <div className="flex items-baseline gap-2 min-w-0 flex-1">
                 <span
                   onClick={() => onToggleDeckExpand(node.deck.id)}
                   onDoubleClick={(e) => {
+                    if (!editMode) return;
                     e.stopPropagation();
                     setRenameDraft(node.deck.name);
                     setRenamingDeckId(node.deck.id);
                   }}
-                  title="Clique para abrir/fechar · Duplo clique para renomear"
+                  title={
+                    editMode
+                      ? 'Clique para abrir/fechar · Duplo clique para renomear'
+                      : 'Clique para abrir/fechar'
+                  }
                   className={`truncate cursor-pointer ${
                     depth === 0
-                      ? 'text-[15px] font-semibold text-[#f1f1ef]'
-                      : 'text-[14px] font-medium text-[#dcdbd6]'
+                      ? 'text-[14.5px] font-semibold text-[#f1f1ef]'
+                      : 'text-[13.5px] font-medium text-[#dcdbd6]'
                   }`}
                 >
                   {node.deck.name}
                 </span>
 
-                <span className="hidden sm:inline text-[11px] text-[#7c7b77] tabular-nums whitespace-nowrap shrink-0">
+                <span className="hidden sm:inline text-[10.5px] text-[#7c7b77] tabular-nums whitespace-nowrap shrink-0">
                   {counts.total} {counts.total === 1 ? 'card' : 'cards'}
                   {node.children.length > 0 && (
                     <>
@@ -939,34 +948,38 @@ export default function DeckFolderCardsTree({
           </div>
 
           {/* Lado direito: 5 Quartos do Hotel compactos + ações rápidas inline */}
-          <div className="flex items-center gap-2 shrink-0 pl-6 md:pl-0">
-            {/* Ações no hover: + subdeck · renomear · jogar · segurar p/ excluir */}
+          <div className="flex items-center gap-1.5 shrink-0 pl-5 md:pl-0">
+            {/* Ações no hover */}
             <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover/deck:opacity-100 md:focus-within:opacity-100 transition-opacity shrink-0">
-              <button
-                type="button"
-                title="Criar subdeck"
-                aria-label={`Criar subdeck em ${node.deck.name}`}
-                onClick={() => {
-                  onExpandDeck(node.deck.id);
-                  setCreatingSubdeckParentId(node.deck.id);
-                }}
-                className="w-6 h-6 rounded flex items-center justify-center text-[#9b9a97] hover:text-white hover:bg-white/10"
-              >
-                <FolderPlus className="w-3.5 h-3.5" />
-              </button>
+              {editMode && (
+                <>
+                  <button
+                    type="button"
+                    title="Criar subdeck"
+                    aria-label={`Criar subdeck em ${node.deck.name}`}
+                    onClick={() => {
+                      onExpandDeck(node.deck.id);
+                      setCreatingSubdeckParentId(node.deck.id);
+                    }}
+                    className="w-6 h-6 rounded flex items-center justify-center text-[#9b9a97] hover:text-white hover:bg-white/10"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5" />
+                  </button>
 
-              <button
-                type="button"
-                title="Renomear deck"
-                aria-label={`Renomear ${node.deck.name}`}
-                onClick={() => {
-                  setRenameDraft(node.deck.name);
-                  setRenamingDeckId(node.deck.id);
-                }}
-                className="w-6 h-6 rounded flex items-center justify-center text-[#9b9a97] hover:text-white hover:bg-white/10"
-              >
-                <Pencil className="w-3 h-3" />
-              </button>
+                  <button
+                    type="button"
+                    title="Renomear deck"
+                    aria-label={`Renomear ${node.deck.name}`}
+                    onClick={() => {
+                      setRenameDraft(node.deck.name);
+                      setRenamingDeckId(node.deck.id);
+                    }}
+                    className="w-6 h-6 rounded flex items-center justify-center text-[#9b9a97] hover:text-white hover:bg-white/10"
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"
@@ -979,11 +992,13 @@ export default function DeckFolderCardsTree({
                 <Play className="w-3 h-3" fill="currentColor" />
               </button>
 
-              <HoldToDeleteButton
-                ariaLabel={`Segure para excluir ${node.deck.name}`}
-                title="Segure para excluir (pede confirmação)"
-                onComplete={() => onRequestDeleteDeck(node.deck)}
-              />
+              {editMode && (
+                <HoldToDeleteButton
+                  ariaLabel={`Segure para excluir ${node.deck.name}`}
+                  title="Segure para excluir (pede confirmação)"
+                  onComplete={() => onRequestDeleteDeck(node.deck)}
+                />
+              )}
             </div>
 
             {/* 5 Mini-cenas dos Quartos do Hotel */}
@@ -1042,12 +1057,12 @@ export default function DeckFolderCardsTree({
 
         {/* Conteúdo expandido (indentado exatamente como um toggle no Editor de Blocos) */}
         {isExpanded && (
-          <div className="pl-5 sm:pl-6 ml-[20px] border-l border-white/[0.06] hover:border-white/[0.11] transition-colors mt-0.5 space-y-0.5 pb-1.5">
+          <div className="pl-4 sm:pl-5 ml-[14px] border-l border-white/[0.06] hover:border-white/[0.11] transition-colors mt-0.5 space-y-0.5 pb-1">
             {/* Subdecks recursivos */}
             {node.children.map((child) => renderDeckNode(child, depth + 1))}
 
             {/* Criador inline de subdeck dentro desta pasta */}
-            {creatingSubdeckParentId === node.deck.id && (
+            {editMode && creatingSubdeckParentId === node.deck.id && (
               <InlineDeckSubcreator
                 placeholder="Nome do subdeck..."
                 onSubmit={(name) => onInlineCreateDeck(name, node.deck.id)}
@@ -1055,22 +1070,29 @@ export default function DeckFolderCardsTree({
               />
             )}
 
-            {/* Flashcards próprios deste deck — com autonomia total inline */}
+            {/* Flashcards próprios deste deck — compactos no modo visualização, autonomia total no Editar */}
             {ownCards.length > 0 && (
-              <div className="space-y-0.5 pt-0.5">
+              <div className={editMode ? 'space-y-0.5 pt-0.5' : 'space-y-0'}>
                 {ownCards.map((card) => {
                   const sum =
                     memorySummaries?.[card.id] ??
                     buildMemorySummary(createInitialMemoryState(card.id));
 
                   const isAfterThis =
+                    editMode &&
                     cardCreator &&
                     cardCreator.deckId === node.deck.id &&
                     cardCreator.afterCardId === card.id;
 
                   return (
                     <React.Fragment key={card.id}>
-                      <div className="rounded-md bg-white/[0.015] border border-white/[0.04] hover:border-white/[0.08] transition-colors">
+                      <div
+                        className={
+                          editMode
+                            ? 'rounded-md bg-white/[0.015] border border-white/[0.045] hover:border-white/[0.09] transition-colors'
+                            : ''
+                        }
+                      >
                         <FlashcardInlineItem
                           card={card}
                           summary={sum}
@@ -1079,6 +1101,7 @@ export default function DeckFolderCardsTree({
                           isFromSubdeck={false}
                           allDeckNodes={allDeckNodes}
                           isBackOpen={openCardBackIds.has(card.id)}
+                          editMode={editMode}
                           autoEditSide={
                             autoEditCard?.id === card.id ? autoEditCard.side : null
                           }
@@ -1163,7 +1186,7 @@ export default function DeckFolderCardsTree({
             )}
 
             {/* Criador inline no final (ou início se vazio) */}
-            {creatorAtStartOrEnd && cardCreator && (
+            {editMode && creatorAtStartOrEnd && cardCreator && (
               <InlineCardCreatorBox
                 creator={cardCreator}
                 creating={creatingCard}
@@ -1180,42 +1203,44 @@ export default function DeckFolderCardsTree({
             {activeRoomFilter !== 'all' &&
               ownCards.length === 0 &&
               rawOwnCount > 0 && (
-                <p className="py-1 pl-2 text-[11.5px] text-[#6e6e6a]">
+                <p className="py-1 pl-2 text-[11px] text-[#6e6e6a]">
                   Nenhum flashcard deste deck neste quarto.
                 </p>
               )}
 
-            {/* Rodapé sutil fiel ao NotionBlockItem (+ Adicionar flashcard · + Colar do Notion · + Subdeck) */}
-            <div className="flex flex-wrap items-center gap-2 py-1 pl-2 text-xs text-[#6e6e6a]">
-              <button
-                type="button"
-                onClick={() => openInlineCardCreator(node.deck.id, null)}
-                className="hover:text-[#e8e8e6] transition whitespace-nowrap"
-              >
-                + Adicionar flashcard
-              </button>
-              <span className="text-[#4c4c49]" aria-hidden="true">
-                ·
-              </span>
-              <button
-                type="button"
-                onClick={() => onOpenPasteModal(node.deck.id)}
-                className="hover:text-[#e8e8e6] transition inline-flex items-center gap-1 whitespace-nowrap"
-              >
-                <ClipboardPaste size={11} />
-                <span>Colar do Notion</span>
-              </button>
-              <span className="text-[#4c4c49]" aria-hidden="true">
-                ·
-              </span>
-              <button
-                type="button"
-                onClick={() => setCreatingSubdeckParentId(node.deck.id)}
-                className="hover:text-[#e8e8e6] transition whitespace-nowrap"
-              >
-                + Subdeck
-              </button>
-            </div>
+            {/* Rodapé sutil fiel ao NotionBlockItem (somente no modo Editar) */}
+            {editMode && (
+              <div className="flex flex-wrap items-center gap-2 py-1 pl-2 text-xs text-[#6e6e6a]">
+                <button
+                  type="button"
+                  onClick={() => openInlineCardCreator(node.deck.id, null)}
+                  className="hover:text-[#e8e8e6] transition whitespace-nowrap"
+                >
+                  + Adicionar flashcard
+                </button>
+                <span className="text-[#4c4c49]" aria-hidden="true">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onOpenPasteModal(node.deck.id)}
+                  className="hover:text-[#e8e8e6] transition inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <ClipboardPaste size={11} />
+                  <span>Colar do Notion</span>
+                </button>
+                <span className="text-[#4c4c49]" aria-hidden="true">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCreatingSubdeckParentId(node.deck.id)}
+                  className="hover:text-[#e8e8e6] transition whitespace-nowrap"
+                >
+                  + Subdeck
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

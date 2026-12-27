@@ -59,6 +59,7 @@ interface DeckTreeSidebarProps {
   draggingDeckId: string | null;
   setDraggingDeckId: (id: string | null) => void;
   draggingCardIds: string[];
+  editMode?: boolean;
   onCollapseSidebar?: () => void;
   onCloseMobileDrawer?: () => void;
 }
@@ -162,6 +163,7 @@ interface TreeNodeProps {
   draggingCardIds: string[];
   openMenuId: string | null;
   setOpenMenuId: (id: string | null) => void;
+  editMode?: boolean;
   onCloseMobileDrawer?: () => void;
 }
 
@@ -194,6 +196,7 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
   draggingCardIds,
   openMenuId,
   setOpenMenuId,
+  editMode = false,
   onCloseMobileDrawer,
 }: TreeNodeProps) {
   const [dragState, setDragState] = useState<'none' | 'valid' | 'invalid'>('none');
@@ -260,7 +263,7 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
       <div
         role="button"
         tabIndex={0}
-        draggable={!isRenaming}
+        draggable={editMode && !isRenaming}
         aria-current={isSelected ? 'true' : undefined}
         aria-label={`${node.deck.name}, ${node.stats.totalCardsCount} ${
           node.stats.totalCardsCount === 1 ? 'carta' : 'cartas'
@@ -329,6 +332,7 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
           onCloseMobileDrawer?.();
         }}
         onDoubleClick={(e) => {
+          if (!editMode) return;
           e.stopPropagation();
           setRenameDraft(node.deck.name);
           onStartRename(node.deck.id);
@@ -404,19 +408,19 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
           </span>
         )}
 
-        {/* Contagem discreta (oculta no hover para liberar espaço às ações rápidas) */}
+        {/* Contagem discreta (oculta no hover somente no modo Editar) */}
         {!isRenaming && (
           <span
             className={`text-[10.5px] tabular-nums shrink-0 text-[#7c7b77] ${
-              isMenuOpen ? 'hidden' : 'group-hover:hidden'
+              editMode ? (isMenuOpen ? 'hidden' : 'group-hover:hidden') : ''
             }`}
           >
             {node.stats.totalCardsCount}
           </span>
         )}
 
-        {/* Ações inline iguais ao Editor de Blocos: + subdeck · renomear · segurar p/ excluir · ... */}
-        {!isRenaming && (
+        {/* Ações inline iguais ao Editor de Blocos (somente no modo Editar) */}
+        {editMode && !isRenaming && (
           <div
             className={`items-center gap-0.5 shrink-0 ${
               isMenuOpen ? 'flex' : 'hidden group-hover:flex'
@@ -603,6 +607,7 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
               draggingCardIds={draggingCardIds}
               openMenuId={openMenuId}
               setOpenMenuId={setOpenMenuId}
+              editMode={editMode}
               onCloseMobileDrawer={onCloseMobileDrawer}
             />
           ))}
@@ -640,6 +645,7 @@ export default function DeckTreeSidebar({
   draggingDeckId,
   setDraggingDeckId,
   draggingCardIds,
+  editMode = false,
   onCollapseSidebar,
   onCloseMobileDrawer,
 }: DeckTreeSidebarProps) {
@@ -687,15 +693,17 @@ export default function DeckTreeSidebar({
           Flashcards
         </span>
         <div className="flex items-center gap-0.5 shrink-0">
-          <button
-            type="button"
-            title="Novo deck na raiz"
-            aria-label="Novo deck na raiz"
-            onClick={() => setCreatingParentId(null)}
-            className="w-6 h-6 rounded hover:bg-white/10 flex items-center justify-center text-[#9b9a97] hover:text-white transition"
-          >
-            <FolderPlus className="w-3.5 h-3.5" />
-          </button>
+          {editMode && (
+            <button
+              type="button"
+              title="Novo deck na raiz"
+              aria-label="Novo deck na raiz"
+              onClick={() => setCreatingParentId(null)}
+              className="w-6 h-6 rounded hover:bg-white/10 flex items-center justify-center text-[#9b9a97] hover:text-white transition"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             title={allExpanded ? 'Recolher tudo' : 'Expandir tudo'}
@@ -848,7 +856,7 @@ export default function DeckTreeSidebar({
             )}
 
             {/* Criador inline na raiz */}
-            {creatingParentId === null && (
+            {editMode && creatingParentId === null && (
               <InlineDeckInputRow
                 depth={0}
                 placeholder="Nome do deck..."
@@ -902,6 +910,7 @@ export default function DeckTreeSidebar({
                     draggingCardIds={draggingCardIds}
                     openMenuId={openMenuId}
                     setOpenMenuId={setOpenMenuId}
+                    editMode={editMode}
                     onCloseMobileDrawer={onCloseMobileDrawer}
                   />
                 ))}
@@ -911,35 +920,37 @@ export default function DeckTreeSidebar({
         )}
       </div>
 
-      {/* Rodapé fiel ao Editor de Blocos */}
-      <div className="border-t border-white/[0.07] p-2 space-y-1">
-        <button
-          type="button"
-          onClick={() => setCreatingParentId(null)}
-          className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-[#b4b4b0] hover:bg-white/[0.06] hover:text-white transition"
-        >
-          <FolderPlus className="w-3.5 h-3.5" />
-          Novo deck
-        </button>
-        <div className="flex items-center gap-1">
+      {/* Rodapé fiel ao Editor de Blocos (somente no modo Editar) */}
+      {editMode && (
+        <div className="border-t border-white/[0.07] p-2 space-y-1">
           <button
             type="button"
-            onClick={() => onExportBranch(null)}
-            className="flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#9b9a97] hover:bg-white/[0.06] hover:text-white transition"
+            onClick={() => setCreatingParentId(null)}
+            className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-[#b4b4b0] hover:bg-white/[0.06] hover:text-white transition"
           >
-            <Download className="w-3 h-3" />
-            Exportar
+            <FolderPlus className="w-3.5 h-3.5" />
+            Novo deck
           </button>
-          <button
-            type="button"
-            onClick={onOpenImportExport}
-            className="flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#9b9a97] hover:bg-white/[0.06] hover:text-white transition"
-          >
-            <Upload className="w-3 h-3" />
-            Importar
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onExportBranch(null)}
+              className="flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#9b9a97] hover:bg-white/[0.06] hover:text-white transition"
+            >
+              <Download className="w-3 h-3" />
+              Exportar
+            </button>
+            <button
+              type="button"
+              onClick={onOpenImportExport}
+              className="flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#9b9a97] hover:bg-white/[0.06] hover:text-white transition"
+            >
+              <Upload className="w-3 h-3" />
+              Importar
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </aside>
   );
 }

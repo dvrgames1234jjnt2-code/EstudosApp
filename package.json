@@ -36,5 +36,8 @@
     "pdfreader": "^3.0.8",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "radix-ui": "1.4.3"
   }
 }

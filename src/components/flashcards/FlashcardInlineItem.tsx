@@ -298,6 +298,7 @@ interface FlashcardInlineItemProps {
   isFromSubdeck: boolean;
   allDeckNodes: DeckTreeNode[];
   isBackOpen: boolean;
+  editMode?: boolean;
   autoEditSide?: 'front' | 'back' | null;
   isDragging: boolean;
   dropPos: FlashcardDropPos | null;
@@ -333,6 +334,7 @@ export default function FlashcardInlineItem({
   isFromSubdeck,
   allDeckNodes,
   isBackOpen,
+  editMode = true,
   autoEditSide = null,
   isDragging,
   dropPos,
@@ -840,9 +842,9 @@ export default function FlashcardInlineItem({
 
   return (
     <div
-      draggable={editingSide === null && !menuOpen}
+      draggable={editMode && editingSide === null && !menuOpen}
       onDragStart={(e) => {
-        if (editingSide !== null) {
+        if (!editMode || editingSide !== null) {
           e.preventDefault();
           return;
         }
@@ -851,23 +853,25 @@ export default function FlashcardInlineItem({
         onDragStart();
       }}
       onDragOver={(e) => {
+        if (!editMode) return;
         e.preventDefault();
         const rect = e.currentTarget.getBoundingClientRect();
         const pos: FlashcardDropPos = e.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
         onDragOver(pos);
       }}
       onDrop={(e) => {
+        if (!editMode) return;
         e.preventDefault();
         const rect = e.currentTarget.getBoundingClientRect();
         const pos: FlashcardDropPos = e.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
         onDrop(pos);
       }}
       onDragEnd={onDragEnd}
-      className={`group/card relative px-3 sm:px-4 py-2.5 transition-colors hover:bg-white/[0.025] ${
-        isDragging ? 'opacity-40' : ''
-      } ${dropPos === 'before' ? 'border-t-2 border-t-[#6E94BD]' : ''} ${
-        dropPos === 'after' ? 'border-b-2 border-b-[#6E94BD]' : ''
-      }`}
+      className={`group/card relative rounded-md transition-colors hover:bg-white/[0.04] ${
+        editMode ? 'px-2 py-1.5' : 'px-1.5 py-1'
+      } ${isDragging ? 'opacity-40' : ''} ${
+        dropPos === 'before' ? 'border-t-2 border-t-[#6E94BD]' : ''
+      } ${dropPos === 'after' ? 'border-b-2 border-b-[#6E94BD]' : ''}`}
     >
       <input
         ref={fileInputRef}
@@ -882,8 +886,9 @@ export default function FlashcardInlineItem({
       />
 
       <div className="flex items-start gap-1">
-        {/* Margem Notion: + e ⋮⋮ */}
-        <div className="flex items-center gap-0.5 pt-0.5 shrink-0 opacity-60 sm:opacity-0 sm:group-hover/card:opacity-100 focus-within:opacity-100 transition-opacity">
+        {/* Margem Notion: + e ⋮⋮ (somente no modo Editar) */}
+        {editMode && (
+          <div className="flex items-center gap-0.5 pt-0.5 shrink-0 opacity-60 sm:opacity-0 sm:group-hover/card:opacity-100 focus-within:opacity-100 transition-opacity">
           <button
             type="button"
             onClick={onInsertCardAfter}
@@ -1070,6 +1075,7 @@ export default function FlashcardInlineItem({
             )}
           </div>
         </div>
+        )}
 
         {/* Toggle do verso (▸) */}
         <button
@@ -1078,72 +1084,112 @@ export default function FlashcardInlineItem({
           aria-expanded={isBackOpen}
           title={isBackOpen ? 'Ocultar verso' : 'Abrir verso'}
           aria-label={isBackOpen ? 'Ocultar verso' : 'Abrir verso'}
-          className="mt-1 w-5 h-5 rounded hover:bg-white/[0.08] text-[#8D96A5] hover:text-white flex items-center justify-center shrink-0 transition-colors"
+          className="mt-[2px] w-4 h-4 rounded hover:bg-white/[0.08] text-[#8D96A5] hover:text-white flex items-center justify-center shrink-0 transition-colors"
         >
           <ChevronRight
-            size={14}
+            size={13}
             className={`transition-transform duration-150 ${isBackOpen ? 'rotate-90 text-[#CBD5E1]' : ''}`}
           />
         </button>
 
-        {/* Corpo principal: Frente + Verso expansível inline */}
-        <div className="min-w-0 flex-1 space-y-1.5">
-          {/* Frente */}
-          {editingSide === 'front' ? (
+        {/* Símbolo compacto de flashcard à frente do cartão */}
+        <button
+          type="button"
+          onClick={onToggleBack}
+          title={`Flashcard · ${stateMeta.label}`}
+          aria-label="Abrir ou fechar verso do flashcard"
+          className={`mt-[2px] mr-0.5 w-4 h-4 flex items-center justify-center shrink-0 ${stateMeta.colorCls} opacity-85 hover:opacity-100 transition-opacity`}
+        >
+          <svg
+            viewBox="0 0 16 16"
+            className="w-3.5 h-3.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="4.5" y="1.75" width="9.5" height="9" rx="1.6" opacity="0.45" />
+            <rect
+              x="2"
+              y="4.25"
+              width="9.5"
+              height="9"
+              rx="1.6"
+              fill="currentColor"
+              fillOpacity="0.14"
+            />
+            <line x1="4.25" y1="7.5" x2="9.25" y2="7.5" />
+            <line x1="4.25" y1="10" x2="7.5" y2="10" opacity="0.7" />
+          </svg>
+        </button>
+
+        {/* Corpo principal: Frente compacta em linha + metadados discretos à direita */}
+        <div className="min-w-0 flex-1 space-y-1">
+          {/* Frente + metadados na mesma linha */}
+          {editMode && editingSide === 'front' ? (
             renderInlineEditor('front')
           ) : (
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => startEditing('front')}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  startEditing('front');
+            <div className="flex items-start justify-between gap-2 min-w-0">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => (editMode ? startEditing('front') : onToggleBack())}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    if (editMode) startEditing('front');
+                    else onToggleBack();
+                  }
+                }}
+                title={
+                  editMode
+                    ? 'Clique para editar a Frente inline'
+                    : isBackOpen
+                    ? 'Clique para ocultar o verso'
+                    : 'Clique para ver o verso'
                 }
-              }}
-              title="Clique para editar a Frente inline"
-              className="rounded-md px-1.5 py-0.5 -mx-1.5 hover:bg-white/[0.04] cursor-text transition-colors text-[13.5px] font-medium text-[#F1F5F9] leading-snug"
-            >
-              <FlashcardRichRenderer
-                text={card.front}
-                content={card.front_content}
-                compact
-              />
+                className={`min-w-0 flex-1 rounded px-1 -mx-1 py-[1px] transition-colors text-[13px] font-medium text-[#E8E8E6] leading-snug ${
+                  editMode ? 'cursor-text hover:bg-white/[0.04]' : 'cursor-pointer'
+                }`}
+              >
+                <FlashcardRichRenderer
+                  text={card.front}
+                  content={card.front_content}
+                  compact
+                />
+              </div>
+
+              {/* Metadados compactos alinhados à direita (zero segunda linha) */}
+              <div className="flex items-center gap-1.5 text-[10.5px] text-[#7c7b77] tabular-nums whitespace-nowrap shrink-0 pt-[2px]">
+                {summary.estado_grave && (
+                  <span
+                    className="inline-flex items-center gap-0.5 text-[#CF969B] font-medium"
+                    title="Estado grave"
+                  >
+                    <AlertTriangle size={10} aria-hidden="true" />
+                    <span className="hidden sm:inline">Grave</span>
+                  </span>
+                )}
+                {isFromSubdeck && (
+                  <span className="hidden md:inline truncate max-w-[140px]" title={deckPath}>
+                    {deckName}
+                  </span>
+                )}
+                {totalImages > 0 && (
+                  <span className="hidden sm:inline">
+                    {totalImages} img
+                  </span>
+                )}
+                {summary.estado_memoria !== 'SEM_AVALIACAO' && (
+                  <span className={`font-medium ${stateMeta.colorCls}`}>
+                    {stateMeta.label}
+                  </span>
+                )}
+              </div>
             </div>
           )}
-
-          {/* Metadados quietos sem pílulas */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#848E9D] tabular-nums">
-            <span className={`font-medium ${stateMeta.colorCls}`}>
-              {stateMeta.label}
-            </span>
-            {summary.estado_grave && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 text-[#CF969B] font-medium whitespace-nowrap">
-                  <AlertTriangle size={10} aria-hidden="true" />
-                  Grave
-                </span>
-              </>
-            )}
-            {isFromSubdeck && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="truncate max-w-[200px]" title={deckPath}>
-                  {deckName}
-                </span>
-              </>
-            )}
-            {totalImages > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {totalImages} {totalImages === 1 ? 'imagem' : 'imagens'}
-                </span>
-              </>
-            )}
-          </div>
 
           {/* Prompt inline para adicionar imagem (disparado pelo comando /imagem) */}
           {imageUrlPromptSide && (
@@ -1205,47 +1251,53 @@ export default function FlashcardInlineItem({
 
           {/* Verso (toggle aberto) */}
           {isBackOpen && (
-            <div className="mt-2 pl-3 border-l border-white/[0.1] space-y-1.5">
-              <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#7D8696]">
-                <span>Verso</span>
-                {editingSide === null && (
-                  <div className="flex items-center gap-2 opacity-80">
-                    <button
-                      type="button"
-                      onClick={() => startEditing('back')}
-                      className="hover:text-[#EAECEF] transition-colors"
-                    >
-                      Editar inline
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        uploadTargetSideRef.current = 'back';
-                        fileInputRef.current?.click();
-                      }}
-                      className="hover:text-[#EAECEF] transition-colors"
-                    >
-                      + Imagem
-                    </button>
-                  </div>
-                )}
-              </div>
+            <div className="mt-1 pl-2.5 border-l border-white/[0.1] space-y-1">
+              {editMode && (
+                <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#7D8696]">
+                  <span>Verso</span>
+                  {editingSide === null && (
+                    <div className="flex items-center gap-2 opacity-80">
+                      <button
+                        type="button"
+                        onClick={() => startEditing('back')}
+                        className="hover:text-[#EAECEF] transition-colors"
+                      >
+                        Editar inline
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          uploadTargetSideRef.current = 'back';
+                          fileInputRef.current?.click();
+                        }}
+                        className="hover:text-[#EAECEF] transition-colors"
+                      >
+                        + Imagem
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
-              {editingSide === 'back' ? (
+              {editMode && editingSide === 'back' ? (
                 renderInlineEditor('back')
               ) : (
                 <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => startEditing('back')}
+                  role={editMode ? 'button' : undefined}
+                  tabIndex={editMode ? 0 : undefined}
+                  onClick={() => {
+                    if (editMode) startEditing('back');
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
+                    if (editMode && (e.key === 'Enter' || e.key === ' ')) {
                       e.preventDefault();
                       startEditing('back');
                     }
                   }}
-                  title="Clique para editar o Verso inline"
-                  className="rounded-md px-1.5 py-1 -mx-1.5 hover:bg-white/[0.04] cursor-text transition-colors text-[13px] text-[#C6CDD8] leading-relaxed"
+                  title={editMode ? 'Clique para editar o Verso inline' : undefined}
+                  className={`rounded px-1 py-0.5 -mx-1 transition-colors text-[12.5px] text-[#C6CDD8] leading-relaxed ${
+                    editMode ? 'hover:bg-white/[0.04] cursor-text' : ''
+                  }`}
                 >
                   <FlashcardRichRenderer
                     text={card.back}
@@ -1255,8 +1307,8 @@ export default function FlashcardInlineItem({
                 </div>
               )}
 
-              {renderImageStrip('front', frontImages)}
-              {renderImageStrip('back', backImages)}
+              {editMode && renderImageStrip('front', frontImages)}
+              {editMode && renderImageStrip('back', backImages)}
             </div>
           )}
 

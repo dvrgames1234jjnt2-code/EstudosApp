@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   AlertCircle,
+  Check,
   ChevronDown,
   ChevronRight,
   ClipboardPaste,
@@ -12,6 +13,7 @@ import {
   FolderPlus,
   Loader2,
   PanelLeftOpen,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -124,6 +126,7 @@ export default function FlashcardsView() {
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [editMode, setEditMode] = useState(false);
 
   const [overviewDeckFilter, setOverviewDeckFilter] = useState<string>('all');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => {
@@ -346,6 +349,16 @@ export default function FlashcardsView() {
   const handleSelectDeck = useCallback((deckId: string | null) => {
     setOverviewDeckFilter(deckId ?? 'all');
     setHeadingTitleDraft(null);
+  }, []);
+
+  const toggleEditMode = useCallback(() => {
+    setEditMode((prev) => {
+      if (prev) {
+        setCreatingRootInCenter(false);
+        setHeadingTitleDraft(null);
+      }
+      return !prev;
+    });
   }, []);
 
   const handleSelectSearchResult = useCallback(
@@ -726,6 +739,7 @@ export default function FlashcardsView() {
       const resolvedId =
         deckId ?? selectedDeckId ?? tree.roots[0]?.deck.id ?? null;
       if (!resolvedId) {
+        setEditMode(true);
         setCreatingRootInCenter(true);
         showToast('Crie um baralho primeiro para colar flashcards do Notion.');
         return;
@@ -980,6 +994,7 @@ export default function FlashcardsView() {
       {sidebarOpen && (
         <div className="hidden lg:flex shrink-0">
           <DeckTreeSidebar
+            editMode={editMode}
             roots={tree.roots}
             allDecks={decks}
             selectedDeckId={selectedDeckId}
@@ -1024,6 +1039,7 @@ export default function FlashcardsView() {
         >
           <div className="h-full flex" onClick={(e) => e.stopPropagation()}>
             <DeckTreeSidebar
+              editMode={editMode}
               roots={tree.roots}
               allDecks={decks}
               selectedDeckId={selectedDeckId}
@@ -1145,15 +1161,17 @@ export default function FlashcardsView() {
               )}
             </div>
 
-            <button
-              type="button"
-              title="Colar flashcards direto do Notion"
-              onClick={() => openPasteModalFor(selectedDeckId)}
-              className="px-2 py-1 rounded text-[11px] text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 transition inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-            >
-              <ClipboardPaste className="w-3 h-3" />
-              <span className="hidden sm:inline">Colar do Notion</span>
-            </button>
+            {editMode && (
+              <button
+                type="button"
+                title="Colar flashcards direto do Notion"
+                onClick={() => openPasteModalFor(selectedDeckId)}
+                className="px-2 py-1 rounded text-[11px] text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 transition inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+              >
+                <ClipboardPaste className="w-3 h-3" />
+                <span className="hidden sm:inline">Colar do Notion</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1177,6 +1195,25 @@ export default function FlashcardsView() {
 
             <button
               type="button"
+              onClick={toggleEditMode}
+              aria-pressed={editMode}
+              title={
+                editMode
+                  ? 'Concluir edição e voltar para visualização'
+                  : 'Ativar modo de edição (renomear, criar, mover e excluir)'
+              }
+              className={`px-2 py-1 rounded text-[11px] font-medium transition inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                editMode
+                  ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 hover:bg-emerald-500/30'
+                  : 'text-[#cfcec9] hover:text-white hover:bg-white/[0.08] border border-white/[0.1]'
+              }`}
+            >
+              {editMode ? <Check className="w-3 h-3" /> : <Pencil className="w-3 h-3" />}
+              <span>{editMode ? 'Concluir' : 'Editar'}</span>
+            </button>
+
+            <button
+              type="button"
               disabled={overviewScopedCards.length === 0}
               onClick={() =>
                 handleStartV2SessionIn3D(
@@ -1184,27 +1221,29 @@ export default function FlashcardsView() {
                   overviewDeckFilter === 'all' ? null : overviewDeckFilter
                 )
               }
-              className="ml-1 px-2.5 py-1 rounded bg-[#3A6491] hover:bg-[#4572A3] disabled:opacity-40 text-[11px] font-medium text-white inline-flex items-center gap-1 transition whitespace-nowrap shrink-0"
+              className="ml-0.5 px-2.5 py-1 rounded bg-[#3A6491] hover:bg-[#4572A3] disabled:opacity-40 text-[11px] font-medium text-white inline-flex items-center gap-1 transition whitespace-nowrap shrink-0"
             >
               <Play size={10} fill="currentColor" />
               <span className="tabular-nums">Jogar ({overviewScopedCards.length})</span>
             </button>
 
-            <span
-              className={`hidden sm:inline ml-1 px-1.5 py-0.5 text-[11px] whitespace-nowrap shrink-0 ${
-                saveState === 'saving'
-                  ? 'text-sky-300'
+            {editMode && (
+              <span
+                className={`hidden sm:inline ml-1 px-1.5 py-0.5 text-[11px] whitespace-nowrap shrink-0 ${
+                  saveState === 'saving'
+                    ? 'text-sky-300'
+                    : saveState === 'error'
+                    ? 'text-rose-300'
+                    : 'text-[#7c7b77]'
+                }`}
+              >
+                {saveState === 'saving'
+                  ? 'Salvando...'
                   : saveState === 'error'
-                  ? 'text-rose-300'
-                  : 'text-[#7c7b77]'
-              }`}
-            >
-              {saveState === 'saving'
-                ? 'Salvando...'
-                : saveState === 'error'
-                ? 'Erro'
-                : 'Salvo'}
-            </span>
+                  ? 'Erro'
+                  : 'Salvo'}
+              </span>
+            )}
           </div>
         </header>
 
@@ -1252,7 +1291,10 @@ export default function FlashcardsView() {
               <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => setCreatingRootInCenter(true)}
+                  onClick={() => {
+                    setEditMode(true);
+                    setCreatingRootInCenter(true);
+                  }}
                   className="inline-flex items-center gap-2 rounded-lg bg-white text-[#191919] hover:bg-[#e8e8e6] px-4 py-2 text-sm font-medium transition"
                 >
                   <Sparkles className="w-4 h-4" />
@@ -1270,7 +1312,7 @@ export default function FlashcardsView() {
                       className="w-7 h-7 text-[#d8be90] shrink-0"
                       strokeWidth={1.6}
                     />
-                    {activeDeckNode ? (
+                    {activeDeckNode && editMode ? (
                       <input
                         type="text"
                         value={headingTitleDraft ?? activeDeckNode.deck.name}
@@ -1299,12 +1341,12 @@ export default function FlashcardsView() {
                       />
                     ) : (
                       <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#f1f1ef] truncate">
-                        Todos os baralhos
+                        {activeDeckNode ? activeDeckNode.deck.name : 'Todos os baralhos'}
                       </h1>
                     )}
                   </div>
 
-                  {activeDeckNode && (
+                  {activeDeckNode && editMode && (
                     <div className="flex items-center gap-1.5 shrink-0">
                       <HoldToDeleteButton
                         variant="compact"
@@ -1423,6 +1465,7 @@ export default function FlashcardsView() {
 
               {/* Árvore expansível de Pastas + Quartos + Flashcards inline */}
               <DeckFolderCardsTree
+                editMode={editMode}
                 rootNodes={centerRootNodes}
                 allDeckNodes={allDeckNodesList}
                 allFlashcards={flashcards}
@@ -1454,7 +1497,7 @@ export default function FlashcardsView() {
               />
 
               {/* Criador inline de novo deck raiz no centro */}
-              {creatingRootInCenter && (
+              {editMode && creatingRootInCenter && (
                 <div className="flex items-center gap-2 rounded-md border border-[#6E94BD]/45 bg-[#222222] px-3 py-2 max-w-md">
                   <FolderPlus size={15} className="text-[#8EB0D3] shrink-0" />
                   <input
@@ -1498,22 +1541,26 @@ export default function FlashcardsView() {
 
               {/* Rodapé sutil fiel ao Editor de Blocos */}
               <div className="pt-4 flex flex-wrap items-center gap-2 text-xs text-[#7c7b77]">
-                <button
-                  type="button"
-                  onClick={() => setCreatingRootInCenter(true)}
-                  className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 hover:bg-white/[0.06] hover:text-[#e8e8e6] transition"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Novo deck
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openPasteModalFor(selectedDeckId)}
-                  className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 hover:bg-white/[0.06] hover:text-[#e8e8e6] transition"
-                >
-                  <ClipboardPaste className="w-3.5 h-3.5" />
-                  Colar do Notion
-                </button>
+                {editMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setCreatingRootInCenter(true)}
+                      className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 hover:bg-white/[0.06] hover:text-[#e8e8e6] transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Novo deck
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openPasteModalFor(selectedDeckId)}
+                      className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 hover:bg-white/[0.06] hover:text-[#e8e8e6] transition"
+                    >
+                      <ClipboardPaste className="w-3.5 h-3.5" />
+                      Colar do Notion
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => setHideEmpty((v) => !v)}
