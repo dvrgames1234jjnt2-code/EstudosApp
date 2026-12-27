@@ -1,9 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  ImageOff,
   Info,
   Lightbulb,
 } from 'lucide-react';
@@ -91,6 +92,60 @@ function renderRuns(runs: FlashcardTextRun[], keyPrefix: string) {
       </span>
     );
   });
+}
+
+function RichImageFigure({
+  url,
+  alt,
+  caption,
+  width,
+  compact,
+}: {
+  url: string;
+  alt: string;
+  caption?: string;
+  width?: 'sm' | 'md' | 'full';
+  compact: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const widthCls =
+    width === 'sm'
+      ? 'max-w-[200px]'
+      : width === 'md'
+      ? 'max-w-[340px]'
+      : 'max-w-full';
+
+  if (failed) {
+    return (
+      <figure className="mx-auto flex flex-col items-center gap-1 rounded-lg border border-dashed border-white/[0.14] bg-white/[0.025] px-4 py-3 text-center">
+        <ImageOff size={16} className="text-slate-500" />
+        <span className="text-[11px] text-slate-400">
+          Imagem indisponível. Cole um print (Ctrl+V) ou envie novamente.
+        </span>
+      </figure>
+    );
+  }
+
+  return (
+    <figure className="mx-auto flex flex-col items-center gap-1.5">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={url}
+        alt={alt}
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`${widthCls} ${
+          compact ? 'max-h-[140px]' : 'max-h-[280px]'
+        } w-auto rounded-lg border border-white/[0.1] object-contain bg-black/25`}
+      />
+      {caption && (
+        <figcaption className="text-[11px] text-slate-400 text-center">
+          {caption}
+        </figcaption>
+      )}
+    </figure>
+  );
 }
 
 function renderBlock(block: FlashcardContentBlock, idx: number, compact: boolean) {
@@ -188,29 +243,15 @@ function renderBlock(block: FlashcardContentBlock, idx: number, compact: boolean
       return <hr key={key} className="border-white/[0.09] my-1" />;
     case 'image': {
       if (!isSafeImageUrl(block.url)) return null;
-      const widthCls =
-        block.width === 'sm'
-          ? 'max-w-[200px]'
-          : block.width === 'md'
-          ? 'max-w-[340px]'
-          : 'max-w-full';
       return (
-        <figure key={key} className="mx-auto flex flex-col items-center gap-1.5">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={block.url}
-            alt={block.alt || block.caption || 'Imagem do flashcard'}
-            loading="lazy"
-            className={`${widthCls} ${
-              compact ? 'max-h-[120px]' : 'max-h-[280px]'
-            } w-auto rounded-lg border border-white/[0.1] object-contain bg-black/25`}
-          />
-          {block.caption && (
-            <figcaption className="text-[11px] text-slate-400 text-center">
-              {block.caption}
-            </figcaption>
-          )}
-        </figure>
+        <RichImageFigure
+          key={key}
+          url={block.url}
+          alt={block.alt || block.caption || 'Imagem do flashcard'}
+          caption={block.caption}
+          width={block.width}
+          compact={compact}
+        />
       );
     }
   }

@@ -495,6 +495,73 @@ export default function FlashcardsView() {
     }
   };
 
+  const handleInlineCreateCard = useCallback(
+    async (values: {
+      deck_id: string;
+      front: string;
+      back: string;
+      front_content?: FlashcardRecord['front_content'];
+      back_content?: FlashcardRecord['back_content'];
+      topic?: string | null;
+      classifications?: string[];
+    }): Promise<string> => {
+      setErrorBanner(null);
+      const res = await apiCreateCard(values);
+      setSnapshot(res.snapshot);
+      expandAncestorsOf(values.deck_id, res.snapshot.decks);
+      return res.createdId;
+    },
+    [expandAncestorsOf]
+  );
+
+  const handleInlineUpdateCard = useCallback(
+    async (
+      id: string,
+      patch: Partial<{
+        front: string;
+        back: string;
+        front_content: FlashcardRecord['front_content'];
+        back_content: FlashcardRecord['back_content'];
+      }>
+    ) => {
+      setErrorBanner(null);
+      const res = await apiUpdateCard({ id, ...patch });
+      setSnapshot(res.snapshot);
+    },
+    []
+  );
+
+  const handleInlineDuplicateCard = useCallback(
+    async (card: FlashcardRecord): Promise<string> => {
+      setErrorBanner(null);
+      const res = await apiCreateCard({
+        deck_id: card.deck_id,
+        front: card.front,
+        back: card.back,
+        front_content: card.front_content ?? null,
+        back_content: card.back_content ?? null,
+        topic: card.topic ?? null,
+        classifications: card.classifications ?? [],
+      });
+      setSnapshot(res.snapshot);
+      return res.createdId;
+    },
+    []
+  );
+
+  const handleInlineMoveCard = useCallback(
+    async (cardId: string, targetDeckId: string) => {
+      setErrorBanner(null);
+      const res = await apiMoveCards({
+        card_ids: [cardId],
+        target_deck_id: targetDeckId,
+      });
+      setSnapshot(res.snapshot);
+      expandAncestorsOf(targetDeckId, res.snapshot.decks);
+    },
+    [expandAncestorsOf]
+  );
+
   /* ── Estudo 3D ──────────────────────────────────────────── */
   const startStudy = useCallback(
     (
@@ -979,12 +1046,13 @@ export default function FlashcardsView() {
             memorySummaries={memoryBundle?.summaries}
             onClose={() => setCardsDrawer(null)}
             onCreateCard={(deckId) => setModal({ type: 'create-card', deckId })}
+            onInlineCreateCard={handleInlineCreateCard}
+            onInlineUpdateCard={handleInlineUpdateCard}
+            onInlineDuplicateCard={handleInlineDuplicateCard}
+            onInlineMoveCard={handleInlineMoveCard}
             onEditCard={(card) => setModal({ type: 'edit-card', card })}
             onPreviewCard={(card, deckPath) =>
               setModal({ type: 'preview-card', card, deckPath })
-            }
-            onMoveCard={(cardId) =>
-              setModal({ type: 'move-cards', cardIds: [cardId] })
             }
             onDeleteCard={handleDeleteCard}
             onStudyCards={(title, cards) => {
