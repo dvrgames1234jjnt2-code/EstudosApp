@@ -2,25 +2,26 @@
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   ChevronRight,
-  Folder,
-  FolderOpen,
-  MoreHorizontal,
-  Plus,
-  Search,
-  X,
   ChevronsDownUp,
   ChevronsUpDown,
-  Upload,
   Copy,
-  FolderInput,
-  Pencil,
-  Trash2,
-  Play,
-  ArrowUp,
-  ArrowDown,
   Download,
+  Folder,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
   LayoutGrid,
+  MoreHorizontal,
+  PanelLeftClose,
+  Pencil,
+  Play,
+  Plus,
+  Search,
+  Upload,
+  X,
 } from 'lucide-react';
 import {
   DeckRecord,
@@ -28,6 +29,7 @@ import {
   SearchResultItem,
 } from '@/types/flashcardTree';
 import { isDeckDescendantOrSelf } from '@/lib/flashcardTreeEngine';
+import HoldToDeleteButton from './HoldToDeleteButton';
 
 interface DeckTreeSidebarProps {
   roots: DeckTreeNode[];
@@ -43,8 +45,8 @@ interface DeckTreeSidebarProps {
   onToggleExpand: (deckId: string) => void;
   onExpandAll: () => void;
   onCollapseAll: () => void;
-  onCreateDeck: (parentId: string | null) => void;
-  onEditDeck: (deck: DeckRecord) => void;
+  onInlineCreateDeck: (name: string, parentId: string | null) => Promise<void>;
+  onInlineRenameDeck: (deckId: string, name: string) => Promise<void>;
   onDuplicateDeck: (deck: DeckRecord) => void;
   onMoveDeckModal: (deck: DeckRecord) => void;
   onDeleteDeckModal: (deck: DeckRecord) => void;
@@ -57,20 +59,96 @@ interface DeckTreeSidebarProps {
   draggingDeckId: string | null;
   setDraggingDeckId: (id: string | null) => void;
   draggingCardIds: string[];
+  onCollapseSidebar?: () => void;
   onCloseMobileDrawer?: () => void;
+}
+
+interface InlineDeckInputRowProps {
+  depth: number;
+  placeholder: string;
+  onSubmit: (name: string) => Promise<void>;
+  onCancel: () => void;
+}
+
+function InlineDeckInputRow({
+  depth,
+  placeholder,
+  onSubmit,
+  onCancel,
+}: InlineDeckInputRowProps) {
+  const [value, setValue] = useState('');
+  const [saving, setSaving] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => inputRef.current?.focus(), 20);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  const commit = async () => {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      onCancel();
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSubmit(trimmed);
+      onCancel();
+    } catch {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      style={{ paddingLeft: `${8 + depth * 14}px` }}
+      className="flex items-center gap-1.5 pr-1.5 py-1 rounded-md bg-white/[0.06]"
+    >
+      <span className="w-4 h-4 shrink-0" aria-hidden="true" />
+      <FolderPlus size={13} className="text-[#8EB0D3] shrink-0" />
+      <input
+        ref={inputRef}
+        type="text"
+        value={value}
+        disabled={saving}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            void commit();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            onCancel();
+          }
+        }}
+        onBlur={() => {
+          if (!value.trim()) onCancel();
+          else void commit();
+        }}
+        placeholder={placeholder}
+        className="flex-1 min-w-0 bg-transparent text-[13px] text-[#f1f1ef] placeholder:text-[#7c7b77] outline-none"
+      />
+    </div>
+  );
 }
 
 interface TreeNodeProps {
   node: DeckTreeNode;
+  depth: number;
   allDecks: DeckRecord[];
   siblingsCount: number;
   siblingIndex: number;
   selectedDeckId: string | null;
   expandedIds: Set<string>;
+  renamingDeckId: string | null;
+  creatingParentId: string | null | undefined;
+  onStartRename: (deckId: string | null) => void;
+  onStartCreateSubdeck: (parentId: string | null | undefined) => void;
   onSelectDeck: (deckId: string | null) => void;
   onToggleExpand: (deckId: string) => void;
-  onCreateDeck: (parentId: string | null) => void;
-  onEditDeck: (deck: DeckRecord) => void;
+  onInlineCreateDeck: (name: string, parentId: string | null) => Promise<void>;
+  onInlineRenameDeck: (deckId: string, name: string) => Promise<void>;
   onDuplicateDeck: (deck: DeckRecord) => void;
   onMoveDeckModal: (deck: DeckRecord) => void;
   onDeleteDeckModal: (deck: DeckRecord) => void;
@@ -89,15 +167,20 @@ interface TreeNodeProps {
 
 const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
   node,
+  depth,
   allDecks,
   siblingsCount,
   siblingIndex,
   selectedDeckId,
   expandedIds,
+  renamingDeckId,
+  creatingParentId,
+  onStartRename,
+  onStartCreateSubdeck,
   onSelectDeck,
   onToggleExpand,
-  onCreateDeck,
-  onEditDeck,
+  onInlineCreateDeck,
+  onInlineRenameDeck,
   onDuplicateDeck,
   onMoveDeckModal,
   onDeleteDeckModal,
@@ -114,10 +197,24 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
   onCloseMobileDrawer,
 }: TreeNodeProps) {
   const [dragState, setDragState] = useState<'none' | 'valid' | 'invalid'>('none');
+  const [renameDraft, setRenameDraft] = useState(node.deck.name);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+
   const isSelected = selectedDeckId === node.deck.id;
   const isExpanded = expandedIds.has(node.deck.id);
   const hasChildren = node.children.length > 0;
   const isMenuOpen = openMenuId === node.deck.id;
+  const isRenaming = renamingDeckId === node.deck.id;
+  const isCreatingChildHere = creatingParentId === node.deck.id;
+
+  useEffect(() => {
+    if (!isRenaming) return;
+    const t = window.setTimeout(() => {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    }, 15);
+    return () => window.clearTimeout(t);
+  }, [isRenaming]);
 
   const canAcceptDrop = useMemo(() => {
     if (draggingCardIds.length > 0) return true;
@@ -127,7 +224,15 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
     return true;
   }, [allDecks, draggingCardIds.length, draggingDeckId, node.deck.id]);
 
+  const commitRename = async () => {
+    const trimmed = renameDraft.trim();
+    onStartRename(null);
+    if (!trimmed || trimmed === node.deck.name) return;
+    await onInlineRenameDeck(node.deck.id, trimmed);
+  };
+
   const handleRowKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (isRenaming) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       onSelectDeck(node.deck.id);
@@ -138,17 +243,29 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
     } else if (e.key === 'ArrowLeft' && hasChildren && isExpanded) {
       e.preventDefault();
       onToggleExpand(node.deck.id);
+    } else if (e.key === 'F2') {
+      e.preventDefault();
+      setRenameDraft(node.deck.name);
+      onStartRename(node.deck.id);
     }
   };
 
   return (
-    <div className="select-none" role="treeitem" aria-expanded={hasChildren ? isExpanded : undefined} aria-selected={isSelected}>
+    <div
+      className="select-none"
+      role="treeitem"
+      aria-expanded={hasChildren ? isExpanded : undefined}
+      aria-selected={isSelected}
+    >
       <div
         role="button"
         tabIndex={0}
-        draggable
+        draggable={!isRenaming}
         aria-current={isSelected ? 'true' : undefined}
-        aria-label={`${node.deck.name}, ${node.stats.totalCardsCount} ${node.stats.totalCardsCount === 1 ? 'carta' : 'cartas'}`}
+        aria-label={`${node.deck.name}, ${node.stats.totalCardsCount} ${
+          node.stats.totalCardsCount === 1 ? 'carta' : 'cartas'
+        }`}
+        style={{ paddingLeft: `${8 + depth * 14}px` }}
         onKeyDown={handleRowKeyDown}
         onDragStart={(e) => {
           e.stopPropagation();
@@ -162,7 +279,10 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
         }}
         onDragOver={(e) => {
           const types = e.dataTransfer.types;
-          if (!types.includes('application/x-deck-id') && !types.includes('application/x-card-ids')) {
+          if (
+            !types.includes('application/x-deck-id') &&
+            !types.includes('application/x-card-ids')
+          ) {
             return;
           }
           e.preventDefault();
@@ -204,20 +324,26 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
           }
         }}
         onClick={() => {
+          if (isRenaming) return;
           onSelectDeck(node.deck.id);
           onCloseMobileDrawer?.();
         }}
-        className={`group relative flex items-center gap-1.5 min-h-[36px] sm:min-h-[34px] rounded-lg px-1.5 py-1 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 ${
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          setRenameDraft(node.deck.name);
+          onStartRename(node.deck.id);
+        }}
+        className={`group relative flex items-center gap-1 pr-1.5 py-1 rounded-md cursor-pointer transition-colors outline-none focus-visible:ring-1 focus-visible:ring-[#6E94BD]/80 ${
           dragState === 'valid'
-            ? 'bg-blue-500/15 ring-1 ring-blue-400/60 text-white'
+            ? 'bg-sky-500/15 ring-1 ring-sky-400/60 text-white'
             : dragState === 'invalid'
             ? 'bg-rose-950/50 ring-1 ring-rose-400/50 text-rose-200'
             : isSelected
-            ? 'bg-[#262A33] text-[#F1F5F9]'
-            : 'text-[#B8C0CC] hover:bg-white/[0.05] hover:text-[#F1F5F9]'
+            ? 'bg-white/[0.09] text-[#f1f1ef] font-medium'
+            : 'text-[#b4b4b0] hover:bg-white/[0.05] hover:text-[#e8e8e6]'
         }`}
       >
-        {/* Expansão */}
+        {/* Botão de expandir (fiel ao Editor de Blocos) */}
         <button
           type="button"
           tabIndex={-1}
@@ -226,220 +352,244 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
             e.stopPropagation();
             if (hasChildren) onToggleExpand(node.deck.id);
           }}
-          className={`w-6 h-6 flex items-center justify-center rounded-md text-[#8E99A8] hover:text-[#F1F5F9] hover:bg-white/[0.06] shrink-0 transition-colors ${
-            hasChildren ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          className={`w-4 h-4 rounded flex items-center justify-center shrink-0 hover:bg-white/10 transition-opacity ${
+            hasChildren ? 'opacity-100' : 'opacity-0 group-hover:opacity-40'
           }`}
         >
           <ChevronRight
-            size={13}
-            className={`transition-transform duration-150 ${isExpanded ? 'rotate-90 text-[#CBD5E1]' : ''}`}
+            className={`w-3 h-3 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
           />
         </button>
 
-        {/* Ícone */}
+        {/* Ícone da pasta */}
         <span
           className={`shrink-0 transition-colors ${
-            isSelected ? 'text-[#BFA988]' : 'text-[#7D8696] group-hover:text-[#C6CDD8]'
+            isSelected ? 'text-[#d8be90]' : 'text-[#8c8b87] group-hover:text-[#c9c8c4]'
           }`}
         >
           {isExpanded && hasChildren ? (
-            <FolderOpen size={14} strokeWidth={1.7} />
+            <FolderOpen size={13} strokeWidth={1.7} />
           ) : (
-            <Folder size={14} strokeWidth={1.7} />
+            <Folder size={13} strokeWidth={1.7} />
           )}
         </span>
 
-        {/* Nome */}
-        <span
-          className={`flex-1 min-w-0 truncate text-[13px] leading-snug ${
-            isSelected ? 'font-medium text-[#F1F5F9]' : 'font-normal'
-          }`}
-          title={node.fullPath}
-        >
-          {node.deck.name}
-        </span>
+        {/* Nome ou input inline de renomeação */}
+        {isRenaming ? (
+          <input
+            ref={renameInputRef}
+            type="text"
+            value={renameDraft}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => setRenameDraft(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void commitRename();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                onStartRename(null);
+              }
+            }}
+            onBlur={() => void commitRename()}
+            className="flex-1 min-w-0 bg-[#141414] border border-white/[0.16] rounded px-1.5 py-0.5 text-[12.5px] text-[#f1f1ef] outline-none"
+          />
+        ) : (
+          <span
+            className="text-[13px] truncate flex-1 leading-snug"
+            title={`${node.fullPath} (duplo clique para renomear)`}
+          >
+            {node.deck.name}
+          </span>
+        )}
 
-        {/* Contagem alinhada */}
-        <span
-          className={`text-[11px] tabular-nums shrink-0 pr-0.5 ${
-            isSelected ? 'text-[#CBD5E1]' : 'text-[#8E99A8]'
-          }`}
-          title={`${node.stats.ownCardsCount} próprios · ${node.stats.totalCardsCount} no ramo`}
-        >
-          {node.stats.totalCardsCount}
-        </span>
-
-        {/* Menu contextual (divulgação progressiva) */}
-        <div
-          className="relative shrink-0"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            aria-label={`Mais ações para ${node.deck.name}`}
-            aria-expanded={isMenuOpen}
-            aria-haspopup="menu"
-            onClick={() => setOpenMenuId(isMenuOpen ? null : node.deck.id)}
-            className={`w-7 h-7 sm:w-6 sm:h-6 flex items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 ${
-              isMenuOpen
-                ? 'bg-white/[0.12] text-white opacity-100'
-                : 'text-[#8E99A8] hover:text-[#F1F5F9] hover:bg-white/[0.08] opacity-90 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100'
+        {/* Contagem discreta (oculta no hover para liberar espaço às ações rápidas) */}
+        {!isRenaming && (
+          <span
+            className={`text-[10.5px] tabular-nums shrink-0 text-[#7c7b77] ${
+              isMenuOpen ? 'hidden' : 'group-hover:hidden'
             }`}
           >
-            <MoreHorizontal size={14} />
-          </button>
+            {node.stats.totalCardsCount}
+          </span>
+        )}
 
-          {isMenuOpen && (
-            <div
-              role="menu"
-              className="absolute right-0 top-8 z-50 w-52 rounded-xl border border-white/[0.1] bg-[#1F2229] py-1.5 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.85)] text-xs text-[#CBD5E1]"
-              onClick={(e) => e.stopPropagation()}
+        {/* Ações inline iguais ao Editor de Blocos: + subdeck · renomear · segurar p/ excluir · ... */}
+        {!isRenaming && (
+          <div
+            className={`items-center gap-0.5 shrink-0 ${
+              isMenuOpen ? 'flex' : 'hidden group-hover:flex'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              title="Criar subdeck"
+              aria-label={`Criar subdeck em ${node.deck.name}`}
+              onClick={() => {
+                if (!isExpanded && hasChildren) onToggleExpand(node.deck.id);
+                onStartCreateSubdeck(node.deck.id);
+              }}
+              className="w-5 h-5 rounded flex items-center justify-center text-[#9b9a97] hover:text-white hover:bg-white/10"
             >
-              {/* Grupo 1: Estudo */}
+              <Plus className="w-3 h-3" />
+            </button>
+
+            <button
+              type="button"
+              title="Renomear deck"
+              aria-label={`Renomear ${node.deck.name}`}
+              onClick={() => {
+                setRenameDraft(node.deck.name);
+                onStartRename(node.deck.id);
+              }}
+              className="w-5 h-5 rounded flex items-center justify-center text-[#9b9a97] hover:text-white hover:bg-white/10"
+            >
+              <Pencil className="w-2.5 h-2.5" />
+            </button>
+
+            <HoldToDeleteButton
+              ariaLabel={`Segure para excluir ${node.deck.name}`}
+              title="Segure para excluir (pede confirmação)"
+              onComplete={() => onDeleteDeckModal(node.deck)}
+            />
+
+            <div className="relative">
               <button
                 type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpenMenuId(null);
-                  onStudyBranch(node.deck.id);
-                }}
-                disabled={node.stats.totalCardsCount === 0}
-                className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-[#F1F5F9] hover:bg-white/[0.07] disabled:opacity-35 transition-colors"
+                aria-label={`Mais ações para ${node.deck.name}`}
+                aria-expanded={isMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setOpenMenuId(isMenuOpen ? null : node.deck.id)}
+                className={`w-5 h-5 rounded flex items-center justify-center transition-colors ${
+                  isMenuOpen
+                    ? 'bg-white/[0.14] text-white'
+                    : 'text-[#9b9a97] hover:text-white hover:bg-white/10'
+                }`}
               >
-                <Play size={13} className="text-[#8EB0D3] shrink-0" />
-                <span className="truncate">Estudar ramo ({node.stats.totalCardsCount})</span>
+                <MoreHorizontal size={12} />
               </button>
 
-              <div className="my-1 border-t border-white/[0.07]" />
-
-              {/* Grupo 2: Organização */}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpenMenuId(null);
-                  onCreateDeck(node.deck.id);
-                }}
-                className="w-full px-3 py-1.5 text-left flex items-center gap-2.5 hover:bg-white/[0.07] hover:text-white transition-colors"
-              >
-                <Plus size={13} className="text-[#8E99A8] shrink-0" />
-                <span>Novo subdeck</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpenMenuId(null);
-                  onEditDeck(node.deck);
-                }}
-                className="w-full px-3 py-1.5 text-left flex items-center gap-2.5 hover:bg-white/[0.07] hover:text-white transition-colors"
-              >
-                <Pencil size={13} className="text-[#8E99A8] shrink-0" />
-                <span>Renomear ou editar</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpenMenuId(null);
-                  onDuplicateDeck(node.deck);
-                }}
-                className="w-full px-3 py-1.5 text-left flex items-center gap-2.5 hover:bg-white/[0.07] hover:text-white transition-colors"
-              >
-                <Copy size={13} className="text-[#8E99A8] shrink-0" />
-                <span>Duplicar árvore</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpenMenuId(null);
-                  onMoveDeckModal(node.deck);
-                }}
-                className="w-full px-3 py-1.5 text-left flex items-center gap-2.5 hover:bg-white/[0.07] hover:text-white transition-colors"
-              >
-                <FolderInput size={13} className="text-[#8E99A8] shrink-0" />
-                <span>Mover para...</span>
-              </button>
-
-              <div className="my-1 border-t border-white/[0.07]" />
-
-              {/* Grupo 3: Ordem & Exportação */}
-              <button
-                type="button"
-                role="menuitem"
-                disabled={siblingIndex === 0}
-                onClick={() => {
-                  setOpenMenuId(null);
-                  onReorderSibling(node.deck, 'up');
-                }}
-                className="w-full px-3 py-1.5 text-left flex items-center gap-2.5 hover:bg-white/[0.07] hover:text-white disabled:opacity-35 transition-colors"
-              >
-                <ArrowUp size={13} className="text-[#8E99A8] shrink-0" />
-                <span>Mover acima</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={siblingIndex >= siblingsCount - 1}
-                onClick={() => {
-                  setOpenMenuId(null);
-                  onReorderSibling(node.deck, 'down');
-                }}
-                className="w-full px-3 py-1.5 text-left flex items-center gap-2.5 hover:bg-white/[0.07] hover:text-white disabled:opacity-35 transition-colors"
-              >
-                <ArrowDown size={13} className="text-[#8E99A8] shrink-0" />
-                <span>Mover abaixo</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpenMenuId(null);
-                  onExportBranch(node.deck.id);
-                }}
-                className="w-full px-3 py-1.5 text-left flex items-center gap-2.5 hover:bg-white/[0.07] hover:text-white transition-colors"
-              >
-                <Download size={13} className="text-[#8E99A8] shrink-0" />
-                <span>Exportar JSON</span>
-              </button>
-
-              <div className="my-1 border-t border-white/[0.07]" />
-
-              {/* Grupo 4: Ação destrutiva isolada com alto contraste semântico */}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpenMenuId(null);
-                  onDeleteDeckModal(node.deck);
-                }}
-                className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-[#C98E94] hover:bg-[#9B5F66]/18 hover:text-[#DFB4B9] transition-colors"
-              >
-                <Trash2 size={13} className="shrink-0" />
-                <span>Excluir deck</span>
-              </button>
+              {isMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-6 z-50 w-48 rounded-lg border border-white/[0.1] bg-[#252525] py-1 shadow-2xl text-xs text-[#cfcec9]"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={node.stats.totalCardsCount === 0}
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      onStudyBranch(node.deck.id);
+                    }}
+                    className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 text-[#f1f1ef] hover:bg-white/[0.08] disabled:opacity-35"
+                  >
+                    <Play size={12} className="text-[#8EB0D3] shrink-0" />
+                    <span className="truncate">Estudar ({node.stats.totalCardsCount})</span>
+                  </button>
+                  <div className="my-1 border-t border-white/[0.07]" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      onDuplicateDeck(node.deck);
+                    }}
+                    className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-white/[0.08] hover:text-white"
+                  >
+                    <Copy size={12} className="text-[#9b9a97] shrink-0" />
+                    <span>Duplicar</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      onMoveDeckModal(node.deck);
+                    }}
+                    className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-white/[0.08] hover:text-white"
+                  >
+                    <FolderInput size={12} className="text-[#9b9a97] shrink-0" />
+                    <span>Mover para...</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={siblingIndex === 0}
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      onReorderSibling(node.deck, 'up');
+                    }}
+                    className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-white/[0.08] hover:text-white disabled:opacity-35"
+                  >
+                    <ArrowUp size={12} className="text-[#9b9a97] shrink-0" />
+                    <span>Mover acima</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={siblingIndex >= siblingsCount - 1}
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      onReorderSibling(node.deck, 'down');
+                    }}
+                    className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-white/[0.08] hover:text-white disabled:opacity-35"
+                  >
+                    <ArrowDown size={12} className="text-[#9b9a97] shrink-0" />
+                    <span>Mover abaixo</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      onExportBranch(node.deck.id);
+                    }}
+                    className="w-full px-2.5 py-1.5 text-left flex items-center gap-2 hover:bg-white/[0.08] hover:text-white"
+                  >
+                    <Download size={12} className="text-[#9b9a97] shrink-0" />
+                    <span>Exportar JSON</span>
+                  </button>
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
+
+      {/* Criador inline de subdeck dentro deste deck */}
+      {isCreatingChildHere && (
+        <InlineDeckInputRow
+          depth={depth + 1}
+          placeholder="Nome do subdeck..."
+          onSubmit={(name) => onInlineCreateDeck(name, node.deck.id)}
+          onCancel={() => onStartCreateSubdeck(undefined)}
+        />
+      )}
 
       {/* Filhos recursivos */}
       {isExpanded && hasChildren && (
-        <div role="group" className="ml-4 pl-2 border-l border-white/[0.08] space-y-0.5 mt-0.5">
+        <div role="group">
           {node.children.map((child, idx) => (
             <DeckTreeNodeItem
               key={child.deck.id}
               node={child}
+              depth={depth + 1}
               allDecks={allDecks}
               siblingsCount={node.children.length}
               siblingIndex={idx}
               selectedDeckId={selectedDeckId}
               expandedIds={expandedIds}
+              renamingDeckId={renamingDeckId}
+              creatingParentId={creatingParentId}
+              onStartRename={onStartRename}
+              onStartCreateSubdeck={onStartCreateSubdeck}
               onSelectDeck={onSelectDeck}
               onToggleExpand={onToggleExpand}
-              onCreateDeck={onCreateDeck}
-              onEditDeck={onEditDeck}
+              onInlineCreateDeck={onInlineCreateDeck}
+              onInlineRenameDeck={onInlineRenameDeck}
               onDuplicateDeck={onDuplicateDeck}
               onMoveDeckModal={onMoveDeckModal}
               onDeleteDeckModal={onDeleteDeckModal}
@@ -476,8 +626,8 @@ export default function DeckTreeSidebar({
   onToggleExpand,
   onExpandAll,
   onCollapseAll,
-  onCreateDeck,
-  onEditDeck,
+  onInlineCreateDeck,
+  onInlineRenameDeck,
   onDuplicateDeck,
   onMoveDeckModal,
   onDeleteDeckModal,
@@ -490,24 +640,27 @@ export default function DeckTreeSidebar({
   draggingDeckId,
   setDraggingDeckId,
   draggingCardIds,
+  onCollapseSidebar,
   onCloseMobileDrawer,
 }: DeckTreeSidebarProps) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [renamingDeckId, setRenamingDeckId] = useState<string | null>(null);
+  // undefined = não está criando; null = criando na raiz; string = criando dentro do parentId
+  const [creatingParentId, setCreatingParentId] = useState<string | null | undefined>(
+    undefined
+  );
   const [rootDropActive, setRootDropActive] = useState(false);
-  const sidebarRef = useRef<HTMLDivElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
       if (sidebarRef.current && !sidebarRef.current.contains(e.target as Node)) {
         setOpenMenuId(null);
-        setHeaderMenuOpen(false);
       }
     };
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOpenMenuId(null);
-        setHeaderMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -518,118 +671,73 @@ export default function DeckTreeSidebar({
     };
   }, []);
 
+  const allExpanded =
+    allDecks.length > 0 &&
+    allDecks.every((d) => expandedIds.has(d.id) || !allDecks.some((c) => c.parent_id === d.id));
+
   return (
     <aside
       ref={sidebarRef}
       aria-label="Explorador de baralhos"
-      className="flex flex-col h-full bg-[#191B20] border border-white/[0.08] rounded-xl overflow-hidden"
+      className="w-60 shrink-0 h-full bg-[#202020] border-r border-white/[0.07] flex flex-col"
     >
-      {/* Topo da Sidebar: Hierarquia clara + ações secundárias agrupadas */}
-      <div className="px-3.5 pt-3.5 pb-3 border-b border-white/[0.07] space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-[13px] font-semibold tracking-tight text-[#F1F5F9] truncate">
-              Baralhos
-            </h2>
-            <p className="text-[11px] text-[#8E99A8] tabular-nums">
-              {allDecks.length} {allDecks.length === 1 ? 'pasta' : 'pastas'}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
+      {/* Topo fiel ao Editor de Blocos */}
+      <div className="px-3 pt-3 pb-2 flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-[#c9c8c4] tracking-tight truncate">
+          Flashcards
+        </span>
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            title="Novo deck na raiz"
+            aria-label="Novo deck na raiz"
+            onClick={() => setCreatingParentId(null)}
+            className="w-6 h-6 rounded hover:bg-white/10 flex items-center justify-center text-[#9b9a97] hover:text-white transition"
+          >
+            <FolderPlus className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            title={allExpanded ? 'Recolher tudo' : 'Expandir tudo'}
+            aria-label={allExpanded ? 'Recolher todos os decks' : 'Expandir todos os decks'}
+            onClick={allExpanded ? onCollapseAll : onExpandAll}
+            className="w-6 h-6 rounded hover:bg-white/10 flex items-center justify-center text-[#9b9a97] hover:text-white transition"
+          >
+            {allExpanded ? (
+              <ChevronsDownUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronsUpDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+          {onCollapseSidebar && (
             <button
               type="button"
-              onClick={() => onCreateDeck(null)}
-              title="Novo deck na raiz (N)"
-              aria-label="Novo deck na raiz"
-              className="h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[#E2E8F0] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
+              title="Recolher barra lateral"
+              aria-label="Recolher barra lateral"
+              onClick={onCollapseSidebar}
+              className="hidden lg:flex w-6 h-6 rounded hover:bg-white/10 items-center justify-center text-[#9b9a97] hover:text-white transition"
             >
-              <Plus size={14} />
+              <PanelLeftClose className="w-3.5 h-3.5" />
             </button>
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setHeaderMenuOpen((v) => !v)}
-                aria-label="Opções da árvore de baralhos"
-                aria-expanded={headerMenuOpen}
-                aria-haspopup="menu"
-                title="Mais opções"
-                className={`h-8 w-8 sm:h-7 sm:w-7 flex items-center justify-center rounded-lg border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 ${
-                  headerMenuOpen
-                    ? 'bg-white/[0.12] border-white/[0.16] text-white'
-                    : 'bg-transparent border-transparent text-[#8E99A8] hover:text-[#F1F5F9] hover:bg-white/[0.06]'
-                }`}
-              >
-                <MoreHorizontal size={15} />
-              </button>
-
-              {headerMenuOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 top-9 z-50 w-48 rounded-xl border border-white/[0.1] bg-[#1F2229] py-1.5 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.85)] text-xs text-[#CBD5E1]"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onExpandAll();
-                    }}
-                    className="w-full px-3 py-1.5 text-left flex items-center gap-2.5 hover:bg-white/[0.07] hover:text-white transition-colors"
-                  >
-                    <ChevronsUpDown size={13} className="text-[#8E99A8]" />
-                    <span>Expandir tudo</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onCollapseAll();
-                    }}
-                    className="w-full px-3 py-1.5 text-left flex items-center gap-2.5 hover:bg-white/[0.07] hover:text-white transition-colors"
-                  >
-                    <ChevronsDownUp size={13} className="text-[#8E99A8]" />
-                    <span>Recolher tudo</span>
-                  </button>
-                  <div className="my-1 border-t border-white/[0.07]" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      onOpenImportExport();
-                    }}
-                    className="w-full px-3 py-1.5 text-left flex items-center gap-2.5 hover:bg-white/[0.07] hover:text-white transition-colors"
-                  >
-                    <Upload size={13} className="text-[#8E99A8]" />
-                    <span>Importar / Exportar</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {onCloseMobileDrawer && (
-              <button
-                type="button"
-                onClick={onCloseMobileDrawer}
-                aria-label="Fechar barra lateral"
-                className="lg:hidden h-8 w-8 flex items-center justify-center rounded-lg text-[#8E99A8] hover:text-white hover:bg-white/[0.08] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
-              >
-                <X size={16} />
-              </button>
-            )}
-          </div>
+          )}
+          {onCloseMobileDrawer && (
+            <button
+              type="button"
+              title="Fechar barra lateral"
+              aria-label="Fechar barra lateral"
+              onClick={onCloseMobileDrawer}
+              className="lg:hidden w-6 h-6 rounded hover:bg-white/10 flex items-center justify-center text-[#9b9a97] hover:text-white transition"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
+      </div>
 
-        {/* Busca Global com atalho de teclado / */}
-        <div className="relative">
-          <Search
-            size={13}
-            aria-hidden="true"
-            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8E99A8] pointer-events-none"
-          />
+      {/* Busca compacta fiel ao Editor de Blocos */}
+      <div className="px-2.5 pb-2">
+        <div className="flex items-center gap-1.5 rounded-md bg-white/[0.05] px-2 py-1 text-xs text-[#e8e8e6]">
+          <Search className="w-3.5 h-3.5 text-[#7c7b77] shrink-0" />
           <input
             ref={searchInputRef}
             type="text"
@@ -637,77 +745,33 @@ export default function DeckTreeSidebar({
             onChange={(e) => onSearchChange(e.target.value)}
             aria-label="Buscar decks e flashcards"
             placeholder="Buscar deck ou carta..."
-            className="w-full h-9 sm:h-8 bg-[#121418] border border-white/[0.08] rounded-lg pl-8 pr-9 text-xs text-[#F1F5F9] placeholder:text-[#7E8999] focus:outline-none focus:border-blue-400/70 focus:ring-1 focus:ring-blue-400/40 transition-colors"
+            className="w-full bg-transparent outline-none placeholder:text-[#7c7b77]"
           />
-          {searchQuery ? (
+          {searchQuery && (
             <button
               type="button"
               onClick={() => onSearchChange('')}
               aria-label="Limpar busca"
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded flex items-center justify-center text-[#8E99A8] hover:text-white transition-colors"
+              className="text-[#7c7b77] hover:text-white shrink-0"
             >
-              <X size={12} />
+              <X className="w-3 h-3" />
             </button>
-          ) : (
-            <kbd
-              aria-hidden="true"
-              className="hidden sm:inline-flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono text-[#7E8999] border border-white/[0.09] rounded bg-white/[0.03] pointer-events-none"
-            >
-              /
-            </kbd>
           )}
         </div>
       </div>
 
-      {/* Item fixo de Visão Geral (orientação clara: sempre sabe onde voltar) */}
-      {!searchQuery.trim() && (
-        <div className="px-2 pt-2 pb-1">
-          <button
-            type="button"
-            onClick={() => {
-              onSelectDeck(null);
-              onCloseMobileDrawer?.();
-            }}
-            aria-current={selectedDeckId === null ? 'true' : undefined}
-            className={`w-full min-h-[34px] px-2.5 rounded-lg flex items-center justify-between gap-2 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80 ${
-              selectedDeckId === null
-                ? 'bg-[#262A33] text-[#F1F5F9] font-medium'
-                : 'text-[#B8C0CC] hover:bg-white/[0.05] hover:text-[#F1F5F9]'
-            }`}
-          >
-            <span className="flex items-center gap-2 min-w-0">
-              <LayoutGrid
-                size={14}
-                className={selectedDeckId === null ? 'text-[#8EB0D3] shrink-0' : 'text-[#7D8696] shrink-0'}
-              />
-              <span className="truncate">Todos os baralhos</span>
-            </span>
-          </button>
-          <div className="mx-2 mt-2 border-t border-white/[0.06]" />
-        </div>
-      )}
-
-      {/* Resultados da Busca Global OU Árvore Hierárquica */}
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-2 space-y-1">
+      {/* Lista de baralhos / busca */}
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-1.5 pb-3 space-y-0.5">
         {searchQuery.trim() ? (
-          <div className="space-y-1">
-            <div className="px-2 py-1 text-[11px] text-[#8E99A8] flex items-center justify-between">
+          <div className="space-y-0.5 px-0.5">
+            <div className="px-2 py-1 text-[10.5px] text-[#7c7b77] flex items-center justify-between">
               <span>Resultados</span>
               <span className="tabular-nums">{searchResults.length}</span>
             </div>
             {searchResults.length === 0 ? (
-              <div className="px-3 py-8 text-center space-y-2">
-                <p className="text-xs text-[#9AA5B4]">
-                  Nenhum deck ou carta encontrado.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onSearchChange('')}
-                  className="text-xs text-blue-400 hover:text-blue-300 underline-offset-2 hover:underline"
-                >
-                  Limpar busca
-                </button>
-              </div>
+              <p className="px-2.5 py-4 text-xs text-[#8b8a86]">
+                Nenhum deck ou carta encontrado.
+              </p>
             ) : (
               searchResults.map((res) => (
                 <button
@@ -717,31 +781,47 @@ export default function DeckTreeSidebar({
                     onSelectSearchResult(res);
                     onCloseMobileDrawer?.();
                   }}
-                  className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-white/[0.06] transition-colors space-y-0.5 outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
+                  className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.06] transition-colors space-y-0.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12.5px] text-[#F1F5F9] font-medium truncate">
+                    <span className="text-[12.5px] text-[#e8e8e6] font-medium truncate">
                       {res.title}
                     </span>
-                    <span className="text-[11px] text-[#8E99A8] shrink-0">
+                    <span className="text-[10px] text-[#7c7b77] shrink-0">
                       {res.type === 'deck' ? 'Deck' : 'Carta'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#8E99A8] truncate">
+                  <p className="text-[10.5px] text-[#8b8a86] truncate">
                     {res.fullPath}
                   </p>
-                  {res.subtitle && (
-                    <p className="text-[11px] text-[#B8C0CC] truncate">
-                      {res.subtitle}
-                    </p>
-                  )}
                 </button>
               ))
             )}
           </div>
         ) : (
           <>
-            {/* Área de drop para mover deck para a raiz */}
+            {/* Visão geral (Todos os baralhos) */}
+            <button
+              type="button"
+              onClick={() => {
+                onSelectDeck(null);
+                onCloseMobileDrawer?.();
+              }}
+              aria-current={selectedDeckId === null ? 'true' : undefined}
+              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[13px] transition-colors mb-1 ${
+                selectedDeckId === null
+                  ? 'bg-white/[0.09] text-[#f1f1ef] font-medium'
+                  : 'text-[#b4b4b0] hover:bg-white/[0.05] hover:text-[#e8e8e6]'
+              }`}
+            >
+              <LayoutGrid
+                size={13}
+                className={selectedDeckId === null ? 'text-[#8EB0D3] shrink-0' : 'text-[#8c8b87] shrink-0'}
+              />
+              <span className="truncate">Todos os baralhos</span>
+            </button>
+
+            {/* Drop zone para mover deck para raiz */}
             {draggingDeckId && (
               <div
                 onDragOver={(e) => {
@@ -757,27 +837,36 @@ export default function DeckTreeSidebar({
                   const movedId = e.dataTransfer.getData('application/x-deck-id');
                   if (movedId) onDropDeck(movedId, null);
                 }}
-                className={`mb-1.5 rounded-lg border border-dashed px-2.5 py-2 text-center text-xs transition-colors ${
+                className={`mb-1 rounded-md border border-dashed px-2 py-1.5 text-center text-[11px] transition-colors ${
                   rootDropActive
-                    ? 'border-blue-400/70 bg-blue-500/10 text-[#F1F5F9]'
-                    : 'border-white/[0.14] text-[#9AA5B4]'
+                    ? 'border-sky-400/70 bg-sky-500/10 text-[#f1f1ef]'
+                    : 'border-white/[0.14] text-[#8b8a86]'
                 }`}
               >
-                Soltar aqui para mover para a raiz
+                Soltar para mover à raiz
               </div>
             )}
 
-            {roots.length === 0 ? (
-              <div className="px-3 py-10 text-center space-y-3">
-                <p className="text-xs text-[#9AA5B4]">
-                  Nenhum baralho criado ainda.
-                </p>
+            {/* Criador inline na raiz */}
+            {creatingParentId === null && (
+              <InlineDeckInputRow
+                depth={0}
+                placeholder="Nome do deck..."
+                onSubmit={(name) => onInlineCreateDeck(name, null)}
+                onCancel={() => setCreatingParentId(undefined)}
+              />
+            )}
+
+            {roots.length === 0 && creatingParentId !== null ? (
+              <div className="px-2.5 py-4 space-y-2">
+                <p className="text-xs text-[#8b8a86]">Nenhum baralho ainda.</p>
                 <button
                   type="button"
-                  onClick={() => onCreateDeck(null)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#3A6491] hover:bg-[#4572A3] text-xs font-medium text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80 whitespace-nowrap"
+                  onClick={() => setCreatingParentId(null)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-white/10 hover:bg-white/15 px-2.5 py-1.5 text-xs font-medium text-white transition"
                 >
-                  Criar primeiro baralho
+                  <Plus className="w-3.5 h-3.5" />
+                  Criar primeiro deck
                 </button>
               </div>
             ) : (
@@ -786,15 +875,20 @@ export default function DeckTreeSidebar({
                   <DeckTreeNodeItem
                     key={root.deck.id}
                     node={root}
+                    depth={0}
                     allDecks={allDecks}
                     siblingsCount={roots.length}
                     siblingIndex={idx}
                     selectedDeckId={selectedDeckId}
                     expandedIds={expandedIds}
+                    renamingDeckId={renamingDeckId}
+                    creatingParentId={creatingParentId}
+                    onStartRename={setRenamingDeckId}
+                    onStartCreateSubdeck={setCreatingParentId}
                     onSelectDeck={onSelectDeck}
                     onToggleExpand={onToggleExpand}
-                    onCreateDeck={onCreateDeck}
-                    onEditDeck={onEditDeck}
+                    onInlineCreateDeck={onInlineCreateDeck}
+                    onInlineRenameDeck={onInlineRenameDeck}
                     onDuplicateDeck={onDuplicateDeck}
                     onMoveDeckModal={onMoveDeckModal}
                     onDeleteDeckModal={onDeleteDeckModal}
@@ -817,16 +911,34 @@ export default function DeckTreeSidebar({
         )}
       </div>
 
-      {/* Rodapé limpo e discreto */}
-      <div className="px-3.5 py-2.5 border-t border-white/[0.07] flex items-center justify-between gap-2 text-[11px] text-[#7D8696]">
-        <span className="truncate whitespace-nowrap">Setas navegam · / busca</span>
+      {/* Rodapé fiel ao Editor de Blocos */}
+      <div className="border-t border-white/[0.07] p-2 space-y-1">
         <button
           type="button"
-          onClick={() => onCreateDeck(null)}
-          className="text-[#C6CDD8] hover:text-[#EAECEF] font-medium whitespace-nowrap shrink-0 transition-colors outline-none focus-visible:underline"
+          onClick={() => setCreatingParentId(null)}
+          className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-[#b4b4b0] hover:bg-white/[0.06] hover:text-white transition"
         >
-          + Novo
+          <FolderPlus className="w-3.5 h-3.5" />
+          Novo deck
         </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onExportBranch(null)}
+            className="flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#9b9a97] hover:bg-white/[0.06] hover:text-white transition"
+          >
+            <Download className="w-3 h-3" />
+            Exportar
+          </button>
+          <button
+            type="button"
+            onClick={onOpenImportExport}
+            className="flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#9b9a97] hover:bg-white/[0.06] hover:text-white transition"
+          >
+            <Upload className="w-3 h-3" />
+            Importar
+          </button>
+        </div>
       </div>
     </aside>
   );

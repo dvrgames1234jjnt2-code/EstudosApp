@@ -2,16 +2,22 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-  PanelLeft,
-  X,
-  Loader2,
   AlertCircle,
-  RefreshCw,
-  Play,
-  FolderPlus,
-  Upload,
+  ChevronDown,
   ChevronRight,
-  MoreHorizontal,
+  ClipboardPaste,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  FolderPlus,
+  Loader2,
+  PanelLeftOpen,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import {
   DeckRecord,
@@ -48,10 +54,17 @@ import {
   fetchTreeSnapshot,
   readSnapshotFromCache,
 } from '@/services/flashcardTreeClient';
+import type { ImportedFlashcardDraft } from '@/lib/flashcardNotionImport';
+import { HotelRoomSceneSvg } from '@/components/hotel/HotelScenesSvg';
 import DeckTreeSidebar from './DeckTreeSidebar';
 import DeckStudySession, { StudyGameMode, StudyQueueItem } from './DeckStudySession';
-import DeckFolderCardsTree, { CardMemoryFilterKey } from './DeckFolderCardsTree';
-import DeckCardsDrawer from './DeckCardsDrawer';
+import DeckFolderCardsTree, {
+  ROOM_SLOTS,
+  type CardMemoryFilterKey,
+  type FolderCardCounts,
+} from './DeckFolderCardsTree';
+import FlashcardPasteModal from './FlashcardPasteModal';
+import HoldToDeleteButton from './HoldToDeleteButton';
 import {
   apiFetchMemoryBundle,
   MemoryDashboardBundle,
@@ -68,7 +81,6 @@ import {
 import {
   CardFormModal,
   CardQuickPreviewModal,
-  DeckFormModal,
   DeleteDeckModal,
   ImportExportModal,
   RecursivePickerModal,
@@ -76,8 +88,6 @@ import {
 
 type ModalState =
   | { type: 'none' }
-  | { type: 'create-deck'; parentId: string | null }
-  | { type: 'edit-deck'; deck: DeckRecord }
   | { type: 'move-deck'; deck: DeckRecord }
   | { type: 'delete-deck'; node: DeckTreeNode }
   | { type: 'create-card'; deckId: string }
@@ -108,28 +118,33 @@ export default function FlashcardsView() {
     () => readSnapshotFromCache() === null
   );
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  const [selectedDeckId, setSelectedDeckId] = useState<string | null>(() => {
-    const cached = readSnapshotFromCache();
-    if (!cached || cached.decks.length === 0) return null;
-    const roots = sortDecks(cached.decks.filter((d) => !d.parent_id));
-    return roots[0]?.id ?? cached.decks[0]?.id ?? null;
-  });
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
+  const [overviewDeckFilter, setOverviewDeckFilter] = useState<string>('all');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => {
     const cached = readSnapshotFromCache();
     return cached ? computeDefaultExpanded(cached.decks) : new Set();
   });
+  const [openCardBackIds, setOpenCardBackIds] = useState<Set<string>>(() => new Set());
+  const [activeRoomFilter, setActiveRoomFilter] = useState<CardMemoryFilterKey>('all');
+  const [hideEmpty, setHideEmpty] = useState(false);
 
   const [globalSearch, setGlobalSearch] = useState('');
+  const [centerSearch, setCenterSearch] = useState('');
 
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
-  const [cardsDrawer, setCardsDrawer] = useState<{
-    deckId: string;
-    filter: CardMemoryFilterKey;
-  } | null>(null);
-  const [overviewDeckFilter, setOverviewDeckFilter] = useState<string>('all');
+  const [headingTitleDraft, setHeadingTitleDraft] = useState<string | null>(null);
+  const [creatingRootInCenter, setCreatingRootInCenter] = useState(false);
+  const [newRootCenterName, setNewRootCenterName] = useState('');
+  const newRootCenterInputRef = useRef<HTMLInputElement>(null);
+
+  const [pasteTargetDeckId, setPasteTargetDeckId] = useState<string | null>(null);
+  const [pasteModalOpen, setPasteModalOpen] = useState(false);
+
   const [memoryBundle, setMemoryBundle] = useState<MemoryDashboardBundle | null>(null);
   const [draggingDeckId, setDraggingDeckId] = useState<string | null>(null);
   const [draggingCardIds] = useState<string[]>([]);
@@ -140,7 +155,22 @@ export default function FlashcardsView() {
     initialMode: StudyGameMode;
   } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const headerMenuRef = useRef<HTMLDivElement>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const loadSnapshot = useCallback(async () => {
     setErrorBanner(null);
@@ -152,10 +182,9 @@ export default function FlashcardsView() {
           ? prev
           : computeDefaultExpanded(fresh.decks)
       );
-      setSelectedDeckId((prev) => {
-        if (prev && fresh.decks.some((d) => d.id === prev)) return prev;
-        const roots = sortDecks(fresh.decks.filter((d) => !d.parent_id));
-        return roots[0]?.id ?? null;
+      setOverviewDeckFilter((prev) => {
+        if (prev === 'all') return 'all';
+        return fresh.decks.some((d) => d.id === prev) ? prev : 'all';
       });
     } catch (err) {
       setErrorBanner(
@@ -177,11 +206,6 @@ export default function FlashcardsView() {
             ? prev
             : computeDefaultExpanded(fresh.decks)
         );
-        setSelectedDeckId((prev) => {
-          if (prev && fresh.decks.some((d) => d.id === prev)) return prev;
-          const roots = sortDecks(fresh.decks.filter((d) => !d.parent_id));
-          return roots[0]?.id ?? null;
-        });
       })
       .catch((err) => {
         if (!active) return;
@@ -204,18 +228,12 @@ export default function FlashcardsView() {
   }, []);
 
   useEffect(() => {
-    const onOutsideClick = (e: MouseEvent) => {
-      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
-        setHeaderMenuOpen(false);
-      }
-    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setHeaderMenuOpen(false);
         setMobileDrawerOpen(false);
         return;
       }
-      if (modal.type !== 'none' || studySession) return;
+      if (modal.type !== 'none' || studySession || pasteModalOpen) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
@@ -225,23 +243,21 @@ export default function FlashcardsView() {
         e.preventDefault();
         if (window.innerWidth < 1024) {
           setMobileDrawerOpen(true);
+        } else if (!sidebarOpen) {
+          setSidebarOpen(true);
         }
         window.setTimeout(() => searchInputRef.current?.focus(), 40);
-      } else if (e.key.toLowerCase() === 'n' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        setModal({
-          type: 'create-deck',
-          parentId: overviewDeckFilter === 'all' ? null : overviewDeckFilter,
-        });
       }
     };
-    document.addEventListener('mousedown', onOutsideClick);
     window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onOutsideClick);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [modal.type, overviewDeckFilter, studySession]);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modal.type, pasteModalOpen, sidebarOpen, studySession]);
+
+  useEffect(() => {
+    if (!creatingRootInCenter) return;
+    const t = window.setTimeout(() => newRootCenterInputRef.current?.focus(), 20);
+    return () => window.clearTimeout(t);
+  }, [creatingRootInCenter]);
 
   const decks = useMemo(() => snapshot?.decks ?? [], [snapshot]);
   const flashcards = useMemo(() => snapshot?.flashcards ?? [], [snapshot]);
@@ -250,6 +266,12 @@ export default function FlashcardsView() {
   const tree = useMemo(
     () => buildDeckTree(decks, flashcards, reviews),
     [decks, flashcards, reviews]
+  );
+
+  const selectedDeckId = overviewDeckFilter === 'all' ? null : overviewDeckFilter;
+  const activeDeckNode = useMemo(
+    () => (selectedDeckId ? tree.nodeMap.get(selectedDeckId) ?? null : null),
+    [selectedDeckId, tree.nodeMap]
   );
 
   const globalSearchResults = useMemo(() => {
@@ -285,6 +307,24 @@ export default function FlashcardsView() {
     });
   }, []);
 
+  const handleExpandDeck = useCallback((deckId: string) => {
+    setExpandedIds((prev) => {
+      if (prev.has(deckId)) return prev;
+      const next = new Set(prev);
+      next.add(deckId);
+      return next;
+    });
+  }, []);
+
+  const handleToggleCardBack = useCallback((cardId: string) => {
+    setOpenCardBackIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(cardId)) next.delete(cardId);
+      else next.add(cardId);
+      return next;
+    });
+  }, []);
+
   const handleExpandAll = useCallback(() => {
     setExpandedIds(new Set(decks.map((d) => d.id)));
   }, [decks]);
@@ -293,43 +333,95 @@ export default function FlashcardsView() {
     setExpandedIds(new Set());
   }, []);
 
+  const handleOpenAllInCenter = useCallback(() => {
+    setExpandedIds(new Set(decks.map((d) => d.id)));
+    setOpenCardBackIds(new Set(flashcards.map((c) => c.id)));
+  }, [decks, flashcards]);
+
+  const handleCloseAllInCenter = useCallback(() => {
+    setExpandedIds(new Set());
+    setOpenCardBackIds(new Set());
+  }, []);
+
   const handleSelectDeck = useCallback((deckId: string | null) => {
-    setSelectedDeckId(deckId);
+    setOverviewDeckFilter(deckId ?? 'all');
+    setHeadingTitleDraft(null);
   }, []);
 
   const handleSelectSearchResult = useCallback(
     (item: SearchResultItem) => {
       expandAncestorsOf(item.deckId, decks);
-      setSelectedDeckId(item.deckId);
+      setOverviewDeckFilter(item.deckId);
+      setHeadingTitleDraft(null);
+      if (item.type === 'card') {
+        setOpenCardBackIds((prev) => {
+          const next = new Set(prev);
+          next.add(item.id);
+          return next;
+        });
+      }
       setGlobalSearch('');
     },
     [decks, expandAncestorsOf]
   );
 
-  /* ── Operações de Decks ─────────────────────────────────── */
-  const handleCreateOrEditDeck = async (values: {
-    name: string;
-    description: string;
-  }) => {
-    setErrorBanner(null);
-    if (modal.type === 'create-deck') {
-      const res = await apiCreateDeck({
-        name: values.name,
-        description: values.description,
-        parent_id: modal.parentId,
-      });
-      setSnapshot(res.snapshot);
-      expandAncestorsOf(res.createdId, res.snapshot.decks);
-      setSelectedDeckId(res.createdId);
-    } else if (modal.type === 'edit-deck') {
-      const res = await apiUpdateDeck({
-        id: modal.deck.id,
-        name: values.name,
-        description: values.description,
-      });
-      setSnapshot(res.snapshot);
-    }
-  };
+  /* ── Operações Inline de Decks ──────────────────────────── */
+  const handleInlineCreateDeck = useCallback(
+    async (name: string, parentId: string | null) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      setErrorBanner(null);
+      setSaveState('saving');
+      try {
+        const res = await apiCreateDeck({
+          name: trimmed,
+          description: '',
+          parent_id: parentId,
+        });
+        setSnapshot(res.snapshot);
+        expandAncestorsOf(res.createdId, res.snapshot.decks);
+        if (parentId) {
+          setExpandedIds((prev) => new Set(prev).add(parentId));
+        }
+        setSaveState('saved');
+        showToast(parentId ? `Subdeck "${trimmed}" criado.` : `Deck "${trimmed}" criado.`);
+      } catch (err) {
+        setSaveState('error');
+        const msg = err instanceof Error ? err.message : 'Falha ao criar deck.';
+        setErrorBanner(msg);
+        showToast(msg);
+        throw err;
+      }
+    },
+    [expandAncestorsOf, showToast]
+  );
+
+  const handleInlineRenameDeck = useCallback(
+    async (deckId: string, name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      const existing = decks.find((d) => d.id === deckId);
+      if (!existing || existing.name === trimmed) return;
+      setErrorBanner(null);
+      setSaveState('saving');
+      try {
+        const res = await apiUpdateDeck({
+          id: deckId,
+          name: trimmed,
+          description: existing.description ?? '',
+        });
+        setSnapshot(res.snapshot);
+        setSaveState('saved');
+        showToast('Nome atualizado.');
+      } catch (err) {
+        setSaveState('error');
+        const msg = err instanceof Error ? err.message : 'Falha ao renomear deck.';
+        setErrorBanner(msg);
+        showToast(msg);
+      }
+    },
+    [decks, showToast]
+  );
 
   const handleMoveDeck = async (
     movingDeckId: string,
@@ -343,6 +435,7 @@ export default function FlashcardsView() {
       return;
     }
     setErrorBanner(null);
+    setSaveState('saving');
     try {
       const res = await apiMoveDeck({
         id: movingDeckId,
@@ -352,7 +445,10 @@ export default function FlashcardsView() {
       if (targetParentId) {
         expandAncestorsOf(targetParentId, res.snapshot.decks);
       }
+      setSaveState('saved');
+      showToast('Deck movido.');
     } catch (err) {
+      setSaveState('error');
       setErrorBanner(
         err instanceof Error ? err.message : 'Falha ao mover deck.'
       );
@@ -361,6 +457,7 @@ export default function FlashcardsView() {
 
   const handleDuplicateDeck = async (deck: DeckRecord) => {
     setErrorBanner(null);
+    setSaveState('saving');
     try {
       const res = await apiDuplicateDeck({
         id: deck.id,
@@ -368,8 +465,11 @@ export default function FlashcardsView() {
       });
       setSnapshot(res.snapshot);
       expandAncestorsOf(res.duplicatedRootId, res.snapshot.decks);
-      setSelectedDeckId(res.duplicatedRootId);
+      setOverviewDeckFilter(res.duplicatedRootId);
+      setSaveState('saved');
+      showToast('Deck duplicado.');
     } catch (err) {
+      setSaveState('error');
       setErrorBanner(
         err instanceof Error ? err.message : 'Falha ao duplicar deck.'
       );
@@ -393,13 +493,16 @@ export default function FlashcardsView() {
     ordered.splice(swapWith, 0, moved);
 
     setErrorBanner(null);
+    setSaveState('saving');
     try {
       const res = await apiReorderDecks({
         parent_id: deck.parent_id,
         ordered_ids: ordered.map((d) => d.id),
       });
       setSnapshot(res.snapshot);
+      setSaveState('saved');
     } catch (err) {
+      setSaveState('error');
       setErrorBanner(
         err instanceof Error ? err.message : 'Falha ao reordenar decks.'
       );
@@ -411,16 +514,29 @@ export default function FlashcardsView() {
     mode: 'cascade' | 'promote_children'
   ) => {
     setErrorBanner(null);
+    setSaveState('saving');
     const target = decks.find((d) => d.id === deckId);
     const res = await apiDeleteDeck({ id: deckId, mode });
     setSnapshot(res.snapshot);
     if (
-      selectedDeckId &&
-      !res.snapshot.decks.some((d) => d.id === selectedDeckId)
+      overviewDeckFilter !== 'all' &&
+      !res.snapshot.decks.some((d) => d.id === overviewDeckFilter)
     ) {
-      setSelectedDeckId(target?.parent_id ?? null);
+      setOverviewDeckFilter(target?.parent_id ?? 'all');
     }
+    setSaveState('saved');
+    showToast('Deck excluído.');
   };
+
+  const requestDeleteDeck = useCallback(
+    (deck: DeckRecord) => {
+      const node = tree.nodeMap.get(deck.id);
+      if (node) {
+        setModal({ type: 'delete-deck', node });
+      }
+    },
+    [tree.nodeMap]
+  );
 
   /* ── Operações de Cards ─────────────────────────────────── */
   const handleCreateOrEditCard = async (values: {
@@ -433,16 +549,23 @@ export default function FlashcardsView() {
     classifications: string[];
   }) => {
     setErrorBanner(null);
-    if (modal.type === 'create-card') {
-      const res = await apiCreateCard(values);
-      setSnapshot(res.snapshot);
-      expandAncestorsOf(values.deck_id, res.snapshot.decks);
-    } else if (modal.type === 'edit-card') {
-      const res = await apiUpdateCard({
-        id: modal.card.id,
-        ...values,
-      });
-      setSnapshot(res.snapshot);
+    setSaveState('saving');
+    try {
+      if (modal.type === 'create-card') {
+        const res = await apiCreateCard(values);
+        setSnapshot(res.snapshot);
+        expandAncestorsOf(values.deck_id, res.snapshot.decks);
+      } else if (modal.type === 'edit-card') {
+        const res = await apiUpdateCard({
+          id: modal.card.id,
+          ...values,
+        });
+        setSnapshot(res.snapshot);
+      }
+      setSaveState('saved');
+    } catch (err) {
+      setSaveState('error');
+      throw err;
     }
   };
 
@@ -469,6 +592,7 @@ export default function FlashcardsView() {
   const handleMoveCards = async (cardIds: string[], targetDeckId: string) => {
     if (cardIds.length === 0) return;
     setErrorBanner(null);
+    setSaveState('saving');
     try {
       const res = await apiMoveCards({
         card_ids: cardIds,
@@ -476,7 +600,9 @@ export default function FlashcardsView() {
       });
       setSnapshot(res.snapshot);
       expandAncestorsOf(targetDeckId, res.snapshot.decks);
+      setSaveState('saved');
     } catch (err) {
+      setSaveState('error');
       setErrorBanner(
         err instanceof Error ? err.message : 'Falha ao mover flashcards.'
       );
@@ -485,10 +611,14 @@ export default function FlashcardsView() {
 
   const handleDeleteCard = async (cardId: string) => {
     setErrorBanner(null);
+    setSaveState('saving');
     try {
       const res = await apiDeleteCards({ card_ids: [cardId] });
       setSnapshot(res.snapshot);
+      setSaveState('saved');
+      showToast('Flashcard excluído.');
     } catch (err) {
+      setSaveState('error');
       setErrorBanner(
         err instanceof Error ? err.message : 'Falha ao excluir flashcard.'
       );
@@ -506,10 +636,17 @@ export default function FlashcardsView() {
       classifications?: string[];
     }): Promise<string> => {
       setErrorBanner(null);
-      const res = await apiCreateCard(values);
-      setSnapshot(res.snapshot);
-      expandAncestorsOf(values.deck_id, res.snapshot.decks);
-      return res.createdId;
+      setSaveState('saving');
+      try {
+        const res = await apiCreateCard(values);
+        setSnapshot(res.snapshot);
+        expandAncestorsOf(values.deck_id, res.snapshot.decks);
+        setSaveState('saved');
+        return res.createdId;
+      } catch (err) {
+        setSaveState('error');
+        throw err;
+      }
     },
     [expandAncestorsOf]
   );
@@ -525,8 +662,15 @@ export default function FlashcardsView() {
       }>
     ) => {
       setErrorBanner(null);
-      const res = await apiUpdateCard({ id, ...patch });
-      setSnapshot(res.snapshot);
+      setSaveState('saving');
+      try {
+        const res = await apiUpdateCard({ id, ...patch });
+        setSnapshot(res.snapshot);
+        setSaveState('saved');
+      } catch (err) {
+        setSaveState('error');
+        throw err;
+      }
     },
     []
   );
@@ -534,17 +678,24 @@ export default function FlashcardsView() {
   const handleInlineDuplicateCard = useCallback(
     async (card: FlashcardRecord): Promise<string> => {
       setErrorBanner(null);
-      const res = await apiCreateCard({
-        deck_id: card.deck_id,
-        front: card.front,
-        back: card.back,
-        front_content: card.front_content ?? null,
-        back_content: card.back_content ?? null,
-        topic: card.topic ?? null,
-        classifications: card.classifications ?? [],
-      });
-      setSnapshot(res.snapshot);
-      return res.createdId;
+      setSaveState('saving');
+      try {
+        const res = await apiCreateCard({
+          deck_id: card.deck_id,
+          front: card.front,
+          back: card.back,
+          front_content: card.front_content ?? null,
+          back_content: card.back_content ?? null,
+          topic: card.topic ?? null,
+          classifications: card.classifications ?? [],
+        });
+        setSnapshot(res.snapshot);
+        setSaveState('saved');
+        return res.createdId;
+      } catch (err) {
+        setSaveState('error');
+        throw err;
+      }
     },
     []
   );
@@ -552,15 +703,65 @@ export default function FlashcardsView() {
   const handleInlineMoveCard = useCallback(
     async (cardId: string, targetDeckId: string) => {
       setErrorBanner(null);
-      const res = await apiMoveCards({
-        card_ids: [cardId],
-        target_deck_id: targetDeckId,
-      });
-      setSnapshot(res.snapshot);
-      expandAncestorsOf(targetDeckId, res.snapshot.decks);
+      setSaveState('saving');
+      try {
+        const res = await apiMoveCards({
+          card_ids: [cardId],
+          target_deck_id: targetDeckId,
+        });
+        setSnapshot(res.snapshot);
+        expandAncestorsOf(targetDeckId, res.snapshot.decks);
+        setSaveState('saved');
+      } catch (err) {
+        setSaveState('error');
+        throw err;
+      }
     },
     [expandAncestorsOf]
   );
+
+  /* ── Colar do Notion (Bulk Import) ──────────────────────── */
+  const openPasteModalFor = useCallback(
+    (deckId: string | null) => {
+      const resolvedId =
+        deckId ?? selectedDeckId ?? tree.roots[0]?.deck.id ?? null;
+      if (!resolvedId) {
+        setCreatingRootInCenter(true);
+        showToast('Crie um baralho primeiro para colar flashcards do Notion.');
+        return;
+      }
+      setPasteTargetDeckId(resolvedId);
+      setPasteModalOpen(true);
+    },
+    [selectedDeckId, showToast, tree.roots]
+  );
+
+  const handleImportNotionDrafts = async (drafts: ImportedFlashcardDraft[]) => {
+    const targetId = pasteTargetDeckId ?? selectedDeckId ?? tree.roots[0]?.deck.id;
+    if (!targetId || drafts.length === 0) return;
+
+    setSaveState('saving');
+    try {
+      for (const draft of drafts) {
+        const res = await apiCreateCard({
+          deck_id: targetId,
+          front: draft.front,
+          back: draft.back,
+          front_content: draft.front_content,
+          back_content: draft.back_content,
+        });
+        setSnapshot(res.snapshot);
+      }
+      expandAncestorsOf(targetId, decks);
+      setSaveState('saved');
+      showToast(
+        `${drafts.length} ${drafts.length === 1 ? 'flashcard importado' : 'flashcards importados'} do Notion.`
+      );
+    } catch (err) {
+      setSaveState('error');
+      throw err;
+    }
+  };
 
   /* ── Estudo 3D ──────────────────────────────────────────── */
   const startStudy = useCallback(
@@ -640,6 +841,32 @@ export default function FlashcardsView() {
     return flashcards.filter((c) => ids.has(c.deck_id));
   }, [decks, flashcards, overviewDeckFilter]);
 
+  const scopeRoomCounts = useMemo<FolderCardCounts>(() => {
+    const counts: FolderCardCounts = {
+      total: 0,
+      dominados: 0,
+      faceis: 0,
+      lentos: 0,
+      erros: 0,
+      graves: 0,
+      sem_avaliacao: 0,
+    };
+    for (const card of overviewScopedCards) {
+      const sum =
+        memoryBundle?.summaries?.[card.id] ??
+        buildMemorySummary(createInitialMemoryState(card.id));
+      if (!sum.ativo) continue;
+      counts.total += 1;
+      if (sum.estado_memoria === 'DOMINADO') counts.dominados += 1;
+      else if (sum.estado_memoria === 'ESTAVEL') counts.faceis += 1;
+      else if (sum.estado_memoria === 'FRACO') counts.lentos += 1;
+      else if (sum.estado_memoria === 'CRITICO') counts.erros += 1;
+      else counts.sem_avaliacao += 1;
+      if (sum.estado_grave) counts.graves += 1;
+    }
+    return counts;
+  }, [memoryBundle?.summaries, overviewScopedCards]);
+
   const handleRecordReview = useCallback(
     async (
       cardId: string,
@@ -677,6 +904,7 @@ export default function FlashcardsView() {
       anchor.click();
       document.body.removeChild(anchor);
       URL.revokeObjectURL(url);
+      showToast('Backup JSON baixado.');
     } catch (err) {
       setErrorBanner(
         err instanceof Error ? err.message : 'Falha ao exportar estrutura.'
@@ -706,16 +934,6 @@ export default function FlashcardsView() {
     }
   };
 
-  const focusDeckManager = useCallback(
-    (deckId: string, filter: CardMemoryFilterKey = 'all') => {
-      handleSelectDeck(deckId);
-      setOverviewDeckFilter(deckId);
-      expandAncestorsOf(deckId, decks);
-      setCardsDrawer({ deckId, filter });
-    },
-    [decks, expandAncestorsOf, handleSelectDeck]
-  );
-
   const activeBreadcrumb = useMemo(
     () =>
       overviewDeckFilter !== 'all'
@@ -724,224 +942,106 @@ export default function FlashcardsView() {
     [decks, overviewDeckFilter]
   );
 
+  const allDeckNodesList = useMemo(
+    () => Array.from(tree.nodeMap.values()),
+    [tree.nodeMap]
+  );
+
+  const centerRootNodes = useMemo(() => {
+    if (overviewDeckFilter !== 'all' && activeDeckNode) {
+      return [activeDeckNode];
+    }
+    return tree.roots;
+  }, [activeDeckNode, overviewDeckFilter, tree.roots]);
+
+  const commitNewRootInCenter = async () => {
+    const trimmed = newRootCenterName.trim();
+    if (!trimmed) {
+      setCreatingRootInCenter(false);
+      return;
+    }
+    await handleInlineCreateDeck(trimmed, null);
+    setNewRootCenterName('');
+    setCreatingRootInCenter(false);
+  };
+
   if (isLoading && !snapshot) {
     return (
-      <div className="flex flex-col items-center justify-center py-28 gap-3 text-[#9AA5B4]">
-        <Loader2 className="w-6 h-6 animate-spin text-[#CBD5E1]" />
-        <p className="text-xs">Carregando baralhos...</p>
+      <div className="flex items-center justify-center h-[70vh] bg-[#191919] rounded-xl border border-white/[0.06] text-[#9b9a97] gap-2.5">
+        <Loader2 className="w-5 h-5 animate-spin" />
+        <span className="text-sm">Carregando Flashcards...</span>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4 text-[#E2E8F0]">
-      {/* Cabeçalho principal em linha única no desktop, hierarquia limpa e cores foscas */}
-      <header className="flex flex-wrap xl:flex-nowrap items-center justify-between gap-3 bg-[#191B20] border border-white/[0.08] rounded-xl px-4 py-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => setMobileDrawerOpen(true)}
-            aria-label="Abrir lista de baralhos"
-            className="lg:hidden h-8 px-2.5 rounded-lg border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] flex items-center gap-1.5 text-xs text-[#D8DEE8] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80 whitespace-nowrap shrink-0"
-          >
-            <PanelLeft size={14} />
-            <span>Baralhos</span>
-          </button>
-
-          <div className="min-w-0">
-            <div className="flex items-baseline gap-2.5 min-w-0">
-              <h1 className="text-[15px] font-semibold tracking-tight text-[#EAECEF] whitespace-nowrap shrink-0">
-                Flashcards
-              </h1>
-              <span className="hidden sm:inline text-xs text-[#8791A0] tabular-nums whitespace-nowrap shrink-0">
-                {tree.globalStats.totalDecks} {tree.globalStats.totalDecks === 1 ? 'deck' : 'decks'} · {tree.globalStats.totalCards} {tree.globalStats.totalCards === 1 ? 'carta' : 'cartas'}
-              </span>
-            </div>
-
-            {activeBreadcrumb.length > 0 && (
-              <nav aria-label="Caminho do baralho" className="flex items-center gap-1 mt-0.5 text-[11px] text-[#8D96A5] min-w-0 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOverviewDeckFilter('all');
-                    handleSelectDeck(null);
-                  }}
-                  className="hover:text-[#EAECEF] whitespace-nowrap shrink-0 transition-colors outline-none focus-visible:underline"
-                >
-                  Todos os baralhos
-                </button>
-                {activeBreadcrumb.map((crumb, i) => {
-                  const isLast = i === activeBreadcrumb.length - 1;
-                  return (
-                    <React.Fragment key={crumb.id}>
-                      <ChevronRight size={11} aria-hidden="true" className="text-[#5F6978] shrink-0" />
-                      {isLast ? (
-                        <span className="text-[#D8DEE8] font-medium truncate max-w-[180px]" aria-current="page">
-                          {crumb.name}
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOverviewDeckFilter(crumb.id);
-                            handleSelectDeck(crumb.id);
-                          }}
-                          className="hover:text-[#EAECEF] truncate max-w-[140px] transition-colors outline-none focus-visible:underline"
-                        >
-                          {crumb.name}
-                        </button>
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </nav>
-            )}
-          </div>
-        </div>
-
-        {/* Controles agrupados: gestão | ação principal */}
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setModal({ type: 'create-deck', parentId: null })}
-              title="Criar novo deck (N)"
-              className="h-8 px-3 rounded-lg border border-white/[0.09] bg-[#20232A] hover:bg-[#272B34] text-xs font-medium text-[#D8DEE8] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80"
-            >
-              <FolderPlus size={13} className="text-[#8D96A5]" />
-              <span>Novo deck</span>
-            </button>
-
-            <div className="relative shrink-0" ref={headerMenuRef}>
-              <button
-                type="button"
-                onClick={() => setHeaderMenuOpen((v) => !v)}
-                aria-label="Mais ações de flashcards"
-                aria-expanded={headerMenuOpen}
-                aria-haspopup="menu"
-                title="Mais ações"
-                className={`h-8 w-8 rounded-lg border flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80 ${
-                  headerMenuOpen
-                    ? 'bg-[#272B34] border-white/[0.15] text-[#EAECEF]'
-                    : 'bg-[#20232A] border-white/[0.09] text-[#8D96A5] hover:text-[#EAECEF] hover:bg-[#272B34]'
-                }`}
-              >
-                <MoreHorizontal size={15} />
-              </button>
-
-              {headerMenuOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 top-10 z-50 w-52 rounded-xl border border-white/[0.1] bg-[#1F2229] py-1.5 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.85)] text-xs text-[#C6CDD8]"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setHeaderMenuOpen(false);
-                      setModal({ type: 'import-export' });
-                    }}
-                    className="w-full px-3 py-2 text-left flex items-center gap-2.5 hover:bg-white/[0.07] hover:text-[#EAECEF] transition-colors whitespace-nowrap"
-                  >
-                    <Upload size={13} className="text-[#8791A0]" />
-                    <span>Importar / Exportar</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div aria-hidden="true" className="hidden sm:block h-5 w-px bg-white/[0.08] shrink-0" />
-
-          <button
-            type="button"
-            disabled={flashcards.length === 0}
-            onClick={() =>
-              handleStartV2SessionIn3D(
-                'esquecendo',
-                overviewDeckFilter === 'all' ? null : overviewDeckFilter
-              )
+    <div className="flex w-full min-h-[calc(100vh-6rem)] rounded-xl overflow-hidden border border-white/[0.07] bg-[#191919] text-[#e8e8e6] font-sans">
+      {/* Sidebar Desktop fiel ao Editor de Blocos */}
+      {sidebarOpen && (
+        <div className="hidden lg:flex shrink-0">
+          <DeckTreeSidebar
+            roots={tree.roots}
+            allDecks={decks}
+            selectedDeckId={selectedDeckId}
+            expandedIds={expandedIds}
+            searchQuery={globalSearch}
+            searchResults={globalSearchResults}
+            searchInputRef={searchInputRef}
+            onSearchChange={setGlobalSearch}
+            onSelectDeck={handleSelectDeck}
+            onSelectSearchResult={handleSelectSearchResult}
+            onToggleExpand={handleToggleExpand}
+            onExpandAll={handleExpandAll}
+            onCollapseAll={handleCollapseAll}
+            onInlineCreateDeck={handleInlineCreateDeck}
+            onInlineRenameDeck={handleInlineRenameDeck}
+            onDuplicateDeck={(deck) => void handleDuplicateDeck(deck)}
+            onMoveDeckModal={(deck) => setModal({ type: 'move-deck', deck })}
+            onDeleteDeckModal={requestDeleteDeck}
+            onStudyBranch={handleStudyBranch}
+            onExportBranch={(id) => void handleExportJson(id)}
+            onOpenImportExport={() => setModal({ type: 'import-export' })}
+            onDropDeck={(movingId, targetParentId) =>
+              void handleMoveDeck(movingId, targetParentId)
             }
-            className="h-8 px-3.5 rounded-lg bg-[#3A6491] hover:bg-[#4572A3] disabled:opacity-40 text-xs font-medium text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#6E94BD]/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#191B20]"
-          >
-            <Play size={11} fill="currentColor" />
-            <span>
-              Jogar{' '}
-              {overviewDeckFilter === 'all'
-                ? `(${flashcards.length})`
-                : `(${overviewScopedCards.length})`}
-            </span>
-          </button>
-        </div>
-      </header>
-
-      {/* Banner de erro inline (sem window.alert) */}
-      {errorBanner && (
-        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-lg bg-rose-950/35 border border-rose-500/30 text-xs text-rose-300">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle size={14} className="shrink-0" />
-            <span className="truncate">{errorBanner}</span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => void loadSnapshot()}
-              className="hover:text-white flex items-center gap-1"
-            >
-              <RefreshCw size={12} />
-              <span>Atualizar</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setErrorBanner(null)}
-              aria-label="Fechar aviso"
-              className="hover:text-white"
-            >
-              <X size={13} />
-            </button>
-          </div>
+            onDropCardsToDeck={(ids, targetDeckId) =>
+              void handleMoveCards(ids, targetDeckId)
+            }
+            onReorderSibling={(deck, dir) => void handleReorderSibling(deck, dir)}
+            draggingDeckId={draggingDeckId}
+            setDraggingDeckId={setDraggingDeckId}
+            draggingCardIds={draggingCardIds}
+            onCollapseSidebar={() => setSidebarOpen(false)}
+          />
         </div>
       )}
 
-      {/* Drawer Mobile da árvore de decks */}
+      {/* Drawer Mobile usando a mesma sidebar */}
       {mobileDrawerOpen && (
         <div
           className="fixed inset-0 z-[105] bg-black/75 lg:hidden flex"
           onClick={() => setMobileDrawerOpen(false)}
         >
-          <div
-            className="w-[86vw] max-w-xs h-full p-2 bg-[#191919]"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="h-full flex" onClick={(e) => e.stopPropagation()}>
             <DeckTreeSidebar
               roots={tree.roots}
               allDecks={decks}
-              selectedDeckId={overviewDeckFilter === 'all' ? selectedDeckId : overviewDeckFilter}
+              selectedDeckId={selectedDeckId}
               expandedIds={expandedIds}
               searchQuery={globalSearch}
               searchResults={globalSearchResults}
               searchInputRef={searchInputRef}
               onSearchChange={setGlobalSearch}
-              onSelectDeck={(deckId) => {
-                setOverviewDeckFilter(deckId ?? 'all');
-                handleSelectDeck(deckId);
-              }}
-              onSelectSearchResult={(item) => {
-                handleSelectSearchResult(item);
-                setOverviewDeckFilter(item.deckId);
-              }}
+              onSelectDeck={handleSelectDeck}
+              onSelectSearchResult={handleSelectSearchResult}
               onToggleExpand={handleToggleExpand}
               onExpandAll={handleExpandAll}
               onCollapseAll={handleCollapseAll}
-              onCreateDeck={(parentId) => setModal({ type: 'create-deck', parentId })}
-              onEditDeck={(deck) => setModal({ type: 'edit-deck', deck })}
+              onInlineCreateDeck={handleInlineCreateDeck}
+              onInlineRenameDeck={handleInlineRenameDeck}
               onDuplicateDeck={(deck) => void handleDuplicateDeck(deck)}
               onMoveDeckModal={(deck) => setModal({ type: 'move-deck', deck })}
-              onDeleteDeckModal={(deck) => {
-                const node = tree.nodeMap.get(deck.id);
-                if (node) setModal({ type: 'delete-deck', node });
-              }}
+              onDeleteDeckModal={requestDeleteDeck}
               onStudyBranch={handleStudyBranch}
               onExportBranch={(id) => void handleExportJson(id)}
               onOpenImportExport={() => setModal({ type: 'import-export' })}
@@ -961,132 +1061,485 @@ export default function FlashcardsView() {
         </div>
       )}
 
-      {/* ── VISÃO UNIFICADA: Explorador à esquerda · Decks + Progresso + Objetivo + Gerenciar cartas à direita ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* LADO ESQUERDO (3 COLS): Explorador de Decks fixo */}
-        <div className="hidden lg:block lg:col-span-3 sticky top-20 h-[calc(100dvh-7rem)] min-w-0">
-          <DeckTreeSidebar
-            roots={tree.roots}
-            allDecks={decks}
-            selectedDeckId={overviewDeckFilter === 'all' ? selectedDeckId : overviewDeckFilter}
-            expandedIds={expandedIds}
-            searchQuery={globalSearch}
-            searchResults={globalSearchResults}
-            searchInputRef={searchInputRef}
-            onSearchChange={setGlobalSearch}
-            onSelectDeck={(deckId) => {
-              setOverviewDeckFilter(deckId ?? 'all');
-              handleSelectDeck(deckId);
-            }}
-            onSelectSearchResult={(item) => {
-              handleSelectSearchResult(item);
-              setOverviewDeckFilter(item.deckId);
-            }}
-            onToggleExpand={handleToggleExpand}
-            onExpandAll={handleExpandAll}
-            onCollapseAll={handleCollapseAll}
-            onCreateDeck={(parentId) => setModal({ type: 'create-deck', parentId })}
-            onEditDeck={(deck) => setModal({ type: 'edit-deck', deck })}
-            onDuplicateDeck={(deck) => void handleDuplicateDeck(deck)}
-            onMoveDeckModal={(deck) => setModal({ type: 'move-deck', deck })}
-            onDeleteDeckModal={(deck) => {
-              const node = tree.nodeMap.get(deck.id);
-              if (node) setModal({ type: 'delete-deck', node });
-            }}
-            onStudyBranch={handleStudyBranch}
-            onExportBranch={(id) => void handleExportJson(id)}
-            onOpenImportExport={() => setModal({ type: 'import-export' })}
-            onDropDeck={(movingId, targetParentId) =>
-              void handleMoveDeck(movingId, targetParentId)
-            }
-            onDropCardsToDeck={(ids, targetDeckId) =>
-              void handleMoveCards(ids, targetDeckId)
-            }
-            onReorderSibling={(deck, dir) => void handleReorderSibling(deck, dir)}
-            draggingDeckId={draggingDeckId}
-            setDraggingDeckId={setDraggingDeckId}
-            draggingCardIds={draggingCardIds}
-          />
-        </div>
+      {/* Área principal estilo Editor de Blocos (#191919) */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Barra superior minimalista fiel ao Editor de Blocos (h-11) */}
+        <header className="h-11 shrink-0 border-b border-white/[0.06] px-3 flex items-center justify-between gap-2 bg-[#191919]">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              title="Abrir barra lateral"
+              aria-label="Abrir barra lateral"
+              onClick={() => setMobileDrawerOpen(true)}
+              className="lg:hidden w-7 h-7 rounded hover:bg-white/10 flex items-center justify-center text-[#9b9a97] hover:text-white transition shrink-0"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
 
-        {/* ÁREA PRINCIPAL (9 COLS): Pastas hierárquicas com quartos do Hotel */}
-        <div className="lg:col-span-9 min-w-0 space-y-4">
-          <DeckFolderCardsTree
-            rootNodes={
-              overviewDeckFilter !== 'all' && tree.nodeMap.get(overviewDeckFilter)
-                ? [tree.nodeMap.get(overviewDeckFilter)!]
-                : tree.roots
-            }
-            headingTitle={
-              overviewDeckFilter !== 'all'
-                ? tree.nodeMap.get(overviewDeckFilter)?.deck.name ?? 'Baralhos'
-                : 'Todos os baralhos'
-            }
-            allFlashcards={flashcards}
-            memorySummaries={memoryBundle?.summaries}
-            onOpenFilteredCards={(deckId, filter) => focusDeckManager(deckId, filter)}
-            onPlayBranch={handleStudyBranch}
-            onCreateDeck={(parentId) => setModal({ type: 'create-deck', parentId })}
-          />
-        </div>
+            {!sidebarOpen && (
+              <button
+                type="button"
+                title="Abrir barra lateral"
+                aria-label="Abrir barra lateral"
+                onClick={() => setSidebarOpen(true)}
+                className="hidden lg:flex w-7 h-7 rounded hover:bg-white/10 items-center justify-center text-[#9b9a97] hover:text-white transition shrink-0"
+              >
+                <PanelLeftOpen className="w-4 h-4" />
+              </button>
+            )}
+
+            <nav
+              aria-label="Caminho do baralho"
+              className="flex items-center gap-1 text-xs text-[#b4b4b0] min-w-0 truncate"
+            >
+              <button
+                type="button"
+                onClick={() => handleSelectDeck(null)}
+                className={`truncate hover:text-white transition whitespace-nowrap ${
+                  activeBreadcrumb.length === 0 ? 'text-[#e8e8e6] font-medium' : ''
+                }`}
+              >
+                Todos os baralhos
+              </button>
+              {activeBreadcrumb.map((crumb, idx) => (
+                <React.Fragment key={crumb.id}>
+                  <span className="text-[#5c5c58]" aria-hidden="true">
+                    /
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectDeck(crumb.id)}
+                    className={`truncate hover:text-white transition max-w-[160px] ${
+                      idx === activeBreadcrumb.length - 1
+                        ? 'text-[#e8e8e6] font-medium'
+                        : ''
+                    }`}
+                  >
+                    {crumb.name}
+                  </button>
+                </React.Fragment>
+              ))}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <div className="hidden sm:flex items-center gap-1 rounded-md bg-white/[0.04] px-2 py-1 mr-1">
+              <Search className="w-3 h-3 text-[#7c7b77] shrink-0" />
+              <input
+                type="text"
+                value={centerSearch}
+                onChange={(e) => setCenterSearch(e.target.value)}
+                placeholder="Filtrar cards..."
+                aria-label="Filtrar baralhos e flashcards"
+                className="w-28 bg-transparent text-[11px] text-white outline-none placeholder:text-[#7c7b77]"
+              />
+              {centerSearch && (
+                <button
+                  type="button"
+                  onClick={() => setCenterSearch('')}
+                  aria-label="Limpar filtro"
+                  className="text-[#7c7b77] hover:text-white"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              title="Colar flashcards direto do Notion"
+              onClick={() => openPasteModalFor(selectedDeckId)}
+              className="px-2 py-1 rounded text-[11px] text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 transition inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+            >
+              <ClipboardPaste className="w-3 h-3" />
+              <span className="hidden sm:inline">Colar do Notion</span>
+            </button>
+
+            <button
+              type="button"
+              title="Expandir todas as pastas e versos"
+              onClick={handleOpenAllInCenter}
+              className="px-2 py-1 rounded text-[11px] text-[#9b9a97] hover:text-white hover:bg-white/[0.07] transition hidden md:inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+            >
+              <ChevronDown className="w-3 h-3" />
+              Abrir
+            </button>
+
+            <button
+              type="button"
+              title="Recolher todas as pastas e versos"
+              onClick={handleCloseAllInCenter}
+              className="px-2 py-1 rounded text-[11px] text-[#9b9a97] hover:text-white hover:bg-white/[0.07] transition hidden md:inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+            >
+              <ChevronRight className="w-3 h-3" />
+              Fechar
+            </button>
+
+            <button
+              type="button"
+              disabled={overviewScopedCards.length === 0}
+              onClick={() =>
+                handleStartV2SessionIn3D(
+                  'esquecendo',
+                  overviewDeckFilter === 'all' ? null : overviewDeckFilter
+                )
+              }
+              className="ml-1 px-2.5 py-1 rounded bg-[#3A6491] hover:bg-[#4572A3] disabled:opacity-40 text-[11px] font-medium text-white inline-flex items-center gap-1 transition whitespace-nowrap shrink-0"
+            >
+              <Play size={10} fill="currentColor" />
+              <span className="tabular-nums">Jogar ({overviewScopedCards.length})</span>
+            </button>
+
+            <span
+              className={`hidden sm:inline ml-1 px-1.5 py-0.5 text-[11px] whitespace-nowrap shrink-0 ${
+                saveState === 'saving'
+                  ? 'text-sky-300'
+                  : saveState === 'error'
+                  ? 'text-rose-300'
+                  : 'text-[#7c7b77]'
+              }`}
+            >
+              {saveState === 'saving'
+                ? 'Salvando...'
+                : saveState === 'error'
+                ? 'Erro'
+                : 'Salvo'}
+            </span>
+          </div>
+        </header>
+
+        {/* Banner de erro inline (sem window.alert) */}
+        {errorBanner && (
+          <div className="mx-4 mt-3 flex items-center justify-between gap-3 px-3.5 py-2 rounded-lg bg-rose-950/35 border border-rose-500/30 text-xs text-rose-300">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle size={14} className="shrink-0" />
+              <span className="truncate">{errorBanner}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void loadSnapshot()}
+                className="hover:text-white flex items-center gap-1 whitespace-nowrap"
+              >
+                <RefreshCw size={12} />
+                <span>Atualizar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setErrorBanner(null)}
+                aria-label="Fechar aviso"
+                className="hover:text-white"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Canvas principal fiel ao Editor de Blocos */}
+        <main className="flex-1 overflow-y-auto custom-scrollbar px-4 sm:px-8 md:px-12 py-7 pb-28">
+          {tree.roots.length === 0 && !creatingRootInCenter ? (
+            <div className="max-w-xl mx-auto py-20 text-center space-y-4">
+              <FolderOpen className="w-10 h-10 text-[#d8be90]/80 mx-auto" />
+              <h2 className="text-xl font-semibold text-white">
+                Seus Flashcards no estilo Notion
+              </h2>
+              <p className="text-sm text-[#9b9a97] max-w-md mx-auto">
+                Crie baralhos, subdecks e flashcards expansíveis com imagens (
+                <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-xs">Ctrl+V</kbd>
+                ) e acompanhe cada carta pelos quartos do Hotel.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCreatingRootInCenter(true)}
+                  className="inline-flex items-center gap-2 rounded-lg bg-white text-[#191919] hover:bg-[#e8e8e6] px-4 py-2 text-sm font-medium transition"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Criar primeiro baralho
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="max-w-[960px] mx-auto space-y-5">
+              {/* Cabeçalho estilo Notion (título grande editável + metadados sem pílulas + segurar p/ excluir) */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <FolderOpen
+                      className="w-7 h-7 text-[#d8be90] shrink-0"
+                      strokeWidth={1.6}
+                    />
+                    {activeDeckNode ? (
+                      <input
+                        type="text"
+                        value={headingTitleDraft ?? activeDeckNode.deck.name}
+                        onFocus={() => setHeadingTitleDraft(activeDeckNode.deck.name)}
+                        onChange={(e) => setHeadingTitleDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          } else if (e.key === 'Escape') {
+                            setHeadingTitleDraft(null);
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        onBlur={() => {
+                          if (headingTitleDraft !== null) {
+                            const next = headingTitleDraft.trim();
+                            setHeadingTitleDraft(null);
+                            if (next && next !== activeDeckNode.deck.name) {
+                              void handleInlineRenameDeck(activeDeckNode.deck.id, next);
+                            }
+                          }
+                        }}
+                        placeholder="Sem título"
+                        aria-label="Nome do baralho selecionado"
+                        className="flex-1 min-w-0 bg-transparent text-2xl sm:text-3xl font-bold tracking-tight text-[#f1f1ef] placeholder:text-[#5c5c58] outline-none"
+                      />
+                    ) : (
+                      <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#f1f1ef] truncate">
+                        Todos os baralhos
+                      </h1>
+                    )}
+                  </div>
+
+                  {activeDeckNode && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <HoldToDeleteButton
+                        variant="compact"
+                        label="Excluir"
+                        ariaLabel={`Segure para excluir ${activeDeckNode.deck.name}`}
+                        title="Segure para excluir (pede confirmação no final)"
+                        onComplete={() => requestDeleteDeck(activeDeckNode.deck)}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Metadados limpos sem pílulas */}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#8b8a86] tabular-nums">
+                  <span>
+                    {activeDeckNode
+                      ? `${activeDeckNode.stats.totalSubdecksCount} ${
+                          activeDeckNode.stats.totalSubdecksCount === 1
+                            ? 'subdeck'
+                            : 'subdecks'
+                        }`
+                      : `${tree.globalStats.totalDecks} ${
+                          tree.globalStats.totalDecks === 1 ? 'deck' : 'decks'
+                        }`}
+                  </span>
+                  <span aria-hidden="true" className="text-[#5c5c58]">
+                    ·
+                  </span>
+                  <span>
+                    {scopeRoomCounts.total}{' '}
+                    {scopeRoomCounts.total === 1 ? 'card' : 'cards'}
+                  </span>
+                  {activeRoomFilter !== 'all' && (
+                    <>
+                      <span aria-hidden="true" className="text-[#5c5c58]">
+                        ·
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveRoomFilter('all')}
+                        className="text-sky-300 hover:text-sky-200 inline-flex items-center gap-1"
+                      >
+                        <span>Filtrando quarto</span>
+                        <X size={11} />
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {/* Faixa compacta dos 5 Quartos do Hotel para o escopo atual */}
+                <div className="grid grid-cols-5 gap-2 pt-1 max-w-[540px]">
+                  {ROOM_SLOTS.map((slot) => {
+                    const value = scopeRoomCounts[slot.countField];
+                    const selected = activeRoomFilter === slot.key;
+                    const active = value > 0;
+
+                    return (
+                      <button
+                        key={slot.key}
+                        type="button"
+                        onClick={() =>
+                          setActiveRoomFilter(selected ? 'all' : slot.key)
+                        }
+                        aria-pressed={selected}
+                        title={`${slot.roomName} (${slot.label}): ${value} ${
+                          value === 1 ? 'card' : 'cards'
+                        }`}
+                        className={`group/room text-left space-y-1 outline-none focus-visible:ring-1 focus-visible:ring-[#6E94BD]/80 rounded-md`}
+                      >
+                        <div
+                          className={`relative aspect-[260/140] w-full overflow-hidden rounded-md border bg-[#111318] transition-all duration-150 ${
+                            selected
+                              ? `${slot.borderActive} ring-1 ring-white/40`
+                              : active
+                              ? slot.borderActive
+                              : 'border-white/[0.08] hover:border-white/[0.22]'
+                          }`}
+                        >
+                          <HotelRoomSceneSvg
+                            roomId={slot.roomId}
+                            className={`w-full h-full object-cover block transition-opacity duration-150 ${
+                              active || selected
+                                ? 'opacity-100'
+                                : 'opacity-35 grayscale-[40%] group-hover/room:opacity-80 group-hover/room:grayscale-0'
+                            }`}
+                          />
+                          <span
+                            className={`absolute top-1 right-1 rounded-[4px] border px-1 py-[1px] text-[10px] font-semibold tabular-nums leading-none ${
+                              active || selected
+                                ? slot.badgeActive
+                                : 'text-[#9AA3B2] border-white/[0.1] bg-[#0F1216]/85'
+                            }`}
+                          >
+                            {value}
+                          </span>
+                        </div>
+                        <div className="px-0.5 leading-tight truncate">
+                          <span
+                            className={`text-[10.5px] font-medium block truncate ${
+                              selected ? 'text-white' : 'text-[#cfcec9]'
+                            }`}
+                          >
+                            {slot.roomName}
+                          </span>
+                          <span className="text-[9.5px] text-[#7c7b77] block truncate">
+                            {slot.label}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="border-t border-white/[0.06]" />
+
+              {/* Árvore expansível de Pastas + Quartos + Flashcards inline */}
+              <DeckFolderCardsTree
+                rootNodes={centerRootNodes}
+                allDeckNodes={allDeckNodesList}
+                allFlashcards={flashcards}
+                memorySummaries={memoryBundle?.summaries}
+                expandedDeckIds={expandedIds}
+                openCardBackIds={openCardBackIds}
+                activeRoomFilter={activeRoomFilter}
+                searchQuery={centerSearch}
+                hideEmpty={hideEmpty}
+                onToggleDeckExpand={handleToggleExpand}
+                onExpandDeck={handleExpandDeck}
+                onToggleCardBack={handleToggleCardBack}
+                onSelectRoomFilter={setActiveRoomFilter}
+                onInlineCreateDeck={handleInlineCreateDeck}
+                onInlineRenameDeck={handleInlineRenameDeck}
+                onRequestDeleteDeck={requestDeleteDeck}
+                onInlineCreateCard={handleInlineCreateCard}
+                onInlineUpdateCard={handleInlineUpdateCard}
+                onInlineDuplicateCard={handleInlineDuplicateCard}
+                onInlineMoveCard={handleInlineMoveCard}
+                onEditCardAdvanced={(card) => setModal({ type: 'edit-card', card })}
+                onPreviewCard={(card, deckPath) =>
+                  setModal({ type: 'preview-card', card, deckPath })
+                }
+                onDeleteCard={handleDeleteCard}
+                onPlayBranch={handleStudyBranch}
+                onOpenPasteModal={(deckId) => openPasteModalFor(deckId)}
+                onNotify={showToast}
+              />
+
+              {/* Criador inline de novo deck raiz no centro */}
+              {creatingRootInCenter && (
+                <div className="flex items-center gap-2 rounded-md border border-[#6E94BD]/45 bg-[#222222] px-3 py-2 max-w-md">
+                  <FolderPlus size={15} className="text-[#8EB0D3] shrink-0" />
+                  <input
+                    ref={newRootCenterInputRef}
+                    type="text"
+                    value={newRootCenterName}
+                    onChange={(e) => setNewRootCenterName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void commitNewRootInCenter();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setCreatingRootInCenter(false);
+                        setNewRootCenterName('');
+                      }
+                    }}
+                    placeholder="Nome do novo baralho..."
+                    className="flex-1 min-w-0 bg-transparent text-sm text-[#f1f1ef] placeholder:text-[#6e6e6a] outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreatingRootInCenter(false);
+                      setNewRootCenterName('');
+                    }}
+                    className="text-xs text-[#9b9a97] hover:text-white px-2 py-1 rounded"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!newRootCenterName.trim()}
+                    onClick={() => void commitNewRootInCenter()}
+                    className="text-xs font-medium bg-[#3A6491] hover:bg-[#4572A3] disabled:opacity-40 text-white px-3 py-1 rounded"
+                  >
+                    Criar
+                  </button>
+                </div>
+              )}
+
+              {/* Rodapé sutil fiel ao Editor de Blocos */}
+              <div className="pt-4 flex flex-wrap items-center gap-2 text-xs text-[#7c7b77]">
+                <button
+                  type="button"
+                  onClick={() => setCreatingRootInCenter(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 hover:bg-white/[0.06] hover:text-[#e8e8e6] transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Novo deck
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPasteModalFor(selectedDeckId)}
+                  className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 hover:bg-white/[0.06] hover:text-[#e8e8e6] transition"
+                >
+                  <ClipboardPaste className="w-3.5 h-3.5" />
+                  Colar do Notion
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHideEmpty((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 hover:bg-white/[0.06] hover:text-[#e8e8e6] transition"
+                >
+                  {hideEmpty ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  {hideEmpty ? 'Mostrar vazias' : 'Ocultar vazias'}
+                </button>
+              </div>
+            </div>
+          )}
+        </main>
       </div>
 
-      {/* Slide-over para visualizar e gerenciar cartas de qualquer pasta / categoria */}
-      {cardsDrawer && tree.nodeMap.get(cardsDrawer.deckId) && (() => {
-        const drawerNode = tree.nodeMap.get(cardsDrawer.deckId)!;
-        const branchIds = new Set(collectSubtreeDeckIds(decks, cardsDrawer.deckId));
-        const branchCards = flashcards.filter((c) => branchIds.has(c.deck_id));
-        return (
-          <DeckCardsDrawer
-            key={`${cardsDrawer.deckId}-${cardsDrawer.filter}`}
-            deckNode={drawerNode}
-            branchCards={branchCards}
-            initialFilter={cardsDrawer.filter}
-            nodeMap={tree.nodeMap}
-            memorySummaries={memoryBundle?.summaries}
-            onClose={() => setCardsDrawer(null)}
-            onCreateCard={(deckId) => setModal({ type: 'create-card', deckId })}
-            onInlineCreateCard={handleInlineCreateCard}
-            onInlineUpdateCard={handleInlineUpdateCard}
-            onInlineDuplicateCard={handleInlineDuplicateCard}
-            onInlineMoveCard={handleInlineMoveCard}
-            onEditCard={(card) => setModal({ type: 'edit-card', card })}
-            onPreviewCard={(card, deckPath) =>
-              setModal({ type: 'preview-card', card, deckPath })
-            }
-            onDeleteCard={handleDeleteCard}
-            onStudyCards={(title, cards) => {
-              setCardsDrawer(null);
-              startStudy(title, cards, 'classic');
-            }}
-          />
-        );
-      })()}
+      {/* Modal de Colar do Notion para Flashcards */}
+      <FlashcardPasteModal
+        open={pasteModalOpen}
+        deckName={
+          (pasteTargetDeckId && tree.deckMap.get(pasteTargetDeckId)?.name) ||
+          'Baralho'
+        }
+        onClose={() => setPasteModalOpen(false)}
+        onImport={handleImportNotionDrafts}
+      />
 
-      {/* Modais */}
-      {modal.type === 'create-deck' && (
-        <DeckFormModal
-          key={`create-deck-${modal.parentId ?? 'root'}`}
-          mode="create"
-          parentId={modal.parentId}
-          allDecks={decks}
-          onSubmit={handleCreateOrEditDeck}
-          onClose={() => setModal({ type: 'none' })}
-        />
-      )}
-
-      {modal.type === 'edit-deck' && (
-        <DeckFormModal
-          key={`edit-deck-${modal.deck.id}`}
-          mode="edit"
-          initialDeck={modal.deck}
-          parentId={modal.deck.parent_id}
-          allDecks={decks}
-          onSubmit={handleCreateOrEditDeck}
-          onClose={() => setModal({ type: 'none' })}
-        />
-      )}
-
+      {/* Modais avançados / confirmações */}
       {modal.type === 'create-card' && (
         <CardFormModal
           key={`create-card-${modal.deckId}`}
@@ -1192,6 +1645,13 @@ export default function FlashcardsView() {
           onUpdateCardClassifications={handleUpdateCardClassifications}
           onExit={() => setStudySession(null)}
         />
+      )}
+
+      {/* Toast sutil fiel ao Editor de Blocos */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-[110] rounded-lg border border-white/15 bg-[#252525] px-3.5 py-2 text-xs text-[#f1f1ef] shadow-2xl">
+          {toast}
+        </div>
       )}
     </div>
   );
