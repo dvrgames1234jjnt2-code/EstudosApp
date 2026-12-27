@@ -981,7 +981,7 @@ export default function FlashcardsView() {
 
   if (isLoading && !snapshot) {
     return (
-      <div className="flex items-center justify-center h-[70vh] bg-[#191919] rounded-xl border border-white/[0.06] text-[#9b9a97] gap-2.5">
+      <div className="flex items-center justify-center h-[70vh] bg-[#222731] rounded-xl border border-white/[0.1] text-[#b7c2d0] gap-2.5">
         <Loader2 className="w-5 h-5 animate-spin" />
         <span className="text-sm">Carregando Flashcards...</span>
       </div>
@@ -989,7 +989,7 @@ export default function FlashcardsView() {
   }
 
   return (
-    <div className="flex w-full min-h-[calc(100vh-6rem)] rounded-xl overflow-hidden border border-white/[0.07] bg-[#191919] text-[#e8e8e6] font-sans">
+    <div className="flex w-full min-h-[calc(100vh-6rem)] rounded-xl overflow-hidden border border-white/[0.11] bg-[#222731] text-[#e9edf2] font-sans">
       {/* Sidebar Desktop fiel ao Editor de Blocos */}
       {sidebarOpen && (
         <div className="hidden lg:flex shrink-0">
@@ -1079,8 +1079,8 @@ export default function FlashcardsView() {
 
       {/* Área principal estilo Editor de Blocos (#191919) */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Barra superior minimalista fiel ao Editor de Blocos (h-11) */}
-        <header className="h-11 shrink-0 border-b border-white/[0.06] px-3 flex items-center justify-between gap-2 bg-[#191919]">
+        {/* Barra superior minimalista em tom mais leve */}
+        <header className="h-11 shrink-0 border-b border-white/[0.1] px-3 flex items-center justify-between gap-2 bg-[#252b36]">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"

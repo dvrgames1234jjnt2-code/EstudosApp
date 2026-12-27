@@ -103,11 +103,11 @@ function InlineDeckInputRow({
 
   return (
     <div
-      style={{ paddingLeft: `${8 + depth * 14}px` }}
-      className="flex items-center gap-1.5 pr-1.5 py-1 rounded-md bg-white/[0.06]"
+      style={{ paddingLeft: `${8 + depth * 12}px` }}
+      className="flex items-center gap-1.5 pr-2 py-1.5 rounded-md bg-white/[0.1]"
     >
       <span className="w-4 h-4 shrink-0" aria-hidden="true" />
-      <FolderPlus size={13} className="text-[#8EB0D3] shrink-0" />
+      <FolderPlus size={13} className="text-[#9cc2ea] shrink-0" />
       <input
         ref={inputRef}
         type="text"
@@ -128,7 +128,7 @@ function InlineDeckInputRow({
           else void commit();
         }}
         placeholder={placeholder}
-        className="flex-1 min-w-0 bg-transparent text-[13px] text-[#f1f1ef] placeholder:text-[#7c7b77] outline-none"
+        className="flex-1 min-w-0 bg-transparent text-[13px] text-[#f3f6fa] placeholder:text-[#a8b4c4] outline-none"
       />
     </div>
   );
@@ -268,7 +268,7 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
         aria-label={`${node.deck.name}, ${node.stats.totalCardsCount} ${
           node.stats.totalCardsCount === 1 ? 'carta' : 'cartas'
         }`}
-        style={{ paddingLeft: `${8 + depth * 14}px` }}
+        style={{ paddingLeft: `${8 + depth * 12}px` }}
         onKeyDown={handleRowKeyDown}
         onDragStart={(e) => {
           e.stopPropagation();
@@ -337,14 +337,14 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
           setRenameDraft(node.deck.name);
           onStartRename(node.deck.id);
         }}
-        className={`group relative flex items-center gap-1 pr-1.5 py-1 rounded-md cursor-pointer transition-colors outline-none focus-visible:ring-1 focus-visible:ring-[#6E94BD]/80 ${
+        className={`group relative flex items-center gap-1.5 pr-2 py-1.5 rounded-md cursor-pointer transition-colors outline-none focus-visible:ring-1 focus-visible:ring-[#8db4df]/80 ${
           dragState === 'valid'
-            ? 'bg-sky-500/15 ring-1 ring-sky-400/60 text-white'
+            ? 'bg-sky-400/20 ring-1 ring-sky-300/70 text-white'
             : dragState === 'invalid'
-            ? 'bg-rose-950/50 ring-1 ring-rose-400/50 text-rose-200'
+            ? 'bg-rose-900/50 ring-1 ring-rose-300/60 text-rose-100'
             : isSelected
-            ? 'bg-white/[0.09] text-[#f1f1ef] font-medium'
-            : 'text-[#b4b4b0] hover:bg-white/[0.05] hover:text-[#e8e8e6]'
+            ? 'bg-[#4a6a91]/55 text-white font-medium ring-1 ring-[#8db4df]/35'
+            : 'text-[#d3dce8] hover:bg-white/[0.09] hover:text-white'
         }`}
       >
         {/* Botão de expandir (fiel ao Editor de Blocos) */}
@@ -356,8 +356,8 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
             e.stopPropagation();
             if (hasChildren) onToggleExpand(node.deck.id);
           }}
-          className={`w-4 h-4 rounded flex items-center justify-center shrink-0 hover:bg-white/10 transition-opacity ${
-            hasChildren ? 'opacity-100' : 'opacity-0 group-hover:opacity-40'
+          className={`w-4 h-4 rounded flex items-center justify-center shrink-0 text-[#aeb9c8] hover:text-white hover:bg-white/15 transition-opacity ${
+            hasChildren ? 'opacity-100' : 'opacity-0 group-hover:opacity-50'
           }`}
         >
           <ChevronRight
@@ -368,13 +368,13 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
         {/* Ícone da pasta */}
         <span
           className={`shrink-0 transition-colors ${
-            isSelected ? 'text-[#d8be90]' : 'text-[#8c8b87] group-hover:text-[#c9c8c4]'
+            isSelected ? 'text-[#f5d89e]' : 'text-[#d8be90] group-hover:text-[#f5d89e]'
           }`}
         >
           {isExpanded && hasChildren ? (
-            <FolderOpen size={13} strokeWidth={1.7} />
+            <FolderOpen size={14} strokeWidth={1.7} />
           ) : (
-            <Folder size={13} strokeWidth={1.7} />
+            <Folder size={14} strokeWidth={1.7} />
           )}
         </span>
 
@@ -397,11 +397,11 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
               }
             }}
             onBlur={() => void commitRename()}
-            className="flex-1 min-w-0 bg-[#141414] border border-white/[0.16] rounded px-1.5 py-0.5 text-[12.5px] text-[#f1f1ef] outline-none"
+            className="flex-1 min-w-0 bg-[#20252e] border border-[#8db4df]/55 rounded px-1.5 py-0.5 text-[13px] text-white outline-none"
           />
         ) : (
           <span
-            className="text-[13px] truncate flex-1 leading-snug"
+            className="text-[13px] whitespace-nowrap truncate flex-1 leading-snug"
             title={`${node.fullPath} (duplo clique para renomear)`}
           >
             {node.deck.name}
@@ -411,9 +411,9 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
         {/* Contagem discreta (oculta no hover somente no modo Editar) */}
         {!isRenaming && (
           <span
-            className={`text-[10.5px] tabular-nums shrink-0 text-[#7c7b77] ${
-              editMode ? (isMenuOpen ? 'hidden' : 'group-hover:hidden') : ''
-            }`}
+            className={`text-[11px] tabular-nums shrink-0 pl-1 ${
+              isSelected ? 'text-[#d6e4f5]' : 'text-[#a8b4c4]'
+            } ${editMode ? (isMenuOpen ? 'hidden' : 'group-hover:hidden') : ''}`}
           >
             {node.stats.totalCardsCount}
           </span>
@@ -435,7 +435,7 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
                 if (!isExpanded && hasChildren) onToggleExpand(node.deck.id);
                 onStartCreateSubdeck(node.deck.id);
               }}
-              className="w-5 h-5 rounded flex items-center justify-center text-[#9b9a97] hover:text-white hover:bg-white/10"
+              className="w-5 h-5 rounded flex items-center justify-center text-[#b7c2d0] hover:text-white hover:bg-white/15"
             >
               <Plus className="w-3 h-3" />
             </button>
@@ -448,7 +448,7 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
                 setRenameDraft(node.deck.name);
                 onStartRename(node.deck.id);
               }}
-              className="w-5 h-5 rounded flex items-center justify-center text-[#9b9a97] hover:text-white hover:bg-white/10"
+              className="w-5 h-5 rounded flex items-center justify-center text-[#b7c2d0] hover:text-white hover:bg-white/15"
             >
               <Pencil className="w-2.5 h-2.5" />
             </button>
@@ -468,8 +468,8 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
                 onClick={() => setOpenMenuId(isMenuOpen ? null : node.deck.id)}
                 className={`w-5 h-5 rounded flex items-center justify-center transition-colors ${
                   isMenuOpen
-                    ? 'bg-white/[0.14] text-white'
-                    : 'text-[#9b9a97] hover:text-white hover:bg-white/10'
+                    ? 'bg-white/[0.18] text-white'
+                    : 'text-[#b7c2d0] hover:text-white hover:bg-white/15'
                 }`}
               >
                 <MoreHorizontal size={12} />
@@ -478,7 +478,7 @@ const DeckTreeNodeItem = React.memo(function DeckTreeNodeItem({
               {isMenuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 top-6 z-50 w-48 rounded-lg border border-white/[0.1] bg-[#252525] py-1 shadow-2xl text-xs text-[#cfcec9]"
+                  className="absolute right-0 top-6 z-50 w-48 rounded-lg border border-white/[0.16] bg-[#323845] py-1 shadow-2xl text-xs text-[#e5eaf0]"
                 >
                   <button
                     type="button"
@@ -685,11 +685,11 @@ export default function DeckTreeSidebar({
     <aside
       ref={sidebarRef}
       aria-label="Explorador de baralhos"
-      className="w-60 shrink-0 h-full bg-[#202020] border-r border-white/[0.07] flex flex-col"
+      className="w-[88vw] max-w-[360px] sm:w-[336px] lg:w-[348px] xl:w-[368px] shrink-0 h-full bg-[#2c3340] border-r border-white/[0.13] flex flex-col"
     >
-      {/* Topo fiel ao Editor de Blocos */}
-      <div className="px-3 pt-3 pb-2 flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-[#c9c8c4] tracking-tight truncate">
+      {/* Topo mais leve e espaçoso */}
+      <div className="px-3.5 pt-3 pb-2 flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-[#eef2f6] tracking-tight truncate">
           Flashcards
         </span>
         <div className="flex items-center gap-0.5 shrink-0">
@@ -699,7 +699,7 @@ export default function DeckTreeSidebar({
               title="Novo deck na raiz"
               aria-label="Novo deck na raiz"
               onClick={() => setCreatingParentId(null)}
-              className="w-6 h-6 rounded hover:bg-white/10 flex items-center justify-center text-[#9b9a97] hover:text-white transition"
+              className="w-6 h-6 rounded hover:bg-white/12 flex items-center justify-center text-[#b7c2d0] hover:text-white transition"
             >
               <FolderPlus className="w-3.5 h-3.5" />
             </button>
@@ -709,7 +709,7 @@ export default function DeckTreeSidebar({
             title={allExpanded ? 'Recolher tudo' : 'Expandir tudo'}
             aria-label={allExpanded ? 'Recolher todos os decks' : 'Expandir todos os decks'}
             onClick={allExpanded ? onCollapseAll : onExpandAll}
-            className="w-6 h-6 rounded hover:bg-white/10 flex items-center justify-center text-[#9b9a97] hover:text-white transition"
+            className="w-6 h-6 rounded hover:bg-white/12 flex items-center justify-center text-[#b7c2d0] hover:text-white transition"
           >
             {allExpanded ? (
               <ChevronsDownUp className="w-3.5 h-3.5" />
@@ -723,7 +723,7 @@ export default function DeckTreeSidebar({
               title="Recolher barra lateral"
               aria-label="Recolher barra lateral"
               onClick={onCollapseSidebar}
-              className="hidden lg:flex w-6 h-6 rounded hover:bg-white/10 items-center justify-center text-[#9b9a97] hover:text-white transition"
+              className="hidden lg:flex w-6 h-6 rounded hover:bg-white/12 items-center justify-center text-[#b7c2d0] hover:text-white transition"
             >
               <PanelLeftClose className="w-3.5 h-3.5" />
             </button>
@@ -734,7 +734,7 @@ export default function DeckTreeSidebar({
               title="Fechar barra lateral"
               aria-label="Fechar barra lateral"
               onClick={onCloseMobileDrawer}
-              className="lg:hidden w-6 h-6 rounded hover:bg-white/10 flex items-center justify-center text-[#9b9a97] hover:text-white transition"
+              className="lg:hidden w-6 h-6 rounded hover:bg-white/12 flex items-center justify-center text-[#b7c2d0] hover:text-white transition"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -742,10 +742,10 @@ export default function DeckTreeSidebar({
         </div>
       </div>
 
-      {/* Busca compacta fiel ao Editor de Blocos */}
-      <div className="px-2.5 pb-2">
-        <div className="flex items-center gap-1.5 rounded-md bg-white/[0.05] px-2 py-1 text-xs text-[#e8e8e6]">
-          <Search className="w-3.5 h-3.5 text-[#7c7b77] shrink-0" />
+      {/* Busca compacta com contraste suave */}
+      <div className="px-3 pb-2.5">
+        <div className="flex items-center gap-1.5 rounded-md bg-white/[0.09] border border-white/[0.11] px-2.5 py-1.5 text-xs text-[#f1f4f8]">
+          <Search className="w-3.5 h-3.5 text-[#a8b4c4] shrink-0" />
           <input
             ref={searchInputRef}
             type="text"
@@ -753,14 +753,14 @@ export default function DeckTreeSidebar({
             onChange={(e) => onSearchChange(e.target.value)}
             aria-label="Buscar decks e flashcards"
             placeholder="Buscar deck ou carta..."
-            className="w-full bg-transparent outline-none placeholder:text-[#7c7b77]"
+            className="w-full bg-transparent outline-none placeholder:text-[#a8b4c4]"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => onSearchChange('')}
               aria-label="Limpar busca"
-              className="text-[#7c7b77] hover:text-white shrink-0"
+              className="text-[#a8b4c4] hover:text-white shrink-0"
             >
               <X className="w-3 h-3" />
             </button>
@@ -769,15 +769,15 @@ export default function DeckTreeSidebar({
       </div>
 
       {/* Lista de baralhos / busca */}
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-1.5 pb-3 space-y-0.5">
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-2.5 pb-3.5 space-y-0.5">
         {searchQuery.trim() ? (
           <div className="space-y-0.5 px-0.5">
-            <div className="px-2 py-1 text-[10.5px] text-[#7c7b77] flex items-center justify-between">
+            <div className="px-2 py-1 text-[11px] text-[#a8b4c4] flex items-center justify-between">
               <span>Resultados</span>
               <span className="tabular-nums">{searchResults.length}</span>
             </div>
             {searchResults.length === 0 ? (
-              <p className="px-2.5 py-4 text-xs text-[#8b8a86]">
+              <p className="px-2.5 py-4 text-xs text-[#b7c2d0]">
                 Nenhum deck ou carta encontrado.
               </p>
             ) : (
@@ -789,17 +789,17 @@ export default function DeckTreeSidebar({
                     onSelectSearchResult(res);
                     onCloseMobileDrawer?.();
                   }}
-                  className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.06] transition-colors space-y-0.5"
+                  className="w-full text-left px-2.5 py-1.5 rounded-md hover:bg-white/[0.09] transition-colors space-y-0.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12.5px] text-[#e8e8e6] font-medium truncate">
+                    <span className="text-[13px] text-[#eef2f6] font-medium whitespace-nowrap truncate">
                       {res.title}
                     </span>
-                    <span className="text-[10px] text-[#7c7b77] shrink-0">
+                    <span className="text-[10.5px] text-[#a8b4c4] shrink-0">
                       {res.type === 'deck' ? 'Deck' : 'Carta'}
                     </span>
                   </div>
-                  <p className="text-[10.5px] text-[#8b8a86] truncate">
+                  <p className="text-[11px] text-[#b4bfce] truncate">
                     {res.fullPath}
                   </p>
                 </button>
@@ -816,17 +816,17 @@ export default function DeckTreeSidebar({
                 onCloseMobileDrawer?.();
               }}
               aria-current={selectedDeckId === null ? 'true' : undefined}
-              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[13px] transition-colors mb-1 ${
+              className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] transition-colors mb-1.5 ${
                 selectedDeckId === null
-                  ? 'bg-white/[0.09] text-[#f1f1ef] font-medium'
-                  : 'text-[#b4b4b0] hover:bg-white/[0.05] hover:text-[#e8e8e6]'
+                  ? 'bg-[#4a6a91]/55 text-white font-medium ring-1 ring-[#8db4df]/35'
+                  : 'text-[#d3dce8] hover:bg-white/[0.09] hover:text-white'
               }`}
             >
               <LayoutGrid
-                size={13}
-                className={selectedDeckId === null ? 'text-[#8EB0D3] shrink-0' : 'text-[#8c8b87] shrink-0'}
+                size={14}
+                className={selectedDeckId === null ? 'text-[#9cc2ea] shrink-0' : 'text-[#b7c2d0] shrink-0'}
               />
-              <span className="truncate">Todos os baralhos</span>
+              <span className="whitespace-nowrap truncate">Todos os baralhos</span>
             </button>
 
             {/* Drop zone para mover deck para raiz */}
@@ -845,10 +845,10 @@ export default function DeckTreeSidebar({
                   const movedId = e.dataTransfer.getData('application/x-deck-id');
                   if (movedId) onDropDeck(movedId, null);
                 }}
-                className={`mb-1 rounded-md border border-dashed px-2 py-1.5 text-center text-[11px] transition-colors ${
+                className={`mb-1 rounded-md border border-dashed px-2.5 py-1.5 text-center text-[11px] transition-colors ${
                   rootDropActive
-                    ? 'border-sky-400/70 bg-sky-500/10 text-[#f1f1ef]'
-                    : 'border-white/[0.14] text-[#8b8a86]'
+                    ? 'border-sky-300/75 bg-sky-400/15 text-white'
+                    : 'border-white/[0.18] text-[#b7c2d0]'
                 }`}
               >
                 Soltar para mover à raiz
@@ -867,11 +867,11 @@ export default function DeckTreeSidebar({
 
             {roots.length === 0 && creatingParentId !== null ? (
               <div className="px-2.5 py-4 space-y-2">
-                <p className="text-xs text-[#8b8a86]">Nenhum baralho ainda.</p>
+                <p className="text-xs text-[#b7c2d0]">Nenhum baralho ainda.</p>
                 <button
                   type="button"
                   onClick={() => setCreatingParentId(null)}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-white/10 hover:bg-white/15 px-2.5 py-1.5 text-xs font-medium text-white transition"
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-md bg-white/14 hover:bg-white/20 px-2.5 py-1.5 text-xs font-medium text-white transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Criar primeiro deck
@@ -920,13 +920,13 @@ export default function DeckTreeSidebar({
         )}
       </div>
 
-      {/* Rodapé fiel ao Editor de Blocos (somente no modo Editar) */}
+      {/* Rodapé suave (somente no modo Editar) */}
       {editMode && (
-        <div className="border-t border-white/[0.07] p-2 space-y-1">
+        <div className="border-t border-white/[0.12] p-2.5 space-y-1">
           <button
             type="button"
             onClick={() => setCreatingParentId(null)}
-            className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-[#b4b4b0] hover:bg-white/[0.06] hover:text-white transition"
+            className="w-full flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs text-[#d3dce8] hover:bg-white/[0.09] hover:text-white transition"
           >
             <FolderPlus className="w-3.5 h-3.5" />
             Novo deck
@@ -935,7 +935,7 @@ export default function DeckTreeSidebar({
             <button
               type="button"
               onClick={() => onExportBranch(null)}
-              className="flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#9b9a97] hover:bg-white/[0.06] hover:text-white transition"
+              className="flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#b7c2d0] hover:bg-white/[0.09] hover:text-white transition"
             >
               <Download className="w-3 h-3" />
               Exportar
@@ -943,7 +943,7 @@ export default function DeckTreeSidebar({
             <button
               type="button"
               onClick={onOpenImportExport}
-              className="flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#9b9a97] hover:bg-white/[0.06] hover:text-white transition"
+              className="flex-1 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#b7c2d0] hover:bg-white/[0.09] hover:text-white transition"
             >
               <Upload className="w-3 h-3" />
               Importar
