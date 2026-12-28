@@ -59,6 +59,9 @@ import {
   playCardVictorySound,
   playSynapseTransmitSound,
 } from '@/lib/flashcardAudio';
+import RecrutaPerformanceStage, {
+  computeClampedAnchorCenter,
+} from './RecrutaPerformanceReaction';
 
 export interface StudyQueueItem {
   card: FlashcardRecord;
@@ -277,6 +280,43 @@ export default function DeckStudySession({
   const [pulseState, setPulseState] = useState<DeckPulseState | null>(null);
   const [synapseEvent, setSynapseEvent] = useState<SynapseTransferEvent | null>(null);
   const [exitFly, setExitFly] = useState<'right' | 'wrong' | null>(null);
+
+  // Mascote Recruta — reação animada nos 5 botões de desempenho
+  const [selectedRecruta, setSelectedRecruta] = useState<{
+    level: FlashcardDominio;
+    seq: number;
+  } | null>(null);
+  const [pressedDominio, setPressedDominio] = useState<{
+    level: FlashcardDominio;
+    seq: number;
+  } | null>(null);
+  const [recrutaAnchorPx, setRecrutaAnchorPx] = useState<number | null>(null);
+  const recrutaSeqRef = useRef(0);
+  const ratingWrapRef = useRef<HTMLDivElement | null>(null);
+  const ratingScrollerRef = useRef<HTMLDivElement | null>(null);
+  const ratingBtnRefs = useRef<Partial<Record<FlashcardDominio, HTMLButtonElement | null>>>({});
+
+  const updateRecrutaAnchor = useCallback((level: FlashcardDominio) => {
+    const pos = computeClampedAnchorCenter(
+      ratingWrapRef.current,
+      ratingBtnRefs.current[level] ?? null,
+      68
+    );
+    setRecrutaAnchorPx(pos);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedRecruta) return;
+    const sync = () => updateRecrutaAnchor(selectedRecruta.level);
+    sync();
+    const scroller = ratingScrollerRef.current;
+    window.addEventListener('resize', sync);
+    scroller?.addEventListener('scroll', sync, { passive: true });
+    return () => {
+      window.removeEventListener('resize', sync);
+      scroller?.removeEventListener('scroll', sync);
+    };
+  }, [selectedRecruta, updateRecrutaAnchor]);
 
   const arenaRef = useRef<HTMLDivElement | null>(null);
   const [leftPortEl, setLeftPortEl] = useState<HTMLSpanElement | null>(null);
@@ -549,6 +589,11 @@ export default function DeckStudySession({
   const handleRateDominio = useCallback(
     async (dominio: FlashcardDominio) => {
       if (isSaving || !currentItem) return;
+      recrutaSeqRef.current += 1;
+      const nextSeq = recrutaSeqRef.current;
+      setPressedDominio({ level: dominio, seq: nextSeq });
+      setSelectedRecruta({ level: dominio, seq: nextSeq });
+      updateRecrutaAnchor(dominio);
       setIsSaving(true);
       const legacy = DOMINIO_TO_LEGACY[dominio];
 
@@ -659,6 +704,7 @@ export default function DeckStudySession({
       recordBucketOutcome,
       soundEnabled,
       triggerDeckPulse,
+      updateRecrutaAnchor,
       v2Session,
     ]
   );
@@ -912,6 +958,9 @@ export default function DeckStudySession({
       setSelectedQuizIdx(null);
       setQuizSeed((s) => s + 1);
       setMatchMistakes(0);
+      setSelectedRecruta(null);
+      setPressedDominio(null);
+      setRecrutaAnchorPx(null);
       if (mode === 'match') {
         resetMatchBatch(nextQueue, 0, swapped);
       }
@@ -1708,22 +1757,47 @@ export default function DeckStudySession({
             </div>
 
             {mode === 'classic' && (
-              <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 md:pb-0">
-                {DOMINIO_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => void handleRateDominio(opt.id)}
-                    disabled={!isFlipped || isSaving}
-                    title={opt.label}
-                    className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-medium whitespace-nowrap shrink-0 transition-all disabled:opacity-25 disabled:grayscale flex items-center gap-1.5 ${opt.btnCls}`}
-                  >
-                    <span className="text-[10px] opacity-65 font-mono tabular-nums">
-                      {opt.shortcut}
-                    </span>
-                    <span>{opt.shortLabel}</span>
-                  </button>
-                ))}
+              <div ref={ratingWrapRef} className="relative">
+                <RecrutaPerformanceStage
+                  selectedLevel={selectedRecruta?.level ?? null}
+                  triggerSeq={selectedRecruta?.seq ?? 0}
+                  anchorLeftPx={recrutaAnchorPx}
+                  sizePx={68}
+                />
+                <div
+                  ref={ratingScrollerRef}
+                  className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-0.5 md:pb-0"
+                >
+                  {DOMINIO_OPTIONS.map((opt) => {
+                    const isPressed = pressedDominio?.level === opt.id;
+                    const isSelected = selectedRecruta?.level === opt.id;
+                    return (
+                      <button
+                        key={
+                          isPressed
+                            ? `${opt.id}-${pressedDominio?.seq ?? 0}`
+                            : opt.id
+                        }
+                        ref={(el) => {
+                          ratingBtnRefs.current[opt.id] = el;
+                        }}
+                        type="button"
+                        onClick={() => void handleRateDominio(opt.id)}
+                        disabled={!isFlipped || isSaving}
+                        aria-pressed={isSelected}
+                        title={opt.label}
+                        className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-medium whitespace-nowrap shrink-0 transition-all disabled:opacity-25 disabled:grayscale flex items-center gap-1.5 ${
+                          opt.btnCls
+                        } ${isPressed ? 'recruta-btn-press' : ''}`}
+                      >
+                        <span className="text-[10px] opacity-65 font-mono tabular-nums">
+                          {opt.shortcut}
+                        </span>
+                        <span>{opt.shortLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>

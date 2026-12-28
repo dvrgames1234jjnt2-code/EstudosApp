@@ -581,6 +581,345 @@ button, a, select, input, textarea, label {
   will-change: transform, opacity;
 }
 
+/* ── Recruta Performance Reactions (5 níveis) ───────────────────────── */
+@keyframes recrutaBtnPress {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(0.92);
+  }
+  68% {
+    transform: scale(1.035);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes recrutaExit {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.84);
+  }
+}
+
+@keyframes recrutaIdle {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0);
+  }
+}
+
+/* 1 — ERREI: queda de cima + squash + balança cabeça negativamente + decepção */
+@keyframes recrutaErrei {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -34px, 0) scale(0.9, 1.1);
+  }
+  26% {
+    opacity: 1;
+    transform: translate3d(0, 3px, 0) scale(1.08, 0.9);
+  }
+  36% {
+    transform: translate3d(0, -2px, 0) scale(0.98, 1.02) rotate(0deg);
+  }
+  48% {
+    transform: translate3d(-4px, 0, 0) rotate(-8deg);
+  }
+  60% {
+    transform: translate3d(4px, 0, 0) rotate(7deg);
+  }
+  72% {
+    transform: translate3d(-3px, 1px, 0) rotate(-5deg);
+  }
+  84% {
+    transform: translate3d(2px, 2px, 0) rotate(2.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 0) scale(1, 0.98) rotate(0deg);
+  }
+}
+
+@keyframes recrutaSweatDrop {
+  0%, 24% {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.7);
+  }
+  40% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  82% {
+    opacity: 0.9;
+    transform: translate3d(1px, 8px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(2px, 13px, 0) scale(0.7);
+  }
+}
+
+/* 2 — DEU BRANCO: pequeno salto + olha de um lado pro outro + coça a cabeça */
+@keyframes recrutaBranco {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.84, 0.88);
+  }
+  24% {
+    opacity: 1;
+    transform: translate3d(0, -12px, 0) scale(1.04, 1.06);
+  }
+  38% {
+    transform: translate3d(0, 0, 0) scale(1.03, 0.96);
+  }
+  52% {
+    transform: translate3d(-4px, -1px, 0) rotate(-6deg);
+  }
+  68% {
+    transform: translate3d(4px, -1px, 0) rotate(6deg);
+  }
+  82% {
+    transform: translate3d(-2px, 0, 0) rotate(-3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes recrutaQuestionFloat {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.55) rotate(-10deg);
+  }
+  28% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.1) rotate(6deg);
+  }
+  60% {
+    opacity: 0.95;
+    transform: translate3d(0, -7px, 0) scale(1) rotate(-4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0) scale(0.8) rotate(8deg);
+  }
+}
+
+/* 3 — COM ESFORÇO: entra caminhando com dificuldade + pausa + respira + enxuga suor */
+@keyframes recrutaEsforco {
+  0% {
+    opacity: 0;
+    transform: translate3d(-22px, 2px, 0) rotate(-7deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(-14px, -3px, 0) rotate(6deg);
+  }
+  34% {
+    transform: translate3d(-7px, 1px, 0) rotate(-6deg);
+  }
+  48% {
+    transform: translate3d(-1px, -2px, 0) rotate(4deg);
+  }
+  60% {
+    transform: translate3d(0, 0, 0) scale(1.03, 0.94) rotate(0deg);
+  }
+  76% {
+    transform: translate3d(0, -3px, 0) scale(0.98, 1.05);
+  }
+  88% {
+    transform: translate3d(0, 0, 0) scale(1.02, 0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes recrutaSweatWipe {
+  0%, 50% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.6);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(4px, -3px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(13px, 6px, 0) scale(0.65);
+  }
+}
+
+/* 4 — TRANQUILO: desliza suave + piscada + gesto de aprovação */
+@keyframes recrutaTranquilo {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, 6px, 0) scale(0.9);
+  }
+  46% {
+    opacity: 1;
+    transform: translate3d(2px, -3px, 0) scale(1.03) rotate(2deg);
+  }
+  66% {
+    transform: translate3d(0, 1px, 0) scale(0.99) rotate(-1.5deg);
+  }
+  84% {
+    transform: translate3d(0, -1px, 0) scale(1.01) rotate(0.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes recrutaSparklePop {
+  0%, 35% {
+    opacity: 0;
+    transform: scale(0.2) rotate(-25deg);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.2) rotate(12deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.85) rotate(35deg);
+  }
+}
+
+/* 5 — DOMINADO: salto animado + estufa peito + estrela dourada */
+@keyframes recrutaDominado {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.78, 0.84);
+  }
+  26% {
+    opacity: 1;
+    transform: translate3d(0, -18px, 0) scale(0.94, 1.1);
+  }
+  46% {
+    transform: translate3d(0, 2px, 0) scale(1.08, 0.92);
+  }
+  64% {
+    transform: translate3d(0, -4px, 0) scale(1.07, 1.04);
+  }
+  82% {
+    transform: translate3d(0, 0, 0) scale(1.02, 1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes recrutaStarBurst {
+  0%, 28% {
+    opacity: 0;
+    transform: translate3d(-4px, 8px, 0) scale(0.15) rotate(-35deg);
+  }
+  54% {
+    opacity: 1;
+    transform: translate3d(2px, -3px, 0) scale(1.25) rotate(12deg);
+  }
+  74% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.96) rotate(-4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.04) rotate(0deg);
+  }
+}
+
+@keyframes recrutaStarTwinkle {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scale(1.18) rotate(12deg);
+    opacity: 1;
+  }
+}
+
+.recruta-btn-press {
+  animation: recrutaBtnPress 310ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+
+.recruta-exit {
+  animation: recrutaExit 160ms ease-in forwards;
+  will-change: transform, opacity;
+}
+
+.recruta-idle {
+  animation: recrutaIdle 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.recruta-anim-ERREI {
+  transform-origin: center bottom;
+  animation: recrutaErrei 820ms cubic-bezier(0.22, 1.15, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.recruta-anim-BRANCO {
+  transform-origin: center bottom;
+  animation: recrutaBranco 800ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.recruta-anim-ESFORCO {
+  transform-origin: center bottom;
+  animation: recrutaEsforco 860ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.recruta-anim-TRANQUILO {
+  transform-origin: center bottom;
+  animation: recrutaTranquilo 660ms cubic-bezier(0.22, 1.18, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.recruta-anim-DOMINADO {
+  transform-origin: center bottom;
+  animation: recrutaDominado 780ms cubic-bezier(0.22, 1.26, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.recruta-prop-sweat-errei {
+  animation: recrutaSweatDrop 920ms ease-in-out both;
+}
+
+.recruta-prop-question {
+  animation: recrutaQuestionFloat 1250ms ease-out infinite;
+}
+
+.recruta-prop-sweat-esforco {
+  animation: recrutaSweatWipe 960ms ease-out both;
+}
+
+.recruta-prop-wink-shine {
+  animation: recrutaSparklePop 720ms ease-out both;
+}
+
+.recruta-prop-star-enter {
+  animation: recrutaStarBurst 780ms cubic-bezier(0.22, 1.32, 0.36, 1) both;
+}
+
+.recruta-prop-star-idle {
+  animation: recrutaStarTwinkle 1.9s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .flashcard-3d-inner {
     transition-duration: 120ms !important;
@@ -605,7 +944,21 @@ button, a, select, input, textarea, label {
   .mascot-wave,
   .mascot-hair-left,
   .mascot-hair-right,
-  .mascot-sparkle {
+  .mascot-sparkle,
+  .recruta-btn-press,
+  .recruta-exit,
+  .recruta-idle,
+  .recruta-anim-ERREI,
+  .recruta-anim-BRANCO,
+  .recruta-anim-ESFORCO,
+  .recruta-anim-TRANQUILO,
+  .recruta-anim-DOMINADO,
+  .recruta-prop-sweat-errei,
+  .recruta-prop-question,
+  .recruta-prop-sweat-esforco,
+  .recruta-prop-wink-shine,
+  .recruta-prop-star-enter,
+  .recruta-prop-star-idle {
     animation: none !important;
   }
   .vitrine-book-orbit {

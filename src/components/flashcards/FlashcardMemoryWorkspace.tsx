@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -48,6 +48,9 @@ import {
   playCardRetrySound,
   playCardSuccessSound,
 } from '@/lib/flashcardAudio';
+import RecrutaPerformanceStage, {
+  computeClampedAnchorCenter,
+} from './RecrutaPerformanceReaction';
 
 interface FlashcardMemoryWorkspaceProps {
   decks: DeckRecord[];
@@ -111,6 +114,35 @@ export default function FlashcardMemoryWorkspace({
   const [liveSession, setLiveSession] = useState<LiveSessionState | null>(null);
   const [finalSummary, setFinalSummary] = useState<SessionFinalSummary | null>(null);
   const [revealed, setRevealed] = useState(false);
+  const [selectedRecruta, setSelectedRecruta] = useState<{
+    level: FlashcardDominio;
+    seq: number;
+  } | null>(null);
+  const [pressedDominio, setPressedDominio] = useState<{
+    level: FlashcardDominio;
+    seq: number;
+  } | null>(null);
+  const [recrutaAnchorPx, setRecrutaAnchorPx] = useState<number | null>(null);
+  const recrutaSeqRef = useRef(0);
+  const ratingWrapRef = useRef<HTMLDivElement | null>(null);
+  const ratingBtnRefs = useRef<Partial<Record<FlashcardDominio, HTMLButtonElement | null>>>({});
+
+  const updateRecrutaAnchor = useCallback((level: FlashcardDominio) => {
+    const pos = computeClampedAnchorCenter(
+      ratingWrapRef.current,
+      ratingBtnRefs.current[level] ?? null,
+      68
+    );
+    setRecrutaAnchorPx(pos);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedRecruta) return;
+    const sync = () => updateRecrutaAnchor(selectedRecruta.level);
+    sync();
+    window.addEventListener('resize', sync);
+    return () => window.removeEventListener('resize', sync);
+  }, [selectedRecruta, updateRecrutaAnchor]);
 
   const cardById = useMemo(() => {
     const map = new Map<string, FlashcardRecord>();
@@ -245,6 +277,13 @@ export default function FlashcardMemoryWorkspace({
   const handleAnswer = useCallback(
     async (resposta: FlashcardDominio | null, skip = false) => {
       if (!liveSession || !currentPendingAppearance || busy) return;
+      if (!skip && resposta) {
+        recrutaSeqRef.current += 1;
+        const nextSeq = recrutaSeqRef.current;
+        setPressedDominio({ level: resposta, seq: nextSeq });
+        setSelectedRecruta({ level: resposta, seq: nextSeq });
+        updateRecrutaAnchor(resposta);
+      }
       setBusy(true);
       setErrorMsg(null);
       try {
@@ -265,6 +304,9 @@ export default function FlashcardMemoryWorkspace({
         setLiveSession(res.live);
         if (res.finalSummary) {
           setFinalSummary(res.finalSummary);
+          setSelectedRecruta(null);
+          setPressedDominio(null);
+          setRecrutaAnchorPx(null);
           void loadBundle();
         }
       } catch (err) {
@@ -273,7 +315,7 @@ export default function FlashcardMemoryWorkspace({
         setBusy(false);
       }
     },
-    [liveSession, currentPendingAppearance, busy, loadBundle]
+    [liveSession, currentPendingAppearance, busy, loadBundle, updateRecrutaAnchor]
   );
 
   const handleAbandon = async () => {
@@ -630,23 +672,45 @@ export default function FlashcardMemoryWorkspace({
           </button>
         </div>
 
-        {/* 5 opções de domínio */}
-        {revealed && (
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
-            {DOMINIO_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                disabled={busy}
-                onClick={() => void handleAnswer(opt.id, false)}
-                className={`btn-carton p-3 text-left flex flex-col justify-between gap-1.5 ${opt.btnCls}`}
-              >
-                <span className="text-[10px] font-mono opacity-70">[{opt.shortcut}]</span>
-                <span className="text-xs font-light leading-snug">{opt.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        {/* 5 opções de domínio + palco flutuante do Recruta */}
+        <div ref={ratingWrapRef} className="relative pt-1">
+          <RecrutaPerformanceStage
+            selectedLevel={selectedRecruta?.level ?? null}
+            triggerSeq={selectedRecruta?.seq ?? 0}
+            anchorLeftPx={recrutaAnchorPx}
+            sizePx={68}
+          />
+          {revealed && (
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+              {DOMINIO_OPTIONS.map((opt) => {
+                const isPressed = pressedDominio?.level === opt.id;
+                const isSelected = selectedRecruta?.level === opt.id;
+                return (
+                  <button
+                    key={
+                      isPressed
+                        ? `${opt.id}-${pressedDominio?.seq ?? 0}`
+                        : opt.id
+                    }
+                    ref={(el) => {
+                      ratingBtnRefs.current[opt.id] = el;
+                    }}
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={isSelected}
+                    onClick={() => void handleAnswer(opt.id, false)}
+                    className={`btn-carton p-3 text-left flex flex-col justify-between gap-1.5 ${
+                      opt.btnCls
+                    } ${isPressed ? 'recruta-btn-press' : ''}`}
+                  >
+                    <span className="text-[10px] font-mono opacity-70">[{opt.shortcut}]</span>
+                    <span className="text-xs font-light leading-snug">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     );
   }
