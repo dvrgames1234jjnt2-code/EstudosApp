@@ -138,7 +138,7 @@ const playSuccessSound = () => {
   }
 };
 
-function cleanMathLatex(text: string): string {
+export function cleanMathLatex(text: string): string {
   if (!text) return "";
 
   let str = text;
@@ -211,7 +211,7 @@ function cleanMathLatex(text: string): string {
   return str;
 }
 
-function formatQuestionText(text: string, compact = false): React.ReactElement {
+export function formatQuestionText(text: string, compact = false): React.ReactElement {
   if (!text) return <></>;
 
   let cleaned = cleanMathLatex(text).replace(/\r\n?/g, "\n").trim();

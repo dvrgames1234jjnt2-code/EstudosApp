@@ -140,6 +140,7 @@ const VerificadorIDsTab = dynamic(() => import("../../components/banco/Verificad
 const FlashcardsView = dynamic(() => import("../../components/flashcards/FlashcardsView"), { ssr: false });
 const BlocosEditorTab = dynamic(() => import("../../components/blocos-editor/BlocosEditorTab"), { ssr: false });
 const AdminManagerTab = dynamic(() => import("../../components/banco/AdminManagerTab"), { ssr: false });
+const SimuladoFocusView = dynamic(() => import("../../components/banco/SimuladoFocusView"), { ssr: false });
 
 // ──────────────────────────────────────────────
 // Types
@@ -325,6 +326,10 @@ export default function BancoPage() {
   const [resolverIndex, setResolverIndex] = useState(0);
   const [isSaving, setIsSaving]     = useState(false);
   const [selectedSimulado, setSelectedSimulado] = useState<string | null>(null);
+  const [simuladoFocus, setSimuladoFocus] = useState<{
+    questions: BancoQuestion[];
+    initialIndex: number;
+  } | null>(null);
   const [isAdmin, setIsAdmin]       = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<BancoQuestion | null>(null);
   const [orgNodes, setOrgNodes]     = useState<any[]>([]);
@@ -3680,10 +3685,7 @@ export default function BancoPage() {
                 if (!user) { setShowAuthModal(true); return; }
                 if (orderedQuestions.length === 0) return;
                 const safeIdx = Math.max(0, Math.min(startIdx, orderedQuestions.length - 1));
-                setResolverQueue(orderedQuestions);
-                setResolverIndex(safeIdx);
-                setSelectedQuestion(orderedQuestions[safeIdx]);
-                setActiveTab("resolver");
+                setSimuladoFocus({ questions: orderedQuestions, initialIndex: safeIdx });
               }}
               onOpenDesempenho={(orderedQuestions) => {
                 if (orderedQuestions.length === 0) return;
@@ -3887,6 +3889,21 @@ export default function BancoPage() {
             <X size={13} />
           </button>
         </div>
+      )}
+      {simuladoFocus && (
+        <SimuladoFocusView
+          questions={simuladoFocus.questions}
+          initialIndex={simuladoFocus.initialIndex}
+          onAnswer={handleAnswer}
+          onExit={() => setSimuladoFocus(null)}
+          onOpenQuestionInStudy={(qs, idx) => {
+            setResolverQueue(qs);
+            setResolverIndex(idx);
+            setSelectedQuestion(qs[idx]);
+            setSimuladoFocus(null);
+            setActiveTab("resolver");
+          }}
+        />
       )}
     </div>
   );
