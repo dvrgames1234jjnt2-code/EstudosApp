@@ -22,6 +22,7 @@ import {
   Tag,
   Check,
   AlertTriangle,
+  Shield,
   ShieldAlert,
 } from 'lucide-react';
 import {
@@ -62,6 +63,7 @@ import {
 import RecrutaPerformanceStage, {
   computeClampedAnchorCenter,
 } from './RecrutaPerformanceReaction';
+import FlashcardTowerDefense from './towerDefense/FlashcardTowerDefense';
 
 export interface StudyQueueItem {
   card: FlashcardRecord;
@@ -70,7 +72,7 @@ export interface StudyQueueItem {
   metrics?: CardHistoryMetrics;
 }
 
-export type StudyGameMode = 'classic' | 'quiz' | 'match';
+export type StudyGameMode = 'classic' | 'quiz' | 'match' | 'defense';
 
 interface DeckStudySessionProps {
   title: string;
@@ -994,6 +996,21 @@ export default function DeckStudySession({
     restartSession(snapshotWrong);
   }, [mode, restartSession, wrongItems]);
 
+  // ── MODO TOWER DEFENSE PIXEL ART ──
+  if (mode === 'defense') {
+    return (
+      <FlashcardTowerDefense
+        title={title}
+        items={items}
+        onRecordReview={onRecordReview}
+        onExit={() => {
+          if (initialMode === 'defense') onExit();
+          else setMode('classic');
+        }}
+      />
+    );
+  }
+
   // ── TELA DE VITÓRIA / RESUMO DA RODADA ──
   if (isCompleted || !currentItem) {
     const totalRated = Object.values(ratedCounts).reduce((a, b) => a + b, 0);
@@ -1159,6 +1176,7 @@ export default function DeckStudySession({
               { id: 'classic', label: 'Clássico', icon: Layers },
               { id: 'quiz', label: 'Quiz', icon: HelpCircle },
               { id: 'match', label: 'Pares', icon: Grid2X2 },
+              { id: 'defense', label: 'Defesa', icon: Shield },
             ] as const
           ).map((m) => {
             const Icon = m.icon;

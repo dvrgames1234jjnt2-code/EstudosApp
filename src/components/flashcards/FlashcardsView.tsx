@@ -18,6 +18,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Shield,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -1210,6 +1211,25 @@ export default function FlashcardsView() {
             >
               {editMode ? <Check className="w-3 h-3" /> : <Pencil className="w-3 h-3" />}
               <span>{editMode ? 'Concluir' : 'Editar'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={overviewScopedCards.length === 0}
+              onClick={() =>
+                startStudy(
+                  overviewDeckFilter === 'all'
+                    ? 'Bastião · Todos os Baralhos'
+                    : tree.deckMap.get(overviewDeckFilter)?.name ?? 'Bastião',
+                  overviewScopedCards,
+                  'defense'
+                )
+              }
+              title="Abrir Tower Defense pixel art com seus flashcards"
+              className="ml-0.5 px-2 sm:px-2.5 py-1 rounded bg-[#2d3b4e] hover:bg-[#3a4d66] border border-[#d4a84f]/55 disabled:opacity-40 text-[11px] font-medium text-[#fde68a] inline-flex items-center gap-1 transition whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Shield size={11} />
+              <span className="hidden sm:inline">Defesa</span>
             </button>
 
             <button
