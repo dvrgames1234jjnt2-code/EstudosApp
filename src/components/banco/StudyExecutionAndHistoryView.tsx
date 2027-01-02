@@ -96,6 +96,11 @@ function shiftLocalDateKey(baseDateKey: string, deltaDays: number): string {
   return formatLocalDateKey(d);
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function isValidDateKey(val: string): boolean {
+  return ISO_DATE_RE.test(val);
+}
+
 function getActivityBlockSummary(act: StudyActivityRecord): {
   isMixed: boolean;
   label: string;
@@ -385,12 +390,21 @@ export default function StudyExecutionAndHistoryView({
   );
   const [historyBlockFilter, setHistoryBlockFilter] = useState<StudyBlockType | 'all'>('all');
   const [historyScope, setHistoryScope] = useState<ActivityScope>('all');
-  const [historyViewMode, setHistoryViewMode] = useState<'list' | 'tree'>('list');
+  const [historyViewMode, setHistoryViewMode] = useState<'list' | 'tree'>('tree');
   const [sortBy, setSortBy] = useState<ActivitySort>('priority');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [showCustomRange, setShowCustomRange] = useState(false);
-  const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
+  const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>(() => ({
+    'root:planned': true,
+    'root:completed': true,
+    ...(preselectedExecution?.disciplineId
+      ? {
+          [`disc:planned:${preselectedExecution.disciplineId}`]: true,
+          [`disc:completed:${preselectedExecution.disciplineId}`]: true,
+        }
+      : {}),
+  }));
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyActivityId, setBusyActivityId] = useState<string | null>(null);
 
@@ -418,14 +432,28 @@ export default function StudyExecutionAndHistoryView({
     return map;
   }, [disciplines]);
 
+  const [lastPreselected, setLastPreselected] = useState(preselectedExecution);
+  if (preselectedExecution !== lastPreselected) {
+    setLastPreselected(preselectedExecution);
+    if (preselectedExecution) {
+      if (preselectedExecution.disciplineId) {
+        setHistoryDiscFilter(preselectedExecution.disciplineId);
+        setExpandedNodes((prev) => ({
+          ...prev,
+          'root:planned': true,
+          'root:completed': true,
+          [`disc:planned:${preselectedExecution.disciplineId}`]: true,
+          [`disc:completed:${preselectedExecution.disciplineId}`]: true,
+        }));
+      }
+      if (preselectedExecution.subjectHint !== undefined) {
+        setHistorySearch(preselectedExecution.subjectHint);
+      }
+    }
+  }
+
   useEffect(() => {
     if (!preselectedExecution) return;
-    if (preselectedExecution.disciplineId) {
-      setHistoryDiscFilter(preselectedExecution.disciplineId);
-    }
-    if (preselectedExecution.subjectHint !== undefined) {
-      setHistorySearch(preselectedExecution.subjectHint);
-    }
     onClearPreselection();
   }, [preselectedExecution, onClearPreselection]);
 
@@ -475,27 +503,73 @@ export default function StudyExecutionAndHistoryView({
     }));
   };
 
-  const isSingleDay = Boolean(dateFrom && dateTo && dateFrom === dateTo);
+  const [effectiveDateFrom, effectiveDateTo] = useMemo(() => {
+    const f = isValidDateKey(dateFrom) ? dateFrom : '';
+    const t = isValidDateKey(dateTo) ? dateTo : '';
+    if (f && t && f > t) return [t, f] as const;
+    return [f, t] as const;
+  }, [dateFrom, dateTo]);
+
+  const isSingleDay = Boolean(
+    effectiveDateFrom && effectiveDateTo && effectiveDateFrom === effectiveDateTo
+  );
   const singleDayLabel = isSingleDay
-    ? dateFrom === todayKey
+    ? effectiveDateFrom === todayKey
       ? 'Hoje'
-      : dateFrom === yesterdayKey
+      : effectiveDateFrom === yesterdayKey
         ? 'Ontem'
-        : formatDateBrShort(dateFrom)
+        : formatDateBrShort(effectiveDateFrom)
     : '';
 
+  const isPreset7d =
+    effectiveDateFrom === last7FromKey && effectiveDateTo === todayKey;
+  const isPresetMonth =
+    effectiveDateFrom === monthStartKey && effectiveDateTo === todayKey;
+  const isCustomRangeActive = Boolean(
+    (effectiveDateFrom || effectiveDateTo) &&
+      !isSingleDay &&
+      !isPreset7d &&
+      !isPresetMonth
+  );
+
   const selectSingleDay = (dayKey: string) => {
+    if (!isValidDateKey(dayKey)) return;
     setDateFrom(dayKey);
     setDateTo(dayKey);
+    setShowCustomRange(false);
+  };
+
+  const clearDateFilter = () => {
+    setDateFrom('');
+    setDateTo('');
+    setShowCustomRange(false);
   };
 
   const stepSingleDay = (deltaDays: number) => {
     const baseKey = isSingleDay
-      ? dateFrom
+      ? effectiveDateFrom
       : deltaDays < 0
         ? todayKey
         : yesterdayKey;
     selectSingleDay(shiftLocalDateKey(baseKey, deltaDays));
+  };
+
+  const handleSelectDisciplineTab = (discId: string) => {
+    if (discId === 'all') {
+      setHistoryDiscFilter('all');
+      return;
+    }
+    const nextId = historyDiscFilter === discId ? 'all' : discId;
+    setHistoryDiscFilter(nextId);
+    if (nextId !== 'all') {
+      setExpandedNodes((prev) => ({
+        ...prev,
+        'root:planned': true,
+        'root:completed': true,
+        [`disc:planned:${nextId}`]: true,
+        [`disc:completed:${nextId}`]: true,
+      }));
+    }
   };
 
   const clearAllHistoryFilters = () => {
@@ -513,7 +587,7 @@ export default function StudyExecutionAndHistoryView({
     (historyDiscFilter !== 'all' ? 1 : 0) +
     (historyBlockFilter !== 'all' ? 1 : 0) +
     (historyScope !== 'all' ? 1 : 0) +
-    (dateFrom || dateTo ? 1 : 0);
+    (effectiveDateFrom || effectiveDateTo ? 1 : 0);
 
   // KPIs operacionais globais (atrasadas e hoje sempre visíveis independente da janela de data)
   const operationalAlerts = useMemo(() => {
@@ -535,6 +609,78 @@ export default function StudyExecutionAndHistoryView({
     return { overdueCount, dueTodayCount, doneTodayCount, doneTodaySeconds };
   }, [activities, historyDiscFilter, todayKey]);
 
+  // Contagem por matéria para as abas/pastinhas alternantes (considerando busca, bloco e data)
+  const disciplineTabs = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    const countMap = new Map<string, { count: number; overdueCount: number }>();
+    let totalMatching = 0;
+    let totalOverdue = 0;
+
+    for (const act of activities) {
+      if (historyBlockFilter !== 'all' && !activityHasBlock(act, historyBlockFilter)) continue;
+      const actDateKey = act.actualDate || act.plannedDate || '';
+      if (effectiveDateFrom && (!actDateKey || actDateKey < effectiveDateFrom)) continue;
+      if (effectiveDateTo && (!actDateKey || actDateKey > effectiveDateTo)) continue;
+      if (!matchesSearchQuery(act, q, disciplineById)) continue;
+
+      totalMatching += 1;
+      const isOverdue = !act.actualDate && Boolean(act.plannedDate && act.plannedDate < todayKey);
+      if (isOverdue) totalOverdue += 1;
+
+      const cur = countMap.get(act.disciplineId) ?? { count: 0, overdueCount: 0 };
+      cur.count += 1;
+      if (isOverdue) cur.overdueCount += 1;
+      countMap.set(act.disciplineId, cur);
+    }
+
+    const tabs: {
+      id: string;
+      name: string;
+      code?: string;
+      color?: string;
+      count: number;
+      overdueCount: number;
+    }[] = [];
+
+    const included = new Set<string>();
+    for (const d of activeDisciplines) {
+      const stats = countMap.get(d.id) ?? { count: 0, overdueCount: 0 };
+      tabs.push({
+        id: d.id,
+        name: d.name,
+        code: d.code,
+        color: d.color,
+        count: stats.count,
+        overdueCount: stats.overdueCount,
+      });
+      included.add(d.id);
+    }
+
+    for (const [discId, stats] of countMap.entries()) {
+      if (included.has(discId)) continue;
+      const disc = disciplineById.get(discId);
+      tabs.push({
+        id: discId,
+        name: disc?.name ?? 'Disciplina',
+        code: disc?.code,
+        color: disc?.color,
+        count: stats.count,
+        overdueCount: stats.overdueCount,
+      });
+    }
+
+    return { tabs, totalMatching, totalOverdue };
+  }, [
+    activities,
+    activeDisciplines,
+    disciplineById,
+    historyBlockFilter,
+    historySearch,
+    effectiveDateFrom,
+    effectiveDateTo,
+    todayKey,
+  ]);
+
   const blockTotalCounts = useMemo(() => {
     const counts: Record<StudyBlockType, number> = {
       revisao: 0,
@@ -546,8 +692,8 @@ export default function StudyExecutionAndHistoryView({
     for (const act of activities) {
       if (historyDiscFilter !== 'all' && act.disciplineId !== historyDiscFilter) continue;
       const actDateKey = act.actualDate || act.plannedDate || '';
-      if (dateFrom && (!actDateKey || actDateKey < dateFrom)) continue;
-      if (dateTo && (!actDateKey || actDateKey > dateTo)) continue;
+      if (effectiveDateFrom && (!actDateKey || actDateKey < effectiveDateFrom)) continue;
+      if (effectiveDateTo && (!actDateKey || actDateKey > effectiveDateTo)) continue;
       if (!matchesSearchQuery(act, q, disciplineById)) continue;
 
       const actTopics = getActivityTopics(act);
@@ -559,7 +705,14 @@ export default function StudyExecutionAndHistoryView({
       }
     }
     return counts;
-  }, [activities, historyDiscFilter, historySearch, dateFrom, dateTo, disciplineById]);
+  }, [
+    activities,
+    historyDiscFilter,
+    historySearch,
+    effectiveDateFrom,
+    effectiveDateTo,
+    disciplineById,
+  ]);
 
   // Atividades filtradas por disciplina/bloco/data/busca (base para contadores de escopo)
   const baseFilteredActivities = useMemo(() => {
@@ -568,11 +721,19 @@ export default function StudyExecutionAndHistoryView({
       if (historyDiscFilter !== 'all' && act.disciplineId !== historyDiscFilter) return false;
       if (historyBlockFilter !== 'all' && !activityHasBlock(act, historyBlockFilter)) return false;
       const actDateKey = act.actualDate || act.plannedDate || '';
-      if (dateFrom && (!actDateKey || actDateKey < dateFrom)) return false;
-      if (dateTo && (!actDateKey || actDateKey > dateTo)) return false;
+      if (effectiveDateFrom && (!actDateKey || actDateKey < effectiveDateFrom)) return false;
+      if (effectiveDateTo && (!actDateKey || actDateKey > effectiveDateTo)) return false;
       return matchesSearchQuery(act, q, disciplineById);
     });
-  }, [activities, historySearch, historyDiscFilter, historyBlockFilter, dateFrom, dateTo, disciplineById]);
+  }, [
+    activities,
+    historySearch,
+    historyDiscFilter,
+    historyBlockFilter,
+    effectiveDateFrom,
+    effectiveDateTo,
+    disciplineById,
+  ]);
 
   const plannedActivities = useMemo(() => {
     return baseFilteredActivities
@@ -688,7 +849,7 @@ export default function StudyExecutionAndHistoryView({
   };
   const collapseAllTree = () => setExpandedNodes({});
 
-  const activeChartDateKey = isSingleDay ? dateFrom : todayKey;
+  const activeChartDateKey = isSingleDay ? effectiveDateFrom : todayKey;
   const activeChartDateLabel = isSingleDay ? singleDayLabel : 'Hoje';
 
   const daySituation = useMemo(() => {
@@ -774,8 +935,8 @@ export default function StudyExecutionAndHistoryView({
     for (const act of activities) {
       if (!act.actualDate) continue;
       if (historyDiscFilter !== 'all' && act.disciplineId !== historyDiscFilter) continue;
-      if (dateFrom && act.actualDate < dateFrom) continue;
-      if (dateTo && act.actualDate > dateTo) continue;
+      if (effectiveDateFrom && act.actualDate < effectiveDateFrom) continue;
+      if (effectiveDateTo && act.actualDate > effectiveDateTo) continue;
 
       const disc = disciplineById.get(act.disciplineId);
       const discName = disc?.name ?? act.disciplineName ?? 'Disciplina';
@@ -846,8 +1007,8 @@ export default function StudyExecutionAndHistoryView({
     disciplineById,
     historyDiscFilter,
     historyBlockFilter,
-    dateFrom,
-    dateTo,
+    effectiveDateFrom,
+    effectiveDateTo,
     topicRankingOnlyRevisions,
     topicRankingSort,
   ]);
@@ -871,8 +1032,8 @@ export default function StudyExecutionAndHistoryView({
       if (historyDiscFilter !== 'all' && act.disciplineId !== historyDiscFilter) continue;
       if (historyBlockFilter !== 'all' && !activityHasBlock(act, historyBlockFilter)) continue;
       const actDateKey = act.actualDate || act.plannedDate || '';
-      if (dateFrom && (!actDateKey || actDateKey < dateFrom)) continue;
-      if (dateTo && (!actDateKey || actDateKey > dateTo)) continue;
+      if (effectiveDateFrom && (!actDateKey || actDateKey < effectiveDateFrom)) continue;
+      if (effectiveDateTo && (!actDateKey || actDateKey > effectiveDateTo)) continue;
 
       const weakPoints = getActivityWeakPoints(act);
       if (weakPoints.length === 0) continue;
@@ -916,17 +1077,26 @@ export default function StudyExecutionAndHistoryView({
       return b.lastDate.localeCompare(a.lastDate);
     });
     return list;
-  }, [activities, disciplineById, historyDiscFilter, historyBlockFilter, dateFrom, dateTo]);
+  }, [
+    activities,
+    disciplineById,
+    historyDiscFilter,
+    historyBlockFilter,
+    effectiveDateFrom,
+    effectiveDateTo,
+  ]);
 
   const activePeriodLabel = useMemo(() => {
-    if (!dateFrom && !dateTo) return 'Todo o histórico';
+    if (!effectiveDateFrom && !effectiveDateTo) return 'Todo o histórico';
     if (isSingleDay) return singleDayLabel;
-    if (dateFrom === last7FromKey && dateTo === todayKey) return 'Últimos 7 dias';
-    if (dateFrom === monthStartKey && dateTo === todayKey) return 'Este mês';
-    if (dateFrom && dateTo) return `${formatDateBrShort(dateFrom)} – ${formatDateBrShort(dateTo)}`;
-    if (dateFrom) return `Desde ${formatDateBrShort(dateFrom)}`;
-    return `Até ${formatDateBrShort(dateTo)}`;
-  }, [dateFrom, dateTo, isSingleDay, singleDayLabel, last7FromKey, todayKey, monthStartKey]);
+    if (isPreset7d) return 'Últimos 7 dias';
+    if (isPresetMonth) return 'Este mês';
+    if (effectiveDateFrom && effectiveDateTo) {
+      return `${formatDateBrShort(effectiveDateFrom)} – ${formatDateBrShort(effectiveDateTo)}`;
+    }
+    if (effectiveDateFrom) return `Desde ${formatDateBrShort(effectiveDateFrom)}`;
+    return `Até ${formatDateBrShort(effectiveDateTo)}`;
+  }, [effectiveDateFrom, effectiveDateTo, isSingleDay, singleDayLabel, isPreset7d, isPresetMonth]);
 
   const radius = 34;
   const circumference = 2 * Math.PI * radius;
@@ -1001,23 +1171,9 @@ export default function StudyExecutionAndHistoryView({
             <button
               type="button"
               role="tab"
-              aria-selected={historyViewMode === 'list'}
-              onClick={() => setHistoryViewMode('list')}
-              className={`min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-md inline-flex items-center justify-center gap-1.5 transition-colors ${
-                historyViewMode === 'list'
-                  ? 'bg-[#262932] text-[#eef0f4] font-medium'
-                  : 'text-[#8e95a3] hover:text-[#e2e5ec]'
-              }`}
-            >
-              <LayoutList size={13} />
-              <span>Tabela</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
               aria-selected={historyViewMode === 'tree'}
               onClick={() => setHistoryViewMode('tree')}
-              className={`min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-md inline-flex items-center justify-center gap-1.5 transition-colors ${
+              className={`min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-md inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                 historyViewMode === 'tree'
                   ? 'bg-[#262932] text-[#eef0f4] font-medium'
                   : 'text-[#8e95a3] hover:text-[#e2e5ec]'
@@ -1025,6 +1181,20 @@ export default function StudyExecutionAndHistoryView({
             >
               <FolderTree size={13} />
               <span>Pastas</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={historyViewMode === 'list'}
+              onClick={() => setHistoryViewMode('list')}
+              className={`min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-md inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                historyViewMode === 'list'
+                  ? 'bg-[#262932] text-[#eef0f4] font-medium'
+                  : 'text-[#8e95a3] hover:text-[#e2e5ec]'
+              }`}
+            >
+              <LayoutList size={13} />
+              <span>Tabela</span>
             </button>
           </div>
 
@@ -1056,9 +1226,12 @@ export default function StudyExecutionAndHistoryView({
         <button
           type="button"
           onClick={() => {
-            setDateFrom('');
-            setDateTo('');
-            setHistoryScope((prev) => (prev === 'overdue' ? 'all' : 'overdue'));
+            if (historyScope === 'overdue') {
+              setHistoryScope('all');
+            } else {
+              clearDateFilter();
+              setHistoryScope('overdue');
+            }
           }}
           className={`text-left rounded-xl border px-3.5 py-3 transition-colors ${
             historyScope === 'overdue'
@@ -1088,11 +1261,16 @@ export default function StudyExecutionAndHistoryView({
         <button
           type="button"
           onClick={() => {
-            selectSingleDay(todayKey);
-            setHistoryScope('planned');
+            if (isSingleDay && effectiveDateFrom === todayKey && historyScope === 'planned') {
+              clearDateFilter();
+              setHistoryScope('all');
+            } else {
+              selectSingleDay(todayKey);
+              setHistoryScope('planned');
+            }
           }}
           className={`text-left rounded-xl border px-3.5 py-3 transition-colors ${
-            isSingleDay && dateFrom === todayKey && historyScope === 'planned'
+            isSingleDay && effectiveDateFrom === todayKey && historyScope === 'planned'
               ? 'bg-[#26221b] border-amber-500/45'
               : 'bg-[#1c1d21] border-[#2b2d34] hover:border-white/[0.16]'
           }`}
@@ -1116,9 +1294,15 @@ export default function StudyExecutionAndHistoryView({
 
         <button
           type="button"
-          onClick={() => setHistoryScope((prev) => (prev === 'planned' ? 'all' : 'planned'))}
+          onClick={() => {
+            if (isSingleDay && effectiveDateFrom === todayKey && historyScope === 'planned') {
+              clearDateFilter();
+            } else {
+              setHistoryScope((prev) => (prev === 'planned' ? 'all' : 'planned'));
+            }
+          }}
           className={`text-left rounded-xl border px-3.5 py-3 transition-colors ${
-            historyScope === 'planned' && !(isSingleDay && dateFrom === todayKey)
+            historyScope === 'planned' && !(isSingleDay && effectiveDateFrom === todayKey)
               ? 'bg-[#22252d] border-white/[0.22]'
               : 'bg-[#1c1d21] border-[#2b2d34] hover:border-white/[0.16]'
           }`}
@@ -1229,107 +1413,145 @@ export default function StudyExecutionAndHistoryView({
         })}
       </section>
 
-      {/* ── ÁREA PRINCIPAL: FILTROS + FILA OPERACIONAL ── */}
-      <section className="rounded-xl bg-[#1c1d21] border border-[#2b2d34] overflow-hidden">
-        {/* Barra operacional de filtros sempre acessível */}
+      {/* ── ÁREA PRINCIPAL: PASTINHAS POR MATÉRIA + FILTROS + ATIVIDADES ── */}
+      <section className="rounded-xl bg-[#1c1d21] border border-[#2b2d34]">
+        {/* Alternantes por matéria (pastinhas) */}
+        <div
+          role="tablist"
+          aria-label="Filtrar atividades por matéria"
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3.5 sm:px-4 pt-3 pb-2.5 border-b border-white/[0.06]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={historyDiscFilter === 'all'}
+            onClick={() => handleSelectDisciplineTab('all')}
+            className={`inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[34px] px-3 rounded-lg border text-xs whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+              historyDiscFilter === 'all'
+                ? 'bg-[#262932] border-white/[0.16] text-[#eef0f4] font-medium'
+                : 'bg-transparent border-transparent text-[#8e95a3] hover:text-slate-200 hover:bg-white/[0.04]'
+            }`}
+          >
+            {historyDiscFilter === 'all' ? (
+              <FolderOpen size={13} className="text-slate-200 shrink-0" />
+            ) : (
+              <Folder size={13} className="text-slate-500 shrink-0" />
+            )}
+            <span>Todas</span>
+            <span className="text-[11px] opacity-70">{disciplineTabs.totalMatching}</span>
+          </button>
+
+          {disciplineTabs.tabs.map((tab) => {
+            const isSelected = historyDiscFilter === tab.id;
+            const colorMeta = getDisciplineColorMeta(tab.color);
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => handleSelectDisciplineTab(tab.id)}
+                title={tab.name}
+                className={`inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[34px] px-3 rounded-lg border text-xs whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                  isSelected
+                    ? 'bg-[#262932] border-white/[0.16] text-[#eef0f4] font-medium'
+                    : 'bg-transparent border-transparent text-[#949ba8] hover:text-slate-200 hover:bg-white/[0.04]'
+                }`}
+              >
+                {isSelected ? (
+                  <FolderOpen size={13} className="shrink-0" style={{ color: colorMeta.hex }} />
+                ) : (
+                  <Folder size={13} className="shrink-0 opacity-85" style={{ color: colorMeta.hex }} />
+                )}
+                <span className="max-w-[160px] truncate">{tab.name}</span>
+                <span className="text-[11px] opacity-70">{tab.count}</span>
+                {tab.overdueCount > 0 && (
+                  <span className="text-[10.5px] text-rose-300/90">
+                    · {tab.overdueCount} atr.
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Barra operacional de busca e data */}
         <div className="p-3.5 sm:p-4 border-b border-white/[0.06] space-y-2.5">
           <div className="flex flex-col lg:flex-row lg:items-center gap-2">
-            {/* Busca + Disciplina */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 min-w-0">
-              <div className="relative flex-1 min-w-0 sm:max-w-[300px]">
-                <Search
-                  size={14}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-[#737b8a] pointer-events-none"
-                />
-                <input
-                  type="text"
-                  value={historySearch}
-                  onChange={(e) => setHistorySearch(e.target.value)}
-                  placeholder="Buscar assunto, ponto fraco ou matéria..."
-                  className="w-full h-10 sm:h-9 bg-[#15161a] border border-white/[0.08] focus:border-white/25 rounded-lg pl-9 pr-8 text-xs text-slate-200 placeholder:text-[#6f7785] focus:outline-none transition-colors"
-                />
-                {historySearch && (
-                  <button
-                    type="button"
-                    onClick={() => setHistorySearch('')}
-                    aria-label="Limpar busca"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 p-1"
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-
-              <select
-                aria-label="Filtrar por disciplina"
-                value={historyDiscFilter}
-                onChange={(e) => setHistoryDiscFilter(e.target.value)}
-                className="w-full sm:w-auto sm:max-w-[210px] h-10 sm:h-9 bg-[#15161a] border border-white/[0.08] rounded-lg px-3 text-xs text-slate-200 focus:outline-none cursor-pointer"
-              >
-                <option value="all" className="bg-[#191919] text-slate-200">
-                  Todas as disciplinas
-                </option>
-                {disciplines.map((d) => (
-                  <option
-                    key={d.id}
-                    value={d.id}
-                    className="bg-[#191919] text-slate-200"
-                  >
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+            {/* Busca */}
+            <div className="relative flex-1 min-w-0">
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-[#737b8a] pointer-events-none"
+              />
+              <input
+                type="text"
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder="Buscar assunto, ponto fraco ou matéria..."
+                className="w-full h-10 sm:h-9 bg-[#15161a] border border-white/[0.08] focus:border-white/25 rounded-lg pl-9 pr-8 text-xs text-slate-200 placeholder:text-[#6f7785] focus:outline-none transition-colors"
+              />
+              {historySearch && (
+                <button
+                  type="button"
+                  onClick={() => setHistorySearch('')}
+                  aria-label="Limpar busca"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 p-1.5"
+                >
+                  <X size={13} />
+                </button>
+              )}
             </div>
 
-            {/* Período rápido + Seletor de dia */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="flex items-center gap-0.5 rounded-lg bg-[#15161a] border border-white/[0.08] p-0.5 text-[11.5px] overflow-x-auto no-scrollbar max-w-full">
+            {/* Período rápido + Seletor de dia + Intervalo (todos na mesma altura) */}
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <div className="inline-flex items-center h-10 sm:h-9 gap-0.5 rounded-lg bg-[#15161a] border border-white/[0.08] p-0.5 text-[11.5px] overflow-x-auto no-scrollbar max-w-full">
                 {[
                   {
                     id: 'all',
                     label: 'Tudo',
-                    active: !dateFrom && !dateTo,
-                    onClick: () => {
-                      setDateFrom('');
-                      setDateTo('');
-                    },
+                    active: !effectiveDateFrom && !effectiveDateTo,
+                    onClick: clearDateFilter,
                   },
                   {
                     id: 'today',
                     label: 'Hoje',
-                    active: dateFrom === todayKey && dateTo === todayKey,
+                    active: isSingleDay && effectiveDateFrom === todayKey,
                     onClick: () => selectSingleDay(todayKey),
                   },
                   {
                     id: 'yesterday',
                     label: 'Ontem',
-                    active: dateFrom === yesterdayKey && dateTo === yesterdayKey,
+                    active: isSingleDay && effectiveDateFrom === yesterdayKey,
                     onClick: () => selectSingleDay(yesterdayKey),
                   },
                   {
                     id: '7d',
                     label: '7d',
-                    active: dateFrom === last7FromKey && dateTo === todayKey,
+                    active: isPreset7d,
                     onClick: () => {
                       setDateFrom(last7FromKey);
                       setDateTo(todayKey);
+                      setShowCustomRange(false);
                     },
                   },
                   {
                     id: 'month',
                     label: 'Mês',
-                    active: dateFrom === monthStartKey && dateTo === todayKey,
+                    active: isPresetMonth,
                     onClick: () => {
                       setDateFrom(monthStartKey);
                       setDateTo(todayKey);
+                      setShowCustomRange(false);
                     },
                   },
                 ].map((preset) => (
                   <button
                     key={preset.id}
                     type="button"
+                    aria-pressed={preset.active}
                     onClick={preset.onClick}
-                    className={`min-h-[34px] sm:min-h-0 px-2.5 sm:py-1 rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    className={`h-full px-2.5 rounded-md transition-colors whitespace-nowrap shrink-0 inline-flex items-center justify-center ${
                       preset.active
                         ? 'bg-[#262932] text-[#eef0f4] font-medium'
                         : 'text-[#8e95a3] hover:text-slate-200'
@@ -1341,7 +1563,7 @@ export default function StudyExecutionAndHistoryView({
               </div>
 
               <div
-                className={`inline-flex items-center h-9 rounded-lg border transition-colors ${
+                className={`inline-flex items-center h-10 sm:h-9 rounded-lg border transition-colors shrink-0 ${
                   isSingleDay
                     ? 'bg-[#1b1e26] border-[#4e5970]/80 text-slate-100'
                     : 'bg-[#15161a] border-white/[0.08] text-slate-300'
@@ -1352,25 +1574,28 @@ export default function StudyExecutionAndHistoryView({
                   onClick={() => stepSingleDay(-1)}
                   title="Dia anterior"
                   aria-label="Dia anterior"
-                  className="h-full px-2 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] rounded-l-lg"
+                  className="h-full w-8 flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] rounded-l-lg transition-colors"
                 >
                   <ChevronLeft size={14} />
                 </button>
-                <div className="relative flex items-center h-full px-1.5 border-x border-white/[0.06]">
-                  <Calendar size={12} className="text-[#8e95a3] mr-1 shrink-0 pointer-events-none" />
+                <div className="relative h-full flex items-center border-x border-white/[0.06] hover:bg-white/[0.04] transition-colors">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 text-[11.5px] whitespace-nowrap tabular-nums pointer-events-none select-none">
+                    <Calendar size={12} className={isSingleDay ? 'text-sky-300' : 'text-[#8e95a3]'} />
+                    <span>{isSingleDay ? singleDayLabel : 'Escolher dia'}</span>
+                  </span>
                   <input
                     type="date"
-                    value={isSingleDay ? dateFrom : ''}
+                    value={isSingleDay ? effectiveDateFrom : ''}
                     onChange={(e) => {
                       const val = e.target.value;
-                      if (val) selectSingleDay(val);
-                      else {
-                        setDateFrom('');
-                        setDateTo('');
+                      if (!val) {
+                        clearDateFilter();
+                      } else if (isValidDateKey(val)) {
+                        selectSingleDay(val);
                       }
                     }}
-                    aria-label="Filtrar por dia"
-                    className="h-full bg-transparent text-[11.5px] text-slate-200 focus:outline-none cursor-pointer [color-scheme:dark] w-[108px]"
+                    aria-label="Escolher dia específico"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer [color-scheme:dark]"
                   />
                 </div>
                 <button
@@ -1378,7 +1603,7 @@ export default function StudyExecutionAndHistoryView({
                   onClick={() => stepSingleDay(1)}
                   title="Próximo dia"
                   aria-label="Próximo dia"
-                  className="h-full px-2 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] rounded-r-lg"
+                  className="h-full w-8 flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] rounded-r-lg transition-colors"
                 >
                   <ChevronRight size={14} />
                 </button>
@@ -1386,34 +1611,80 @@ export default function StudyExecutionAndHistoryView({
 
               <button
                 type="button"
+                aria-expanded={showCustomRange}
                 onClick={() => setShowCustomRange((v) => !v)}
-                className={`h-9 px-2.5 rounded-lg border text-[11.5px] transition-colors whitespace-nowrap ${
-                  showCustomRange
-                    ? 'bg-[#262932] border-white/[0.16] text-white'
+                className={`h-10 sm:h-9 px-3 rounded-lg border text-[11.5px] transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 tabular-nums ${
+                  showCustomRange || isCustomRangeActive
+                    ? 'bg-[#262932] border-white/[0.18] text-[#eef0f4] font-medium'
                     : 'bg-[#15161a] border-white/[0.08] text-slate-400 hover:text-slate-100'
                 }`}
               >
-                Intervalo
+                <span>
+                  {isCustomRangeActive
+                    ? activePeriodLabel
+                    : 'Intervalo'}
+                </span>
               </button>
             </div>
           </div>
 
           {showCustomRange && (
-            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 pt-0.5">
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-                aria-label="Data inicial"
-                className="h-10 sm:h-8 rounded-lg bg-[#15161a] border border-white/[0.08] px-2.5 text-xs text-slate-200 focus:outline-none focus:border-white/25 [color-scheme:dark]"
-              />
-              <input
-                type="date"
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-                aria-label="Data final"
-                className="h-10 sm:h-8 rounded-lg bg-[#15161a] border border-white/[0.08] px-2.5 text-xs text-slate-200 focus:outline-none focus:border-white/25 [color-scheme:dark]"
-              />
+            <div className="flex flex-wrap items-end gap-2.5 rounded-lg bg-[#15161a] border border-white/[0.07] p-3">
+              <label className="flex flex-col gap-1 text-[11px] text-[#8b92a0] flex-1 min-w-[140px] sm:flex-none">
+                <span>De</span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  max={isValidDateKey(dateTo) ? dateTo : undefined}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDateFrom(val);
+                    if (isValidDateKey(val) && isValidDateKey(dateTo) && val > dateTo) {
+                      setDateTo(val);
+                    }
+                  }}
+                  aria-label="Data inicial"
+                  className="h-9 rounded-lg bg-[#1c1d21] border border-white/[0.09] px-2.5 text-xs text-slate-200 focus:outline-none focus:border-white/25 [color-scheme:dark]"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[11px] text-[#8b92a0] flex-1 min-w-[140px] sm:flex-none">
+                <span>Até</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={isValidDateKey(dateFrom) ? dateFrom : undefined}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDateTo(val);
+                    if (isValidDateKey(val) && isValidDateKey(dateFrom) && val < dateFrom) {
+                      setDateFrom(val);
+                    }
+                  }}
+                  aria-label="Data final"
+                  className="h-9 rounded-lg bg-[#1c1d21] border border-white/[0.09] px-2.5 text-xs text-slate-200 focus:outline-none focus:border-white/25 [color-scheme:dark]"
+                />
+              </label>
+              <div className="flex items-center gap-1.5 ml-auto">
+                {(dateFrom || dateTo) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDateFrom('');
+                      setDateTo('');
+                    }}
+                    className="h-9 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11.5px] text-slate-300 hover:text-white transition-colors whitespace-nowrap"
+                  >
+                    Limpar datas
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowCustomRange(false)}
+                  className="h-9 px-3 rounded-lg bg-[#262932] hover:bg-[#303440] border border-white/[0.12] text-[11.5px] text-slate-100 font-medium transition-colors whitespace-nowrap"
+                >
+                  Fechar
+                </button>
+              </div>
             </div>
           )}
 
@@ -1509,6 +1780,17 @@ export default function StudyExecutionAndHistoryView({
                     : 'Nenhuma atividade registrada ainda.'}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2">
+                  {historyScope === 'overdue' &&
+                    (effectiveDateFrom || effectiveDateTo) &&
+                    operationalAlerts.overdueCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearDateFilter}
+                        className="min-h-[40px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-lg bg-[#281b1e] hover:bg-[#322226] border border-rose-500/40 text-xs text-rose-200"
+                      >
+                        Ver todas as {operationalAlerts.overdueCount} atrasadas
+                      </button>
+                    )}
                   {activeFilterCount > 0 && (
                     <button
                       type="button"
@@ -1946,6 +2228,17 @@ export default function StudyExecutionAndHistoryView({
                           >
                             <div className="py-2.5 px-3 rounded-xl bg-white/[0.02] flex flex-wrap items-center gap-2 text-xs text-slate-400">
                               <span>{sec.emptyText}</span>
+                              {historyScope === 'overdue' &&
+                                (effectiveDateFrom || effectiveDateTo) &&
+                                operationalAlerts.overdueCount > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={clearDateFilter}
+                                    className="text-rose-300 hover:text-rose-200 underline underline-offset-2"
+                                  >
+                                    Ver todas as {operationalAlerts.overdueCount} atrasadas
+                                  </button>
+                                )}
                               {activeFilterCount > 0 && (
                                 <button
                                   type="button"
