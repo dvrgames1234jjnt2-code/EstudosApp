@@ -241,14 +241,40 @@ export function hotelRoomToReviewStatus(room: HotelRoomId): {
     case 'enfermaria':
       return { reviewStatus: 'learning', confidence: 1 };
     case 'estudos':
-      return { reviewStatus: 'learning', confidence: 2 };
+      return { reviewStatus: 'learning', confidence: 1 };
     case 'academia':
-      return { reviewStatus: 'reviewing', confidence: 3 };
+      return { reviewStatus: 'reviewing', confidence: 2 };
     case 'descanso':
-      return { reviewStatus: 'reviewing', confidence: 4 };
+      return { reviewStatus: 'reviewing', confidence: 3 };
     case 'piscina':
-      return { reviewStatus: 'mastered', confidence: 5 };
+      return { reviewStatus: 'mastered', confidence: 4 };
   }
+}
+
+/**
+ * Classificação única de quarto usada tanto pelo Hotel quanto pela árvore de Flashcards.
+ * Cada card pertence a no máximo 1 quarto:
+ * - Enfermaria (Graves): estado_grave ou dominio_atual === 'BRANCO'
+ * - Estudos (Erros): dominio_atual === 'ERREI'
+ * - Academia (Lentos): dominio_atual === 'ESFORCO'
+ * - Descanso (Fáceis): dominio_atual === 'TRANQUILO'
+ * - Piscina (Dominados): dominio_atual === 'DOMINADO'
+ */
+export function getMemorySummaryRoomId(
+  sum?: FlashcardMemorySummary | null
+): HotelRoomId | null {
+  if (!sum) return null;
+  if (sum.estado_grave || sum.dominio_atual === 'BRANCO') {
+    return 'enfermaria';
+  }
+  if (sum.dominio_atual) {
+    return dominioToHotelRoom(sum.dominio_atual);
+  }
+  if (sum.estado_memoria === 'DOMINADO') return 'piscina';
+  if (sum.estado_memoria === 'ESTAVEL') return 'descanso';
+  if (sum.estado_memoria === 'FRACO') return 'academia';
+  if (sum.estado_memoria === 'CRITICO') return 'estudos';
+  return null;
 }
 
 /**

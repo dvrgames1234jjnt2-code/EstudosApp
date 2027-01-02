@@ -294,20 +294,20 @@ function CadernoTreeBranchItem({
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative pl-5 sm:pl-6">
+    <div className="relative pl-3.5 sm:pl-6">
       <span
         aria-hidden="true"
         style={{
           top: isFirst ? "-6px" : "0px",
           height: isFirst ? `${elbowCenterPx + 6}px` : `${elbowCenterPx}px`,
         }}
-        className="pointer-events-none absolute left-2 sm:left-2.5 w-3 sm:w-3.5 border-l border-b border-white/[0.14] rounded-bl-lg"
+        className="pointer-events-none absolute left-1.5 sm:left-2.5 w-2.5 sm:w-3.5 border-l border-b border-white/[0.14] rounded-bl-lg"
       />
       {!isLast && (
         <span
           aria-hidden="true"
           style={{ top: `${elbowCenterPx}px` }}
-          className="pointer-events-none absolute left-2 sm:left-2.5 -bottom-1.5 w-px bg-white/[0.14]"
+          className="pointer-events-none absolute left-1.5 sm:left-2.5 -bottom-1.5 w-px bg-white/[0.14]"
         />
       )}
       {children}
@@ -347,13 +347,13 @@ function QuickManualResultButtons({
         }}
         title="Registrar manualmente: Acertei (ex.: resolvida no QConcursos)"
         aria-label="Registrar manualmente como Acertei"
-        className={`w-5 h-5 rounded flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer ${
+        className={`w-8 h-8 md:w-5 md:h-5 rounded flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer ${
           isAcerto
             ? "bg-emerald-500/25 text-emerald-300 border border-emerald-500/40"
             : "text-slate-400 hover:text-emerald-300 hover:bg-emerald-500/15"
         }`}
       >
-        <Check size={11} className="stroke-[2.2]" />
+        <Check size={14} className="md:w-[11px] md:h-[11px] stroke-[2.2]" />
       </button>
       <button
         type="button"
@@ -364,13 +364,13 @@ function QuickManualResultButtons({
         }}
         title="Registrar manualmente: Errei (ex.: resolvida no QConcursos)"
         aria-label="Registrar manualmente como Errei"
-        className={`w-5 h-5 rounded flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer ${
+        className={`w-8 h-8 md:w-5 md:h-5 rounded flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer ${
           isErro
             ? "bg-rose-500/25 text-rose-300 border border-rose-500/40"
             : "text-slate-400 hover:text-rose-300 hover:bg-rose-500/15"
         }`}
       >
-        <X size={11} className="stroke-[2.2]" />
+        <X size={14} className="md:w-[11px] md:h-[11px] stroke-[2.2]" />
       </button>
     </div>
   );
@@ -444,7 +444,7 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
         if (onOpenQuestion && queue) onOpenQuestion(questao, queue);
         else onOpenResolver?.();
       }}
-      className={`flex flex-col md:grid md:grid-cols-[54px_minmax(130px,1.2fr)_minmax(115px,1fr)_minmax(90px,0.85fr)_110px_118px_auto] md:items-center gap-1.5 md:gap-2.5 py-1.5 px-2.5 transition-colors duration-150 rounded-lg group cursor-pointer select-none ${
+      className={`flex flex-col md:grid md:grid-cols-[54px_minmax(130px,1.2fr)_minmax(115px,1fr)_minmax(90px,0.85fr)_110px_118px_auto] md:items-center gap-2 md:gap-2.5 p-2.5 md:py-1.5 md:px-2.5 transition-colors duration-150 rounded-lg group cursor-pointer select-none ${
         isErro
           ? "bg-rose-500/[0.06] hover:bg-rose-500/[0.10]"
           : isNaoSei
@@ -556,17 +556,17 @@ const QuestaoRowItem = React.memo(function QuestaoRowItem({
         {/* Mobile Admin Actions */}
         {isAdmin && (
           <div
-            className="flex md:hidden items-center gap-1 shrink-0 select-none"
+            className="flex md:hidden items-center gap-1.5 shrink-0 select-none"
             onClick={(e) => e.stopPropagation()}
           >
-            <button type="button" onClick={() => onMove?.(questao)} title="Mover pasta" className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-indigo-400 bg-white/[0.04] rounded">
-              <FolderInput size={13} />
+            <button type="button" onClick={() => onMove?.(questao)} title="Mover pasta" className="w-9 h-9 flex items-center justify-center text-slate-400 hover:text-indigo-400 bg-white/[0.04] rounded-md">
+              <FolderInput size={14} />
             </button>
-            <button type="button" onClick={() => onEdit?.(questao)} title="Editar questão" className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-amber-400 bg-white/[0.04] rounded">
-              <Pencil size={13} />
+            <button type="button" onClick={() => onEdit?.(questao)} title="Editar questão" className="w-9 h-9 flex items-center justify-center text-slate-400 hover:text-amber-400 bg-white/[0.04] rounded-md">
+              <Pencil size={14} />
             </button>
-            <button type="button" onClick={() => onDelete?.(questao)} title="Excluir questão" className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-rose-400 bg-white/[0.04] rounded">
-              <Trash2 size={13} />
+            <button type="button" onClick={() => onDelete?.(questao)} title="Excluir questão" className="w-9 h-9 flex items-center justify-center text-slate-400 hover:text-rose-400 bg-white/[0.04] rounded-md">
+              <Trash2 size={14} />
             </button>
           </div>
         )}
@@ -752,7 +752,7 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
             onDropQuestion(qId, node.id);
           }
         }}
-        className={`flex items-center justify-between gap-2.5 px-3 py-1.5 min-h-[38px] rounded-xl cursor-pointer transition-colors group ${
+        className={`flex items-center justify-between gap-2 px-2.5 sm:px-3 py-1.5 min-h-[44px] sm:min-h-[38px] rounded-xl cursor-pointer transition-colors group ${
           isDragOver
             ? "bg-indigo-500/20 ring-1 ring-indigo-500 text-white"
             : isOpen
@@ -761,18 +761,19 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
         }`}
         onClick={() => setIsOpen(v => !v)}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           <button
             onClick={(e) => {
               e.stopPropagation();
               setIsOpen(v => !v);
             }}
-            className="w-4 h-4 flex items-center justify-center text-slate-400 hover:text-white shrink-0"
+            aria-label={isOpen ? `Recolher ${node.nome}` : `Expandir ${node.nome}`}
+            className="w-7 h-7 sm:w-4 sm:h-4 flex items-center justify-center text-slate-400 hover:text-white shrink-0 -ml-1 sm:ml-0"
           >
             {hasChildren ? (
               <ChevronDown
-                size={14}
-                className={`transition-transform duration-150 ${isOpen ? "" : "-rotate-90"}`}
+                size={15}
+                className={`sm:w-[14px] sm:h-[14px] transition-transform duration-150 ${isOpen ? "" : "-rotate-90"}`}
               />
             ) : (
               <span className="w-1.5 h-1.5 rounded-full bg-neutral-600 inline-block" />
@@ -797,13 +798,13 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
             aria-label={`Opções de "${node.nome}"`}
             aria-expanded={showNodeMenu}
             title="Opções da pasta"
-            className={`w-6 h-6 flex items-center justify-center rounded-md transition-colors ${
+            className={`w-9 h-9 sm:w-6 sm:h-6 flex items-center justify-center rounded-md transition-colors ${
               showNodeMenu
                 ? "bg-white/[0.10] text-white"
                 : "text-slate-500 hover:text-slate-200 hover:bg-white/[0.07]"
             }`}
           >
-            <MoreHorizontal size={14} />
+            <MoreHorizontal size={15} className="sm:w-[14px] sm:h-[14px]" />
           </button>
 
           {showNodeMenu && (
@@ -812,7 +813,7 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                 className="fixed inset-0 z-40"
                 onClick={() => setShowNodeMenu(false)}
               />
-              <div className="absolute right-0 top-full mt-1.5 w-52 z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
+              <div className="absolute right-0 top-full mt-1.5 w-56 max-w-[calc(100vw-24px)] z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
                 {node.questoes.length + node.totalDescendentesQuestoes > 0 && (
                   <button
                     type="button"
@@ -820,9 +821,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                       setShowNodeMenu(false);
                       onPrintNode?.(node);
                     }}
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                    className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
                   >
-                    <Printer size={12.5} className="text-indigo-300 shrink-0" />
+                    <Printer size={13} className="text-indigo-300 shrink-0" />
                     <span>Imprimir ({node.questoes.length + node.totalDescendentesQuestoes})</span>
                   </button>
                 )}
@@ -833,9 +834,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                     setShowNodeMenu(false);
                     onAddSubfolder(node.id);
                   }}
-                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                  className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
                 >
-                  <Plus size={12.5} className="text-indigo-300 shrink-0" />
+                  <Plus size={13} className="text-indigo-300 shrink-0" />
                   <span>Nova subpasta</span>
                 </button>
 
@@ -846,9 +847,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                       setShowNodeMenu(false);
                       onMoveNode(node);
                     }}
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                    className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
                   >
-                    <FolderInput size={12.5} className="text-indigo-300 shrink-0" />
+                    <FolderInput size={13} className="text-indigo-300 shrink-0" />
                     <span>Mover pasta</span>
                   </button>
                 )}
@@ -860,9 +861,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                       setShowNodeMenu(false);
                       onRenameNode(node.id, node.nome);
                     }}
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                    className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
                   >
-                    <Pencil size={12.5} className="text-amber-300 shrink-0" />
+                    <Pencil size={13} className="text-amber-300 shrink-0" />
                     <span>Renomear</span>
                   </button>
                 )}
@@ -874,9 +875,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                       setShowNodeMenu(false);
                       onDeleteNode(node);
                     }}
-                    className="flex items-center gap-2 px-2.5 py-1.5 mt-0.5 border-t border-white/[0.06] pt-2 rounded-lg text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
+                    className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 mt-0.5 border-t border-white/[0.06] pt-2 rounded-lg text-xs sm:text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
                   >
-                    <Trash2 size={12.5} className="shrink-0" />
+                    <Trash2 size={13} className="shrink-0" />
                     <span>Excluir</span>
                   </button>
                 )}
@@ -955,7 +956,7 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                           e.dataTransfer.effectAllowed = "move";
                         }}
                         onClick={() => onOpenQuestion(q, node.questoes)}
-                        className={`flex items-center justify-between gap-2 px-2.5 py-1 min-h-[32px] rounded-lg cursor-pointer transition-colors group min-w-0 ${
+                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-2.5 py-2 sm:py-1 min-h-[44px] sm:min-h-[32px] rounded-lg cursor-pointer transition-colors group min-w-0 ${
                           isAnulada
                             ? "bg-amber-500/[0.05] hover:bg-amber-500/[0.09] text-slate-300"
                             : isErro
@@ -989,14 +990,14 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                             <PlatformIdsBadges questao={q} compact />
 
                             {(q.prova || q.Banca || q.banca) && (
-                              <span className="hidden md:inline text-[11px] text-slate-400 truncate max-w-[220px]">
+                              <span className="text-[11px] text-slate-400 truncate max-w-[200px] md:max-w-[220px]">
                                 {[q.prova, q.Ano, q.Banca || q.banca].filter(Boolean).join(" · ")}
                               </span>
                             )}
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0 flex-wrap sm:flex-nowrap">
                           {isDuvida && (
                             <Flag size={10} className="fill-amber-400/90 text-amber-400/90 shrink-0" />
                           )}
@@ -1046,13 +1047,13 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                               aria-label="Opções da questão"
                               aria-expanded={openQuestionMenuId === String(q.id)}
                               title="Opções da questão"
-                              className={`w-6 h-6 flex items-center justify-center rounded-md transition-colors ${
+                              className={`w-9 h-9 sm:w-6 sm:h-6 flex items-center justify-center rounded-md transition-colors ${
                                 openQuestionMenuId === String(q.id)
                                   ? "bg-white/[0.10] text-white"
                                   : "text-slate-500 hover:text-slate-200 hover:bg-white/[0.07]"
                               }`}
                             >
-                              <MoreHorizontal size={13} />
+                              <MoreHorizontal size={15} className="sm:w-[13px] sm:h-[13px]" />
                             </button>
 
                             {openQuestionMenuId === String(q.id) && (
@@ -1061,16 +1062,16 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                                   className="fixed inset-0 z-40"
                                   onClick={() => setOpenQuestionMenuId(null)}
                                 />
-                                <div className="absolute right-0 top-full mt-1.5 w-48 z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
+                                <div className="absolute right-0 top-full mt-1.5 w-52 max-w-[calc(100vw-24px)] z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
                                   <button
                                     type="button"
                                     onClick={() => {
                                       setOpenQuestionMenuId(null);
                                       onOpenQuestion(q, node.questoes);
                                     }}
-                                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                                    className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
                                   >
-                                    <Play size={11.5} className="text-indigo-300 shrink-0" />
+                                    <Play size={12} className="text-indigo-300 shrink-0" />
                                     <span>Abrir questão</span>
                                   </button>
 
@@ -1082,9 +1083,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                                           setOpenQuestionMenuId(null);
                                           onQuickManualAnswer(q, true);
                                         }}
-                                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-emerald-300 hover:bg-emerald-500/15 text-left transition-colors"
+                                        className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-emerald-300 hover:bg-emerald-500/15 text-left transition-colors"
                                       >
-                                        <Check size={11.5} className="shrink-0" />
+                                        <Check size={12} className="shrink-0" />
                                         <span>Marcar: Acertei (manual)</span>
                                       </button>
                                       <button
@@ -1093,9 +1094,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                                           setOpenQuestionMenuId(null);
                                           onQuickManualAnswer(q, false);
                                         }}
-                                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
+                                        className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
                                       >
-                                        <X size={11.5} className="shrink-0" />
+                                        <X size={12} className="shrink-0" />
                                         <span>Marcar: Errei (manual)</span>
                                       </button>
                                     </>
@@ -1108,9 +1109,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                                         setOpenQuestionMenuId(null);
                                         onEditQuestao(q);
                                       }}
-                                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                                      className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
                                     >
-                                      <Pencil size={11.5} className="text-amber-300 shrink-0" />
+                                      <Pencil size={12} className="text-amber-300 shrink-0" />
                                       <span>Editar questão</span>
                                     </button>
                                   )}
@@ -1122,9 +1123,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                                         setOpenQuestionMenuId(null);
                                         onMoveQuestao(q);
                                       }}
-                                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                                      className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
                                     >
-                                      <FolderInput size={11.5} className="text-indigo-300 shrink-0" />
+                                      <FolderInput size={12} className="text-indigo-300 shrink-0" />
                                       <span>Mover pasta</span>
                                     </button>
                                   )}
@@ -1136,9 +1137,9 @@ const TreeNodeItem = React.memo(function TreeNodeItem({
                                         setOpenQuestionMenuId(null);
                                         onDeleteQuestao(q);
                                       }}
-                                      className="flex items-center gap-2 px-2.5 py-1.5 mt-0.5 border-t border-white/[0.06] pt-2 rounded-lg text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
+                                      className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 mt-0.5 border-t border-white/[0.06] pt-2 rounded-lg text-xs sm:text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
                                     >
-                                      <Trash2 size={11.5} className="shrink-0" />
+                                      <Trash2 size={12} className="shrink-0" />
                                       <span>Excluir</span>
                                     </button>
                                   )}
@@ -1299,7 +1300,7 @@ const CasoAccordion = React.memo(function CasoAccordion({
             setIsOpen(v => !v);
           }
         }}
-        className={`relative z-10 w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 px-3 py-1.5 min-h-[38px] rounded-xl transition-colors text-left cursor-pointer select-none group ${
+        className={`relative z-10 w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 px-3 py-2 sm:py-1.5 min-h-[44px] sm:min-h-[38px] rounded-xl transition-colors text-left cursor-pointer select-none group ${
           isDragOver
             ? "bg-indigo-500/15 ring-1 ring-indigo-500 text-white"
             : isOpen
@@ -1355,13 +1356,13 @@ const CasoAccordion = React.memo(function CasoAccordion({
               aria-label={`Opções de "${caso.nome || "Geral"}"`}
               aria-expanded={showActionsMenu}
               title="Opções do caso"
-              className={`w-6 h-6 flex items-center justify-center rounded-md transition-colors ${
+              className={`w-9 h-9 sm:w-6 sm:h-6 flex items-center justify-center rounded-md transition-colors ${
                 showActionsMenu
                   ? "bg-white/[0.10] text-white"
                   : "text-slate-500 hover:text-slate-200 hover:bg-white/[0.07]"
               }`}
             >
-              <MoreHorizontal size={14} />
+              <MoreHorizontal size={15} className="sm:w-[14px] sm:h-[14px]" />
             </button>
 
             {showActionsMenu && (
@@ -1370,7 +1371,7 @@ const CasoAccordion = React.memo(function CasoAccordion({
                   className="fixed inset-0 z-40"
                   onClick={() => setShowActionsMenu(false)}
                 />
-                <div className="absolute right-0 top-full mt-1.5 w-52 z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
+                <div className="absolute right-0 top-full mt-1.5 w-56 max-w-[calc(100vw-24px)] z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
                   {stats.erros > 0 && (
                     <button
                       type="button"
@@ -1379,9 +1380,9 @@ const CasoAccordion = React.memo(function CasoAccordion({
                         const errQs = caso.questoes.filter(q => userAnswers[String(q.id)]?.isCorrect === false);
                         if (errQs.length > 0) onOpenQuestion(errQs[0], errQs);
                       }}
-                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
+                      className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
                     >
-                      <Play size={12} fill="currentColor" className="shrink-0" />
+                      <Play size={12.5} fill="currentColor" className="shrink-0" />
                       <span>Revisar erros ({stats.erros})</span>
                     </button>
                   )}
@@ -1393,9 +1394,9 @@ const CasoAccordion = React.memo(function CasoAccordion({
                         setShowActionsMenu(false);
                         onPrintCaso?.(caso);
                       }}
-                      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                      className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
                     >
-                      <Printer size={12.5} className="text-indigo-300 shrink-0" />
+                      <Printer size={13} className="text-indigo-300 shrink-0" />
                       <span>Imprimir ({caso.questoes.length})</span>
                     </button>
                   )}
@@ -1409,9 +1410,9 @@ const CasoAccordion = React.memo(function CasoAccordion({
                             setShowActionsMenu(false);
                             onOpenMoverCaso(caso, caderno);
                           }}
-                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                          className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
                         >
-                          <FolderInput size={12.5} className="text-indigo-300 shrink-0" />
+                          <FolderInput size={13} className="text-indigo-300 shrink-0" />
                           <span>Mover caso</span>
                         </button>
                       )}
@@ -1421,9 +1422,9 @@ const CasoAccordion = React.memo(function CasoAccordion({
                           setShowActionsMenu(false);
                           onAddSubfolder?.(caso.id);
                         }}
-                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                        className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
                       >
-                        <FolderPlus size={12.5} className="text-indigo-300 shrink-0" />
+                        <FolderPlus size={13} className="text-indigo-300 shrink-0" />
                         <span>Nova subpasta</span>
                       </button>
                       <button
@@ -1432,9 +1433,9 @@ const CasoAccordion = React.memo(function CasoAccordion({
                           setShowActionsMenu(false);
                           onRenameCaso?.(caso.id, caso.nome);
                         }}
-                        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
+                        className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 rounded-lg text-xs sm:text-[11.5px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors"
                       >
-                        <Pencil size={12.5} className="text-amber-300 shrink-0" />
+                        <Pencil size={13} className="text-amber-300 shrink-0" />
                         <span>Renomear</span>
                       </button>
                       <button
@@ -1443,9 +1444,9 @@ const CasoAccordion = React.memo(function CasoAccordion({
                           setShowActionsMenu(false);
                           onDeleteCaso?.(caso.id, caso.nome, caso.questoes);
                         }}
-                        className="flex items-center gap-2 px-2.5 py-1.5 mt-0.5 border-t border-white/[0.06] pt-2 rounded-lg text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
+                        className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-1.5 mt-0.5 border-t border-white/[0.06] pt-2 rounded-lg text-xs sm:text-[11.5px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
                       >
-                        <Trash2 size={12.5} className="shrink-0" />
+                        <Trash2 size={13} className="shrink-0" />
                         <span>Excluir</span>
                       </button>
                     </>
@@ -1664,9 +1665,9 @@ const CadernoDedicatedView = memo(function CadernoDedicatedView({
             onClick={onBack}
             title="Voltar aos Cadernos"
             aria-label="Voltar aos Cadernos"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-white transition-colors shrink-0"
+            className="flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-white transition-colors shrink-0"
           >
-            <ChevronLeft size={16} />
+            <ChevronLeft size={18} className="sm:w-4 sm:h-4" />
           </button>
 
           <div className="flex flex-col min-w-0 flex-1">
@@ -1681,36 +1682,36 @@ const CadernoDedicatedView = memo(function CadernoDedicatedView({
         </div>
 
         {/* Ações do caderno */}
-        <div className="flex items-center gap-1.5 w-full sm:w-auto sm:ml-auto flex-wrap justify-end">
+        <div className="flex items-center gap-1.5 w-full sm:w-auto sm:ml-auto flex-wrap sm:flex-nowrap justify-between sm:justify-end">
           <button
             type="button"
             onClick={() => setShowFilters(v => !v)}
             aria-expanded={showFilters}
-            className={`flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-[11.5px] transition-colors shrink-0 ${
+            className={`flex items-center justify-center gap-1.5 px-3 sm:px-2.5 h-10 sm:h-8 rounded-lg text-xs sm:text-[11.5px] transition-colors shrink-0 ${
               showFilters || filtroStatus !== "todas" || plataformaFiltro !== "todas"
                 ? "bg-indigo-500/15 text-indigo-200"
-                : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]"
+                : "bg-white/[0.03] sm:bg-transparent text-slate-300 sm:text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]"
             }`}
           >
-            <Filter size={12} />
+            <Filter size={13} className="sm:w-3 sm:h-3" />
             <span>Filtros</span>
           </button>
 
           {errorQueue.length > 0 && (
             <button
               onClick={() => onOpenQuestion(errorQueue[0], errorQueue)}
-              className="flex items-center justify-center gap-1.5 px-2.5 h-8 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 rounded-lg text-[11.5px] font-medium transition-colors whitespace-nowrap"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-2.5 h-10 sm:h-8 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 rounded-lg text-xs sm:text-[11.5px] font-medium transition-colors whitespace-nowrap"
             >
-              <AlertTriangle size={12} /> Revisar Erros ({errorQueue.length})
+              <AlertTriangle size={13} className="sm:w-3 sm:h-3" /> Erros ({errorQueue.length})
             </button>
           )}
 
           <button
             onClick={() => onTrainAll(allFilteredQueue.length > 0 ? allFilteredQueue : questoesPorPlataforma)}
             disabled={allFilteredQueue.length === 0 && questoesPorPlataforma.length === 0}
-            className="flex items-center justify-center gap-1.5 px-3 h-8 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-lg text-[12px] font-medium transition-colors whitespace-nowrap"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3.5 sm:px-3 h-10 sm:h-8 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-lg text-xs font-medium transition-colors whitespace-nowrap"
           >
-            <Play size={12} /> Resolver ({allFilteredQueue.length})
+            <Play size={13} className="sm:w-3 sm:h-3" /> Resolver ({allFilteredQueue.length})
           </button>
 
           <div className="relative flex items-center shrink-0">
@@ -1720,20 +1721,20 @@ const CadernoDedicatedView = memo(function CadernoDedicatedView({
               aria-label="Mais ações do caderno"
               aria-expanded={isActionsOpen}
               title="Mais ações"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-white/[0.06] hover:text-white transition-colors"
+              className="flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-slate-400 bg-white/[0.03] sm:bg-transparent hover:bg-white/[0.06] hover:text-white transition-colors"
             >
-              <MoreVertical size={15} />
+              <MoreVertical size={16} className="sm:w-[15px] sm:h-[15px]" />
             </button>
 
             {isActionsOpen && (
-              <div className="absolute right-0 top-full z-30 mt-1 flex w-56 max-w-[calc(100vw-32px)] flex-col rounded-xl border border-white/[0.10] bg-[#202020] p-1 shadow-lg">
+              <div className="absolute right-0 top-full z-30 mt-1 flex w-60 sm:w-56 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-white/[0.10] bg-[#202020] p-1 shadow-lg">
                 <button
                   type="button"
                   onClick={() => {
                     setIsActionsOpen(false);
                     onOpenNovaPastaModal(caderno.id);
                   }}
-                  className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                  className="flex items-center gap-2 whitespace-nowrap rounded-lg px-3 sm:px-2.5 py-2.5 sm:py-2 text-left text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white"
                 >
                   <FolderPlus size={14} className="text-indigo-300" /> Nova Subpasta / Caso
                 </button>
@@ -1744,7 +1745,7 @@ const CadernoDedicatedView = memo(function CadernoDedicatedView({
                       setIsActionsOpen(false);
                       onPrintCaderno?.(caderno);
                     }}
-                    className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white"
+                    className="flex items-center gap-2 whitespace-nowrap rounded-lg px-3 sm:px-2.5 py-2.5 sm:py-2 text-left text-xs text-slate-300 hover:bg-white/[0.06] hover:text-white"
                   >
                     <Printer size={14} className="text-indigo-400" /> Imprimir Caderno ({caderno.questoes.length})
                   </button>
@@ -1756,7 +1757,7 @@ const CadernoDedicatedView = memo(function CadernoDedicatedView({
                       setIsActionsOpen(false);
                       onDeleteCaderno(caderno);
                     }}
-                    className="flex items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-xs text-rose-300 hover:bg-rose-500/10 hover:text-rose-200"
+                    className="flex items-center gap-2 whitespace-nowrap rounded-lg px-3 sm:px-2.5 py-2.5 sm:py-2 text-left text-xs text-rose-300 hover:bg-rose-500/10 hover:text-rose-200"
                   >
                     <Trash2 size={14} /> Excluir Caderno
                   </button>
@@ -1769,8 +1770,8 @@ const CadernoDedicatedView = memo(function CadernoDedicatedView({
 
       {/* Barra de Filtro recolhível (visível ao clicar em Filtros ou com filtro ativo) */}
       {(showFilters || filtroStatus !== "todas" || plataformaFiltro !== "todas") && (
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/[0.06]">
-          <div className="flex items-center gap-0.5 bg-white/[0.03] p-0.5 rounded-lg overflow-x-auto no-scrollbar">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 pb-2.5 border-b border-white/[0.06]">
+          <div className="flex items-center gap-0.5 bg-white/[0.03] p-0.5 rounded-lg overflow-x-auto no-scrollbar max-w-full">
             {[
               { id: "todas", label: "Todas" },
               { id: "erros", label: "Erros" },
@@ -1781,7 +1782,7 @@ const CadernoDedicatedView = memo(function CadernoDedicatedView({
               <button
                 key={st.id}
                 onClick={() => setFiltroStatus(st.id as any)}
-                className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3 sm:px-2.5 py-2 sm:py-1 rounded-md text-xs sm:text-[11.5px] transition-colors whitespace-nowrap shrink-0 ${
                   filtroStatus === st.id
                     ? "bg-white/[0.10] text-white"
                     : "text-slate-400 hover:text-slate-200"
@@ -1803,7 +1804,7 @@ const CadernoDedicatedView = memo(function CadernoDedicatedView({
                 key={p.id}
                 type="button"
                 onClick={() => onChangePlataformaFiltro(p.id)}
-                className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                className={`px-3 sm:px-2.5 py-2 sm:py-1 rounded-md text-xs sm:text-[11.5px] transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                   plataformaFiltro === p.id ? "bg-white/[0.10] text-white" : "text-slate-400 hover:text-slate-200"
                 }`}
               >
@@ -3832,7 +3833,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                   type="button"
                   disabled={deletingSingleQuestion}
                   onClick={() => setQuestionToDelete(null)}
-                  className="px-3.5 py-1.5 rounded-lg border border-white/[0.1] text-xs font-normal text-slate-300"
+                  className="min-h-[40px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-lg border border-white/[0.1] text-xs font-normal text-slate-300"
                 >
                   Cancelar
                 </button>
@@ -3840,7 +3841,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                   type="button"
                   disabled={deletingSingleQuestion}
                   onClick={() => void confirmDeleteSingleQuestion()}
-                  className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-normal text-white flex items-center gap-1.5"
+                  className="min-h-[40px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-normal text-white flex items-center gap-1.5"
                 >
                   <Trash2 size={13} />
                   <span>{deletingSingleQuestion ? "Excluindo..." : "Excluir"}</span>
@@ -3920,21 +3921,21 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
         </div>
 
         {/* Ações consolidadas em botão Opções */}
-        <div className="relative flex items-center shrink-0">
+        <div className="relative flex items-center shrink-0 self-start sm:self-auto">
           <button
             type="button"
             onClick={() => setShowHeaderActionsMenu(v => !v)}
             aria-expanded={showHeaderActionsMenu}
             aria-haspopup="menu"
-            className={`flex items-center gap-1.5 px-3 h-8 rounded-lg text-[12px] font-medium transition-colors whitespace-nowrap ${
+            className={`flex items-center gap-1.5 px-3.5 sm:px-3 h-10 sm:h-8 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
               showHeaderActionsMenu
                 ? "bg-white/[0.10] text-white"
                 : "bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-slate-200"
             }`}
           >
-            <MoreHorizontal size={14} />
+            <MoreHorizontal size={15} className="sm:w-[14px] sm:h-[14px]" />
             <span>Opções</span>
-            <ChevronDown size={12} className={`transition-transform duration-150 ${showHeaderActionsMenu ? "rotate-180" : ""}`} />
+            <ChevronDown size={13} className={`sm:w-3 sm:h-3 transition-transform duration-150 ${showHeaderActionsMenu ? "rotate-180" : ""}`} />
           </button>
 
           {showHeaderActionsMenu && (
@@ -3943,7 +3944,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                 className="fixed inset-0 z-40"
                 onClick={() => setShowHeaderActionsMenu(false)}
               />
-              <div className="absolute right-0 top-full mt-1.5 w-56 z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
+              <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 w-60 sm:w-56 max-w-[calc(100vw-24px)] z-50 bg-[#222222] border border-white/[0.10] rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -3951,9 +3952,9 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                     setModalDefaultParentId("");
                     setIsNovaPastaModalOpen(true);
                   }}
-                  className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] text-indigo-200 hover:bg-indigo-500/15 text-left transition-colors"
+                  className="flex items-center gap-2.5 px-3 sm:px-2.5 py-2.5 sm:py-2 rounded-lg text-xs text-indigo-200 hover:bg-indigo-500/15 text-left transition-colors"
                 >
-                  <FolderPlus size={13.5} className="text-indigo-300 shrink-0" />
+                  <FolderPlus size={14} className="text-indigo-300 shrink-0" />
                   <span>Nova Pasta</span>
                 </button>
 
@@ -3964,9 +3965,9 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                       setShowHeaderActionsMenu(false);
                       handleOpenQuestionInModal(allErrorQueue[0], allErrorQueue);
                     }}
-                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
+                    className="flex items-center gap-2.5 px-3 sm:px-2.5 py-2.5 sm:py-2 rounded-lg text-xs text-rose-300 hover:bg-rose-500/15 text-left transition-colors"
                   >
-                    <AlertTriangle size={13.5} className="shrink-0" />
+                    <AlertTriangle size={14} className="shrink-0" />
                     <span>Revisar Erros ({allErrorQueue.length})</span>
                   </button>
                 )}
@@ -3978,9 +3979,9 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                       setShowHeaderActionsMenu(false);
                       setIsImportJsonOpen(true);
                     }}
-                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] text-slate-200 hover:bg-white/[0.06] text-left transition-colors border-t border-white/[0.06] mt-0.5 pt-2"
+                    className="flex items-center gap-2.5 px-3 sm:px-2.5 py-2.5 sm:py-2 rounded-lg text-xs text-slate-200 hover:bg-white/[0.06] text-left transition-colors border-t border-white/[0.06] mt-0.5 pt-2"
                   >
-                    <FileJson size={13.5} className="text-slate-300 shrink-0" />
+                    <FileJson size={14} className="text-slate-300 shrink-0" />
                     <span>Importar JSON</span>
                   </button>
                 )}
@@ -3991,25 +3992,25 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
       </div>
 
       {/* ── Barra de Busca & Filtros Compacta ── */}
-      <div className="flex flex-col gap-2 pb-2.5 border-b border-white/[0.06] relative z-10">
+      <div className="flex flex-col gap-2.5 sm:gap-2 pb-2.5 border-b border-white/[0.06] relative z-10">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-1 min-w-0 flex-wrap sm:flex-nowrap">
-            <div className="relative flex-1 min-w-[180px] sm:max-w-[260px]">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
+          <div className="flex items-center gap-2 flex-1 min-w-0">
+            <div className="relative flex-1 min-w-0 sm:max-w-[260px]">
+              <Search className="absolute left-3 sm:left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-500 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Buscar caderno, ID ou banca..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                className="w-full h-8 bg-white/[0.03] border border-white/[0.07] focus:border-white/20 rounded-lg pl-8 pr-7 text-[12px] text-slate-200 placeholder:text-slate-500 focus:outline-none transition-colors"
+                className="w-full h-10 sm:h-8 bg-white/[0.03] border border-white/[0.07] focus:border-white/20 rounded-lg pl-9 sm:pl-8 pr-8 sm:pr-7 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none transition-colors"
               />
               {search && (
                 <button
                   onClick={() => setSearch("")}
                   aria-label="Limpar busca"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 p-1"
                 >
-                  <X size={12} />
+                  <X size={13} />
                 </button>
               )}
             </div>
@@ -4018,13 +4019,13 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
               type="button"
               onClick={() => setShowFiltersPanel(v => !v)}
               aria-expanded={showFiltersPanel}
-              className={`flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-[12px] transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1.5 px-3 sm:px-2.5 h-10 sm:h-8 rounded-lg text-xs transition-colors whitespace-nowrap shrink-0 ${
                 showFiltersPanel || activeSecondaryFilterCount > 0
                   ? "bg-indigo-500/15 text-indigo-200 border border-indigo-400/25"
                   : "bg-white/[0.03] border border-white/[0.07] text-slate-300 hover:text-white hover:bg-white/[0.06]"
               }`}
             >
-              <Filter size={12} />
+              <Filter size={13} className="sm:w-3 sm:h-3" />
               <span>Filtros</span>
               {activeSecondaryFilterCount > 0 && (
                 <span className="text-[11px] font-medium text-indigo-300 tabular-nums">
@@ -4045,16 +4046,17 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                   setDificuldadeFiltro("Todas");
                   setStatusFiltro("todas");
                 }}
-                className="flex items-center gap-1 px-2 h-8 rounded-lg text-[11.5px] text-slate-400 hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
+                aria-label="Limpar filtros"
+                className="flex items-center gap-1 px-2.5 sm:px-2 h-10 sm:h-8 rounded-lg text-xs sm:text-[11.5px] text-slate-400 hover:text-slate-100 transition-colors whitespace-nowrap shrink-0"
               >
-                <X size={12} />
-                <span>Limpar</span>
+                <X size={13} className="sm:w-3 sm:h-3" />
+                <span className="hidden sm:inline">Limpar</span>
               </button>
             )}
           </div>
 
           {/* Segmented Control de Status */}
-          <div className="flex items-center gap-0.5 bg-white/[0.03] p-0.5 rounded-lg overflow-x-auto no-scrollbar shrink-0">
+          <div className="flex items-center gap-0.5 bg-white/[0.03] p-0.5 rounded-lg overflow-x-auto no-scrollbar shrink-0 max-w-full">
             {[
               { id: "todas", label: "Todas" },
               { id: "erros", label: "Erros" },
@@ -4066,7 +4068,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
               <button
                 key={st.id}
                 onClick={() => setStatusFiltro(st.id as any)}
-                className={`px-2.5 py-1 rounded-md text-[11.5px] transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3 sm:px-2.5 py-2 sm:py-1 rounded-md text-xs sm:text-[11.5px] transition-colors whitespace-nowrap shrink-0 ${
                   statusFiltro === st.id
                     ? "bg-white/[0.10] text-white"
                     : "text-slate-400 hover:text-slate-200"
@@ -4080,7 +4082,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
 
         {/* Filtros Secundários (exibidos somente quando "Filtros" é expandido) */}
         {showFiltersPanel && (
-          <div className="flex flex-wrap items-center gap-2 pt-1.5">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 pt-1.5">
             <select
               aria-label="Filtrar por caderno"
               value={cadernoFiltro}
@@ -4092,7 +4094,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                   if (found) setSelectedCadernoId(found.id);
                 }
               }}
-              className="h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 text-[11.5px] text-slate-200 focus:outline-none cursor-pointer max-w-[200px]"
+              className="w-full sm:w-auto sm:max-w-[200px] h-10 sm:h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-3 sm:px-2.5 text-xs sm:text-[11.5px] text-slate-200 focus:outline-none cursor-pointer"
             >
               <option value="Todos" className="bg-[#191919] text-slate-200">
                 Todos os cadernos ({unfilteredCadernos.length})
@@ -4108,7 +4110,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
               aria-label="Filtrar por plataforma"
               value={plataformaFiltro}
               onChange={e => setPlataformaFiltro(e.target.value as PlataformaFiltro)}
-              className="h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 text-[11.5px] text-slate-200 focus:outline-none cursor-pointer"
+              className="w-full sm:w-auto h-10 sm:h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-3 sm:px-2.5 text-xs sm:text-[11.5px] text-slate-200 focus:outline-none cursor-pointer"
             >
               <option value="todas" className="bg-[#191919] text-slate-200">
                 Todas as plataformas ({platformCounts.todas})
@@ -4129,7 +4131,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
               aria-label="Filtrar por matéria"
               value={materiaFiltro}
               onChange={e => setMateriaFiltro(e.target.value)}
-              className="h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 text-[11.5px] text-slate-200 focus:outline-none cursor-pointer max-w-[190px]"
+              className="w-full sm:w-auto sm:max-w-[190px] h-10 sm:h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-3 sm:px-2.5 text-xs sm:text-[11.5px] text-slate-200 focus:outline-none cursor-pointer"
             >
               {["Todas", ...materiasDisponiveis].map(m => (
                 <option key={m} value={m} className="bg-[#191919] text-slate-200">
@@ -4144,7 +4146,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                 aria-label="Filtrar por banca"
                 value={bancaFiltro}
                 onChange={e => setBancaFiltro(e.target.value)}
-                className="h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 text-[11.5px] text-slate-200 focus:outline-none cursor-pointer max-w-[180px]"
+                className="w-full sm:w-auto sm:max-w-[180px] h-10 sm:h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-3 sm:px-2.5 text-xs sm:text-[11.5px] text-slate-200 focus:outline-none cursor-pointer"
               >
                 {["Todas", ...bancasDisponiveis].map(b => (
                   <option key={b} value={b} className="bg-[#191919] text-slate-200">
@@ -4159,7 +4161,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
               aria-label="Filtrar por dificuldade"
               value={dificuldadeFiltro}
               onChange={e => setDificuldadeFiltro(e.target.value)}
-              className="h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-2.5 text-[11.5px] text-slate-200 focus:outline-none cursor-pointer max-w-[180px]"
+              className="w-full sm:w-auto sm:max-w-[180px] h-10 sm:h-8 bg-[#141414] border border-white/[0.08] rounded-lg px-3 sm:px-2.5 text-xs sm:text-[11.5px] text-slate-200 focus:outline-none cursor-pointer"
             >
               <option value="Todas" className="bg-[#191919] text-slate-200">Todas as dificuldades</option>
               <option value="personalizadas" className="bg-[#191919] text-slate-200">Minhas marcações</option>
@@ -4392,7 +4394,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                 type="button"
                 disabled={deletingSingleQuestion}
                 onClick={() => setQuestionToDelete(null)}
-                className="px-3.5 py-1.5 rounded-lg border border-white/[0.1] text-xs font-normal text-slate-300"
+                className="min-h-[40px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-lg border border-white/[0.1] text-xs font-normal text-slate-300"
               >
                 Cancelar
               </button>
@@ -4400,7 +4402,7 @@ function getCorrectnessPriority(qId: string, answersMap: Record<string, Question
                 type="button"
                 disabled={deletingSingleQuestion}
                 onClick={() => void confirmDeleteSingleQuestion()}
-                className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-normal text-white flex items-center gap-1.5"
+                className="min-h-[40px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-normal text-white flex items-center gap-1.5"
               >
                 <Trash2 size={13} />
                 <span>{deletingSingleQuestion ? "Excluindo..." : "Excluir"}</span>

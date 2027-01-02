@@ -77,7 +77,9 @@ import {
   createInitialMemoryState,
   selectCardsForSession,
 } from '@/lib/flashcardMemoryEngine';
+import { getMemorySummaryRoomId } from '@/types/hotel';
 import {
+  FlashcardDominio,
   FlashcardSessionType,
   SESSION_TYPE_OPTIONS,
 } from '@/types/flashcardMemory';
@@ -225,11 +227,26 @@ export default function FlashcardsView() {
     };
   }, []);
 
-  useEffect(() => {
+  const refreshMemoryBundle = useCallback(() => {
     apiFetchMemoryBundle()
       .then((data) => setMemoryBundle(data))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    refreshMemoryBundle();
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        refreshMemoryBundle();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [refreshMemoryBundle]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -872,12 +889,13 @@ export default function FlashcardsView() {
         buildMemorySummary(createInitialMemoryState(card.id));
       if (!sum.ativo) continue;
       counts.total += 1;
-      if (sum.estado_memoria === 'DOMINADO') counts.dominados += 1;
-      else if (sum.estado_memoria === 'ESTAVEL') counts.faceis += 1;
-      else if (sum.estado_memoria === 'FRACO') counts.lentos += 1;
-      else if (sum.estado_memoria === 'CRITICO') counts.erros += 1;
+      const room = getMemorySummaryRoomId(sum);
+      if (room === 'piscina') counts.dominados += 1;
+      else if (room === 'descanso') counts.faceis += 1;
+      else if (room === 'academia') counts.lentos += 1;
+      else if (room === 'estudos') counts.erros += 1;
+      else if (room === 'enfermaria') counts.graves += 1;
       else counts.sem_avaliacao += 1;
-      if (sum.estado_grave) counts.graves += 1;
     }
     return counts;
   }, [memoryBundle?.summaries, overviewScopedCards]);
@@ -886,14 +904,85 @@ export default function FlashcardsView() {
     async (
       cardId: string,
       reviewStatus: ReviewStatus,
-      confidence: number
+      confidence: number,
+      dominio?: FlashcardDominio
     ) => {
+      const resolvedDominio: FlashcardDominio =
+        dominio ??
+        (confidence >= 4
+          ? 'DOMINADO'
+          : confidence === 3
+          ? 'TRANQUILO'
+          : confidence === 2
+          ? 'ESFORCO'
+          : 'ERREI');
+      const nowIso = new Date().toISOString();
+
+      // Atualização imediata nos 5 quartos (antes mesmo da resposta do servidor)
+      setMemoryBundle((prev) => {
+        const baseSummaries = prev?.summaries ?? {};
+        const prevSum =
+          baseSummaries[cardId] ??
+          buildMemorySummary(createInitialMemoryState(cardId, nowIso));
+        const optimisticState = {
+          card_id: cardId,
+          dominio_atual: resolvedDominio,
+          estado_memoria:
+            resolvedDominio === 'DOMINADO'
+              ? ('DOMINADO' as const)
+              : resolvedDominio === 'TRANQUILO'
+              ? ('ESTAVEL' as const)
+              : resolvedDominio === 'ESFORCO'
+              ? ('FRACO' as const)
+              : ('CRITICO' as const),
+          estado_grave: prevSum.estado_grave,
+          grave_desde: prevSum.grave_desde,
+          grave_motivo: prevSum.grave_motivo,
+          grave_recuperacoes:
+            resolvedDominio === 'ERREI' ||
+            resolvedDominio === 'BRANCO' ||
+            resolvedDominio === 'ESFORCO'
+              ? 0
+              : prevSum.grave_recuperacoes,
+          grave_resolvido_em: prevSum.grave_resolvido_em,
+          ultima_revisao_valida: nowIso,
+          total_revisoes_validas: prevSum.total_revisoes_validas + 1,
+          total_erros: prevSum.total_erros + (resolvedDominio === 'ERREI' ? 1 : 0),
+          total_brancos: prevSum.total_brancos + (resolvedDominio === 'BRANCO' ? 1 : 0),
+          total_esforco: prevSum.total_esforco + (resolvedDominio === 'ESFORCO' ? 1 : 0),
+          total_tranquilo: prevSum.total_tranquilo + (resolvedDominio === 'TRANQUILO' ? 1 : 0),
+          total_dominado: prevSum.total_dominado + (resolvedDominio === 'DOMINADO' ? 1 : 0),
+          ativo: prevSum.ativo,
+          updated_at: nowIso,
+        };
+        return {
+          summaries: {
+            ...baseSummaries,
+            [cardId]: buildMemorySummary(optimisticState),
+          },
+          activeSession: prev?.activeSession ?? null,
+          recentSummaries: prev?.recentSummaries ?? [],
+        };
+      });
+
       const res = await apiRecordReview({
         card_id: cardId,
         review_status: reviewStatus,
         confidence,
+        dominio: resolvedDominio,
       });
       setSnapshot(res.snapshot);
+      if (res.memorySummary) {
+        const nextSummary = res.memorySummary;
+        setMemoryBundle((prev) => ({
+          summaries: {
+            ...(prev?.summaries ?? {}),
+            [cardId]: nextSummary,
+          },
+          activeSession: prev?.activeSession ?? null,
+          recentSummaries: prev?.recentSummaries ?? [],
+        }));
+      }
     },
     []
   );
@@ -1707,10 +1796,14 @@ export default function FlashcardsView() {
           items={studySession.items}
           allDecks={decks}
           allFlashcards={flashcards}
+          initialMemorySummaries={memoryBundle?.summaries}
           initialMode={studySession.initialMode}
           onRecordReview={handleRecordReview}
           onUpdateCardClassifications={handleUpdateCardClassifications}
-          onExit={() => setStudySession(null)}
+          onExit={() => {
+            setStudySession(null);
+            refreshMemoryBundle();
+          }}
         />
       )}
 

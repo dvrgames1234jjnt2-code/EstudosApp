@@ -1979,13 +1979,35 @@ export async function recordCardReview(
     review_status: ReviewStatus;
     confidence: number;
     dominio?: 'ERREI' | 'BRANCO' | 'ESFORCO' | 'TRANQUILO' | 'DOMINADO';
+    clearGrave?: boolean;
   },
   accessToken?: string,
   userId?: string
-): Promise<FlashcardTreeSnapshot> {
+): Promise<{
+  snapshot: FlashcardTreeSnapshot;
+  memorySummary: import('@/types/flashcardMemory').FlashcardMemorySummary | null;
+}> {
   const now = new Date().toISOString();
   const confidence = Math.max(0, Math.min(4, Math.round(input.confidence)));
-  const isWrong = confidence <= 1 || input.review_status === 'learning';
+  const dom =
+    input.dominio ??
+    (confidence >= 4
+      ? 'DOMINADO'
+      : confidence === 3
+      ? 'TRANQUILO'
+      : confidence === 2
+      ? 'ESFORCO'
+      : 'ERREI');
+  const estado =
+    dom === 'DOMINADO'
+      ? 'DOMINADO'
+      : dom === 'TRANQUILO'
+      ? 'ESTAVEL'
+      : dom === 'ESFORCO'
+      ? 'FRACO'
+      : 'CRITICO';
+  const isWrong =
+    dom === 'ERREI' || dom === 'BRANCO' || confidence <= 1 || input.review_status === 'learning';
   const entry: ReviewResponseEntry = {
     reviewed_at: now,
     review_status: input.review_status,
@@ -1995,30 +2017,14 @@ export async function recordCardReview(
 
   if (await isSupabaseHierarchicalReady(accessToken)) {
     const sb = getServerSupabase(accessToken)!;
-    const dom =
-      input.dominio ??
-      (confidence >= 4
-        ? 'DOMINADO'
-        : confidence === 3
-        ? 'TRANQUILO'
-        : confidence === 2
-        ? 'ESFORCO'
-        : 'ERREI');
-    const estado =
-      dom === 'DOMINADO'
-        ? 'DOMINADO'
-        : dom === 'TRANQUILO'
-        ? 'ESTAVEL'
-        : dom === 'ESFORCO'
-        ? 'FRACO'
-        : 'CRITICO';
+    const { buildMemorySummary } = await import('@/lib/flashcardMemoryEngine');
 
     // v3: grava EXCLUSIVAMENTE em flashcard_progress (sem alterar flashcards.updated_at)
     if (userId && (await isSupabaseV3Ready(accessToken))) {
       const { data: prev } = await sb
         .from('flashcard_progress')
         .select(
-          'total_revisoes_validas, total_erros, total_brancos, total_esforco, total_tranquilo, total_dominado, grave_recuperacoes'
+          'estado_grave, grave_desde, grave_motivo, grave_resolvido_em, grave_recuperacoes, total_revisoes_validas, total_erros, total_brancos, total_esforco, total_tranquilo, total_dominado, pausado'
         )
         .eq('user_id', userId)
         .eq('card_id', input.card_id)
@@ -2030,6 +2036,23 @@ export async function recordCardReview(
       const nextTranquilo = Number(prev?.total_tranquilo || 0) + (dom === 'TRANQUILO' ? 1 : 0);
       const nextDominado = Number(prev?.total_dominado || 0) + (dom === 'DOMINADO' ? 1 : 0);
       const nextTotal = nextErros + nextBrancos + nextEsforco + nextTranquilo + nextDominado;
+      const prevGrave = Boolean(prev?.estado_grave);
+      const nextGrave = input.clearGrave ? false : prevGrave;
+      const nextGraveDesde = input.clearGrave
+        ? null
+        : ((prev?.grave_desde ?? null) as string | null);
+      const nextGraveMotivo = input.clearGrave
+        ? null
+        : ((prev?.grave_motivo ?? null) as string | null);
+      const nextGraveResolvidoEm =
+        input.clearGrave && prevGrave
+          ? now
+          : ((prev?.grave_resolvido_em ?? null) as string | null);
+      const nextGraveRecuperacoes =
+        dom === 'ERREI' || dom === 'BRANCO' || dom === 'ESFORCO'
+          ? 0
+          : Number(prev?.grave_recuperacoes || 0);
+      const nextPausado = Boolean(prev?.pausado);
 
       await sb.from('flashcard_progress').upsert(
         {
@@ -2037,6 +2060,10 @@ export async function recordCardReview(
           card_id: input.card_id,
           dominio_atual: dom,
           estado_memoria: estado,
+          estado_grave: nextGrave,
+          grave_desde: nextGraveDesde,
+          grave_motivo: nextGraveMotivo,
+          grave_resolvido_em: nextGraveResolvidoEm,
           ultima_revisao_valida: now,
           total_revisoes_validas: nextTotal,
           total_erros: nextErros,
@@ -2044,40 +2071,86 @@ export async function recordCardReview(
           total_esforco: nextEsforco,
           total_tranquilo: nextTranquilo,
           total_dominado: nextDominado,
-          grave_recuperacoes:
-            dom === 'ERREI' || dom === 'BRANCO' || dom === 'ESFORCO'
-              ? 0
-              : Number(prev?.grave_recuperacoes || 0),
+          grave_recuperacoes: nextGraveRecuperacoes,
+          pausado: nextPausado,
           updated_at: now,
         },
         { onConflict: 'user_id,card_id' }
       );
-      return getTreeSnapshot(accessToken, userId);
+
+      const memorySummary = buildMemorySummary({
+        card_id: input.card_id,
+        dominio_atual: dom,
+        estado_memoria: estado,
+        estado_grave: nextGrave,
+        grave_desde: nextGraveDesde,
+        grave_motivo: nextGraveMotivo,
+        grave_recuperacoes: nextGraveRecuperacoes,
+        grave_resolvido_em: nextGraveResolvidoEm,
+        ultima_revisao_valida: now,
+        total_revisoes_validas: nextTotal,
+        total_erros: nextErros,
+        total_brancos: nextBrancos,
+        total_esforco: nextEsforco,
+        total_tranquilo: nextTranquilo,
+        total_dominado: nextDominado,
+        ativo: !nextPausado,
+        updated_at: now,
+      });
+
+      return {
+        snapshot: await getTreeSnapshot(accessToken, userId),
+        memorySummary,
+      };
     }
 
     // Fallback v2 (enquanto migration v3 ainda não foi rodada no Supabase)
     const { data: cardRow } = await sb
       .from('flashcards')
       .select(
-        'total_revisoes_validas, total_erros, total_brancos, total_esforco, total_tranquilo, total_dominado'
+        'estado_grave, grave_desde, grave_motivo, grave_resolvido_em, grave_recuperacoes, total_revisoes_validas, total_erros, total_brancos, total_esforco, total_tranquilo, total_dominado, ativo'
       )
       .eq('id', input.card_id)
       .maybeSingle();
 
+    let memorySummary: import('@/types/flashcardMemory').FlashcardMemorySummary | null = null;
     if (cardRow) {
       const nextErros = Number(cardRow.total_erros || 0) + (dom === 'ERREI' ? 1 : 0);
       const nextBrancos = Number(cardRow.total_brancos || 0) + (dom === 'BRANCO' ? 1 : 0);
       const nextEsforco = Number(cardRow.total_esforco || 0) + (dom === 'ESFORCO' ? 1 : 0);
       const nextTranquilo = Number(cardRow.total_tranquilo || 0) + (dom === 'TRANQUILO' ? 1 : 0);
       const nextDominado = Number(cardRow.total_dominado || 0) + (dom === 'DOMINADO' ? 1 : 0);
+      const nextTotal = nextErros + nextBrancos + nextEsforco + nextTranquilo + nextDominado;
+      const prevGrave = Boolean(cardRow.estado_grave);
+      const nextGrave = input.clearGrave ? false : prevGrave;
+      const nextGraveDesde = input.clearGrave
+        ? null
+        : ((cardRow.grave_desde ?? null) as string | null);
+      const nextGraveMotivo = input.clearGrave
+        ? null
+        : ((cardRow.grave_motivo ?? null) as string | null);
+      const nextGraveResolvidoEm =
+        input.clearGrave && prevGrave
+          ? now
+          : ((cardRow.grave_resolvido_em ?? null) as string | null);
+      const nextGraveRecuperacoes =
+        dom === 'ERREI' || dom === 'BRANCO' || dom === 'ESFORCO'
+          ? 0
+          : Number(cardRow.grave_recuperacoes || 0);
+      const nextAtivo = cardRow.ativo !== false;
 
       await sb
         .from('flashcards')
         .update({
           dominio_atual: dom,
           estado_memoria: estado,
+          estado_grave: nextGrave,
+          grave_desde: nextGraveDesde,
+          grave_motivo: nextGraveMotivo,
+          grave_resolvido_em: nextGraveResolvidoEm,
+          grave_recuperacoes: nextGraveRecuperacoes,
           ultima_revisao_valida: now,
-          total_revisoes_validas: nextErros + nextBrancos + nextEsforco + nextTranquilo + nextDominado,
+          total_revisoes_validas: nextTotal,
           total_erros: nextErros,
           total_brancos: nextBrancos,
           total_esforco: nextEsforco,
@@ -2086,8 +2159,31 @@ export async function recordCardReview(
           updated_at: now,
         })
         .eq('id', input.card_id);
+
+      memorySummary = buildMemorySummary({
+        card_id: input.card_id,
+        dominio_atual: dom,
+        estado_memoria: estado,
+        estado_grave: nextGrave,
+        grave_desde: nextGraveDesde,
+        grave_motivo: nextGraveMotivo,
+        grave_recuperacoes: nextGraveRecuperacoes,
+        grave_resolvido_em: nextGraveResolvidoEm,
+        ultima_revisao_valida: now,
+        total_revisoes_validas: nextTotal,
+        total_erros: nextErros,
+        total_brancos: nextBrancos,
+        total_esforco: nextEsforco,
+        total_tranquilo: nextTranquilo,
+        total_dominado: nextDominado,
+        ativo: nextAtivo,
+        updated_at: now,
+      });
     }
-    return getTreeSnapshot(accessToken, userId);
+    return {
+      snapshot: await getTreeSnapshot(accessToken, userId),
+      memorySummary,
+    };
   }
 
   if (await isSupabaseMinigamesReady(accessToken)) {
@@ -2170,7 +2266,21 @@ export async function recordCardReview(
     }
 
     await saveMinigamesMeta(sb, meta);
-    return getTreeSnapshot(accessToken);
+    let memorySummary: import('@/types/flashcardMemory').FlashcardMemorySummary | null = null;
+    if (userId) {
+      const { syncLocalMemoryReview } = await import('@/lib/flashcardMemoryStore');
+      memorySummary = await syncLocalMemoryReview({
+        userId,
+        cardId: input.card_id,
+        dominio: dom,
+        clearGrave: input.clearGrave,
+        nowIso: now,
+      });
+    }
+    return {
+      snapshot: await getTreeSnapshot(accessToken),
+      memorySummary,
+    };
   }
 
   const store = await readLocalStore();
@@ -2211,7 +2321,22 @@ export async function recordCardReview(
     });
   }
   await writeLocalStore(store);
-  return getTreeSnapshot(accessToken);
+
+  let memorySummary: import('@/types/flashcardMemory').FlashcardMemorySummary | null = null;
+  if (userId) {
+    const { syncLocalMemoryReview } = await import('@/lib/flashcardMemoryStore');
+    memorySummary = await syncLocalMemoryReview({
+      userId,
+      cardId: input.card_id,
+      dominio: dom,
+      clearGrave: input.clearGrave,
+      nowIso: now,
+    });
+  }
+  return {
+    snapshot: await getTreeSnapshot(accessToken, userId),
+    memorySummary,
+  };
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

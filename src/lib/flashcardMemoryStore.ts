@@ -127,7 +127,7 @@ function getUserVault(store: LocalMemoryV2Store, userId: string): UserMemoryVaul
 // HELPERS SUPABASE v3 (Camada 2 flashcard_progress + Camada 3 sessões/eventos)
 // ──────────────────────────────────────────────────────────────────────────────
 
-function mapProgressRowToMemoryState(row: Record<string, unknown>): FlashcardMemoryState {
+export function mapProgressRowToMemoryState(row: Record<string, unknown>): FlashcardMemoryState {
   return {
     card_id: String(row.card_id),
     dominio_atual: (row.dominio_atual ?? null) as FlashcardDominio | null,
@@ -857,6 +857,56 @@ export async function setCardActiveStatus(params: {
       ativo: params.ativo,
       updated_at: nowIso,
     };
+    vault.cardStates[params.cardId] = updated;
+    await writeLocalStore(store);
+    return buildMemorySummary(updated);
+  });
+}
+
+export async function syncLocalMemoryReview(params: {
+  userId: string;
+  cardId: string;
+  dominio: FlashcardDominio;
+  clearGrave?: boolean;
+  nowIso?: string;
+}): Promise<FlashcardMemorySummary> {
+  return runSerialized(`user:${params.userId}`, async () => {
+    const nowIso = params.nowIso ?? new Date().toISOString();
+    const store = await readLocalStore();
+    const vault = getUserVault(store, params.userId);
+    const prev = vault.cardStates[params.cardId] ?? createInitialMemoryState(params.cardId, nowIso);
+    const estadoMemoria: FlashcardEstadoMemoria =
+      params.dominio === 'DOMINADO'
+        ? 'DOMINADO'
+        : params.dominio === 'TRANQUILO'
+        ? 'ESTAVEL'
+        : params.dominio === 'ESFORCO'
+        ? 'FRACO'
+        : 'CRITICO';
+
+    const shouldResetRecovery =
+      params.dominio === 'ERREI' || params.dominio === 'BRANCO' || params.dominio === 'ESFORCO';
+
+    const updated: FlashcardMemoryState = {
+      ...prev,
+      dominio_atual: params.dominio,
+      estado_memoria: estadoMemoria,
+      estado_grave: params.clearGrave ? false : prev.estado_grave,
+      grave_desde: params.clearGrave ? null : prev.grave_desde,
+      grave_motivo: params.clearGrave ? null : prev.grave_motivo,
+      grave_resolvido_em:
+        params.clearGrave && prev.estado_grave ? nowIso : prev.grave_resolvido_em,
+      grave_recuperacoes: shouldResetRecovery ? 0 : prev.grave_recuperacoes,
+      ultima_revisao_valida: nowIso,
+      total_revisoes_validas: prev.total_revisoes_validas + 1,
+      total_erros: prev.total_erros + (params.dominio === 'ERREI' ? 1 : 0),
+      total_brancos: prev.total_brancos + (params.dominio === 'BRANCO' ? 1 : 0),
+      total_esforco: prev.total_esforco + (params.dominio === 'ESFORCO' ? 1 : 0),
+      total_tranquilo: prev.total_tranquilo + (params.dominio === 'TRANQUILO' ? 1 : 0),
+      total_dominado: prev.total_dominado + (params.dominio === 'DOMINADO' ? 1 : 0),
+      updated_at: nowIso,
+    };
+
     vault.cardStates[params.cardId] = updated;
     await writeLocalStore(store);
     return buildMemorySummary(updated);

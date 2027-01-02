@@ -98,8 +98,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ snapshot });
       }
       case 'recordReview': {
-        const snapshot = await recordCardReview(body, auth.token, auth.user.id);
-        return NextResponse.json({ snapshot });
+        const res = await recordCardReview(body, auth.token, auth.user.id);
+        return NextResponse.json(res);
       }
       case 'importTree': {
         const snapshot = await importTreeStructure(body, auth.token, auth.user.id);

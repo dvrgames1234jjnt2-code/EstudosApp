@@ -30,12 +30,14 @@ import {
   Plus,
   RotateCcw,
   Save,
+  Search,
   SlidersHorizontal,
   Tag,
   Target,
   Trash2,
   X,
 } from 'lucide-react';
+import StudyWeakPointsView from './StudyWeakPointsView';
 import { formatLocalDateKey } from '@/lib/homeDashboardData';
 import {
   BOOK_COVER_STYLE_OPTIONS,
@@ -176,6 +178,10 @@ export default function StudyBenchWorkspace({
   onOpenDisciplineActivities,
 }: StudyBenchWorkspaceProps) {
   const [selectedDisciplineId, setSelectedDisciplineId] = useState<string | null>(null);
+  const [benchSection, setBenchSection] = useState<'structure' | 'weak_points'>('structure');
+  const [showConfigPanel, setShowConfigPanel] = useState(false);
+  const [disciplineSearch, setDisciplineSearch] = useState('');
+  const [topicSearch, setTopicSearch] = useState('');
   const [showArchivedList, setShowArchivedList] = useState(false);
   const [importingBank, setImportingBank] = useState(false);
 
@@ -203,7 +209,7 @@ export default function StudyBenchWorkspace({
   const [editSavedNotice, setEditSavedNotice] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
-  // Gestão de Tópicos, Subtópicos e Pontos Fracos da disciplina selecionada
+  // Gestão de Tópicos e Subtópicos da disciplina selecionada
   const [newSubjectInput, setNewSubjectInput] = useState('');
   const [subjectBusy, setSubjectBusy] = useState(false);
   const [expandedTopics, setExpandedTopics] = useState<Set<string>>(() => new Set());
@@ -234,8 +240,6 @@ export default function StudyBenchWorkspace({
     targetDisciplineId: string;
     targetDisciplineName: string;
   } | null>(null);
-  const [newWeakPointInput, setNewWeakPointInput] = useState('');
-  const [weakPointBusy, setWeakPointBusy] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
 
   // Tooltip/Card flutuante de estatísticas (disciplina / tópico / subtópico)
@@ -927,42 +931,6 @@ export default function StudyBenchWorkspace({
     }
   };
 
-  const handleAddWeakPoint = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedDiscipline) return;
-    const raw = newWeakPointInput.trim();
-    if (!raw) return;
-    setPanelError(null);
-    setWeakPointBusy(true);
-    try {
-      const current = selectedDiscipline.weakPoints ?? [];
-      if (current.some((w) => w.trim().toLowerCase() === raw.toLowerCase())) {
-        setNewWeakPointInput('');
-        return;
-      }
-      await onUpdateDiscipline(selectedDiscipline.id, { weakPoints: [...current, raw] });
-      setNewWeakPointInput('');
-    } catch (err) {
-      setPanelError(err instanceof Error ? err.message : 'Erro ao incluir ponto fraco.');
-    } finally {
-      setWeakPointBusy(false);
-    }
-  };
-
-  const handleRemoveWeakPoint = async (weakPointToRemove: string) => {
-    if (!selectedDiscipline) return;
-    setPanelError(null);
-    setWeakPointBusy(true);
-    try {
-      const next = (selectedDiscipline.weakPoints ?? []).filter((w) => w !== weakPointToRemove);
-      await onUpdateDiscipline(selectedDiscipline.id, { weakPoints: next });
-    } catch (err) {
-      setPanelError(err instanceof Error ? err.message : 'Erro ao remover ponto fraco.');
-    } finally {
-      setWeakPointBusy(false);
-    }
-  };
-
   const handleImportFromBank = async () => {
     if (!onImportBankDisciplines || importingBank) return;
     setImportingBank(true);
@@ -976,9 +944,83 @@ export default function StudyBenchWorkspace({
     }
   };
 
-  // Lista de tópicos, subtópicos agrupados (com acompanhamento real agregado) e pontos fracos
+  const benchSummary = useMemo(() => {
+    const activeIds = new Set(activeDisciplines.map((d) => d.id));
+    let totalTopics = 0;
+    let totalSubtopics = 0;
+    const weakPointKeys = new Set<string>();
+
+    for (const d of activeDisciplines) {
+      const registeredSubLower = new Set<string>();
+      for (const subs of Object.values(d.subtopicsByTopic ?? {})) {
+        if (!Array.isArray(subs)) continue;
+        for (const s of subs) {
+          const clean = s.trim().toLowerCase();
+          if (clean) registeredSubLower.add(clean);
+        }
+      }
+      const uniqueTopics = new Set<string>();
+      for (const subj of d.subjects ?? []) {
+        const lower = subj.trim().toLowerCase();
+        if (lower && !registeredSubLower.has(lower)) uniqueTopics.add(lower);
+      }
+      totalTopics += uniqueTopics.size;
+      totalSubtopics += registeredSubLower.size;
+      for (const wp of d.weakPoints ?? []) {
+        const clean = wp.trim().toLowerCase();
+        if (clean) weakPointKeys.add(`${d.id}::${clean}`);
+      }
+    }
+
+    for (const act of activities) {
+      if (!activeIds.has(act.disciplineId)) continue;
+      for (const wp of getActivityWeakPoints(act)) {
+        const clean = wp.trim().toLowerCase();
+        if (clean) weakPointKeys.add(`${act.disciplineId}::${clean}`);
+      }
+    }
+
+    return {
+      totalTopics,
+      totalSubtopics,
+      totalWeakPoints: weakPointKeys.size,
+    };
+  }, [activeDisciplines, activities]);
+
+  const filteredDisciplines = useMemo(() => {
+    const q = disciplineSearch.trim().toLowerCase();
+    if (!q) return activeDisciplines;
+    return activeDisciplines.filter(
+      (d) =>
+        d.name.toLowerCase().includes(q) ||
+        (d.code ?? '').toLowerCase().includes(q)
+    );
+  }, [activeDisciplines, disciplineSearch]);
+
+  const disciplineCountsMap = useMemo(() => {
+    const map = new Map<string, { topics: number; subtopics: number }>();
+    for (const d of activeDisciplines) {
+      const subSet = new Set<string>();
+      for (const subs of Object.values(d.subtopicsByTopic ?? {})) {
+        if (!Array.isArray(subs)) continue;
+        for (const s of subs) {
+          const clean = s.trim().toLowerCase();
+          if (clean) subSet.add(clean);
+        }
+      }
+      const topicSet = new Set<string>();
+      for (const subj of d.subjects ?? []) {
+        const lower = subj.trim().toLowerCase();
+        if (lower && !subSet.has(lower)) topicSet.add(lower);
+      }
+      map.set(d.id, { topics: topicSet.size, subtopics: subSet.size });
+    }
+    return map;
+  }, [activeDisciplines]);
+
+  // Lista de tópicos e subtópicos agrupados (com acompanhamento real agregado)
   const selectedTopicsAndWeakPoints = useMemo(() => {
-    if (!selectedDiscipline) return { topicRows: [], weakPointCounts: new Map<string, number>() };
+    if (!selectedDiscipline) return { topicRows: [] };
 
     const registeredSubtopicLowerSet = new Set<string>();
     for (const subs of Object.values(selectedDiscipline.subtopicsByTopic ?? {})) {
@@ -1013,16 +1055,9 @@ export default function StudyBenchWorkspace({
     }
 
     const subStatsMap = new Map<string, { sessions: number; seconds: number }>();
-    const weakPointCounts = new Map<string, number>();
 
     for (const act of activities) {
       if (act.disciplineId !== selectedDiscipline.id) continue;
-
-      for (const wp of getActivityWeakPoints(act)) {
-        const key = wp.trim().toLowerCase();
-        if (!key) continue;
-        weakPointCounts.set(key, (weakPointCounts.get(key) || 0) + 1);
-      }
 
       const topics = getActivityTopics(act);
       const items =
@@ -1037,7 +1072,12 @@ export default function StudyBenchWorkspace({
         const cleanName = item.name.trim();
         if (!cleanName) continue;
         const key = cleanName.toLowerCase();
-        const dur = item.durationSeconds > 0 ? item.durationSeconds : items.length === 1 ? act.durationSeconds || 0 : 0;
+        const dur =
+          item.durationSeconds > 0
+            ? item.durationSeconds
+            : items.length === 1
+            ? act.durationSeconds || 0
+            : 0;
 
         if (registeredSubtopicLowerSet.has(key)) {
           const prevSub = subStatsMap.get(key) ?? { sessions: 0, seconds: 0 };
@@ -1099,8 +1139,45 @@ export default function StudyBenchWorkspace({
         return a.name.localeCompare(b.name, 'pt-BR');
       });
 
-    return { topicRows, weakPointCounts };
+    return { topicRows };
   }, [selectedDiscipline, activities]);
+
+  const selectedDisciplineTotals = useMemo(() => {
+    const rows = selectedTopicsAndWeakPoints.topicRows;
+    let subtopics = 0;
+    let seconds = 0;
+    for (const r of rows) {
+      subtopics += r.subtopics.length;
+      seconds += r.totalSeconds;
+    }
+    return { topics: rows.length, subtopics, seconds };
+  }, [selectedTopicsAndWeakPoints.topicRows]);
+
+  const filteredTopicRows = useMemo(() => {
+    const q = topicSearch.trim().toLowerCase();
+    if (!q) return selectedTopicsAndWeakPoints.topicRows;
+    return selectedTopicsAndWeakPoints.topicRows
+      .map((row) => {
+        const topicMatches = row.name.toLowerCase().includes(q);
+        const matchingSubs = row.subtopics.filter((s) => s.name.toLowerCase().includes(q));
+        if (topicMatches) return row;
+        if (matchingSubs.length > 0) return { ...row, subtopics: matchingSubs };
+        return null;
+      })
+      .filter((r): r is NonNullable<typeof r> => Boolean(r));
+  }, [selectedTopicsAndWeakPoints.topicRows, topicSearch]);
+
+  const expandableTopicKeys = useMemo(
+    () =>
+      selectedTopicsAndWeakPoints.topicRows
+        .filter((t) => t.subtopics.length > 0)
+        .map((t) => t.name.trim().toLowerCase()),
+    [selectedTopicsAndWeakPoints.topicRows]
+  );
+
+  const allTopicsExpanded =
+    expandableTopicKeys.length > 0 &&
+    expandableTopicKeys.every((k) => expandedTopics.has(k));
 
   const selectedColorMeta = selectedDiscipline
     ? getDisciplineColorMeta(selectedDiscipline.color)
@@ -1643,72 +1720,122 @@ export default function StudyBenchWorkspace({
 
   return (
     <div className="space-y-4 font-sans">
-      {/* ── CARD SUPERIOR: CABEÇALHO & AÇÕES DA BANCADA ── */}
-      <section className="rounded-xl bg-[#202020] border border-white/[0.07] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <BookOpen size={15} className="text-blue-400 shrink-0" />
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-            <h2 className="text-sm font-medium text-[#eef0f4]">Bancada de Disciplinas</h2>
-            <span className="text-xs text-[#8b92a0] tabular-nums">
-              {activeDisciplines.length}{' '}
-              {activeDisciplines.length === 1 ? 'disciplina ativa' : 'disciplinas ativas'}
-            </span>
+      {/* ── CARD SUPERIOR: CABEÇALHO, ABAS & AÇÕES DA BANCADA ── */}
+      <section className="rounded-xl bg-[#202020] border border-white/[0.07] px-4 py-3 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BookOpen size={15} className="text-blue-400 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-sm font-medium text-[#eef0f4]">Bancada de Disciplinas</h2>
+              <p className="text-xs text-[#8b92a0] tabular-nums truncate">
+                {activeDisciplines.length}{' '}
+                {activeDisciplines.length === 1 ? 'disciplina' : 'disciplinas'}
+                <span aria-hidden="true"> · </span>
+                {benchSummary.totalTopics}{' '}
+                {benchSummary.totalTopics === 1 ? 'tópico' : 'tópicos'}
+                <span aria-hidden="true"> · </span>
+                {benchSummary.totalSubtopics}{' '}
+                {benchSummary.totalSubtopics === 1 ? 'subtópico' : 'subtópicos'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setDiscError(null);
+                setNewDiscColor(getNextAvailableDisciplineColor(activeDisciplines));
+                setShowNewDisc((v) => !v);
+              }}
+              className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                showNewDisc
+                  ? 'bg-blue-600 border-blue-500 text-white'
+                  : 'bg-[#141414] hover:bg-[#262626] border-white/[0.09] text-slate-200'
+              }`}
+            >
+              <Plus size={13} />
+              Nova Disciplina
+            </button>
+
+            {onImportBankDisciplines && (
+              <button
+                type="button"
+                disabled={importingBank}
+                onClick={handleImportFromBank}
+                className="min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg border border-white/[0.09] bg-[#141414] hover:bg-[#262626] disabled:opacity-50 text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Layers size={13} />
+                <span>{importingBank ? 'Importando...' : 'Importar do banco'}</span>
+              </button>
+            )}
+
+            {archivedDisciplines.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowArchivedList((v) => !v)}
+                className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  showArchivedList
+                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
+                    : 'border-white/[0.09] bg-[#141414] hover:bg-[#262626] text-amber-300'
+                }`}
+              >
+                <Archive size={13} />
+                <span>Arquivadas ({archivedDisciplines.length})</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onOpenDisciplineActivities({})}
+              className="min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg border border-white/[0.09] bg-[#141414] hover:bg-[#262626] text-xs font-medium text-slate-300 hover:text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <span>Atividades</span>
+              <ArrowUpRight size={13} />
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setDiscError(null);
-              setNewDiscColor(getNextAvailableDisciplineColor(activeDisciplines));
-              setShowNewDisc((v) => !v);
-            }}
-            className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-              showNewDisc
-                ? 'bg-blue-600 border-blue-500 text-white'
-                : 'bg-[#141414] hover:bg-[#262626] border-white/[0.09] text-slate-200'
-            }`}
+        {/* Segregação principal: Estrutura (Disciplinas / Tópicos / Subtópicos) vs Pontos Fracos */}
+        <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-white/[0.06]">
+          <div
+            role="tablist"
+            aria-label="Seções da bancada"
+            className="grid grid-cols-2 sm:inline-flex items-center p-1 rounded-lg bg-[#141414] border border-white/[0.07] w-full sm:w-auto"
           >
-            <Plus size={13} />
-            Nova Disciplina
-          </button>
-
-          {onImportBankDisciplines && (
             <button
               type="button"
-              disabled={importingBank}
-              onClick={handleImportFromBank}
-              className="px-3 py-1.5 rounded-lg border border-white/[0.09] bg-[#141414] hover:bg-[#262626] disabled:opacity-50 text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-            >
-              <Layers size={13} />
-              <span>{importingBank ? 'Importando...' : 'Importar do banco'}</span>
-            </button>
-          )}
-
-          {archivedDisciplines.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowArchivedList((v) => !v)}
-              className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                showArchivedList
-                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
-                  : 'border-white/[0.09] bg-[#141414] hover:bg-[#262626] text-amber-300'
+              role="tab"
+              aria-selected={benchSection === 'structure'}
+              onClick={() => setBenchSection('structure')}
+              className={`min-h-[38px] sm:min-h-0 px-3.5 py-1.5 rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                benchSection === 'structure'
+                  ? 'bg-[#2a2a2a] text-white'
+                  : 'text-[#8b92a0] hover:text-slate-200'
               }`}
             >
-              <Archive size={13} />
-              <span>Arquivadas ({archivedDisciplines.length})</span>
+              <Tag size={12} />
+              <span>Disciplinas e tópicos</span>
             </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => onOpenDisciplineActivities({})}
-            className="px-3 py-1.5 rounded-lg border border-white/[0.09] bg-[#141414] hover:bg-[#262626] text-xs font-medium text-slate-300 hover:text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
-          >
-            <span>Atividades</span>
-            <ArrowUpRight size={13} />
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={benchSection === 'weak_points'}
+              onClick={() => {
+                setBenchSection('weak_points');
+                setStatsPopover(null);
+                statsAnchorElRef.current = null;
+              }}
+              className={`min-h-[38px] sm:min-h-0 px-3.5 py-1.5 rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                benchSection === 'weak_points'
+                  ? 'bg-[#2a2a2a] text-white'
+                  : 'text-[#8b92a0] hover:text-slate-200'
+              }`}
+            >
+              <AlertTriangle size={12} className={benchSection === 'weak_points' ? 'text-amber-400' : ''} />
+              <span>Pontos fracos ({benchSummary.totalWeakPoints})</span>
+            </button>
+          </div>
         </div>
       </section>
 
@@ -1912,235 +2039,303 @@ export default function StudyBenchWorkspace({
         </form>
       )}
 
-      {/* ── CARD CONFIGURAR DISCIPLINA (Bancada 3D oculta temporariamente) ── */}
-      {configureDisciplineCard}
+      {/* ── SEÇÃO SEGREGADA: PONTOS FRACOS ── */}
+      {benchSection === 'weak_points' ? (
+        <StudyWeakPointsView
+          disciplines={disciplines}
+          selectedDiscipline={selectedDiscipline}
+          activities={activities}
+          onUpdateDiscipline={onUpdateDiscipline}
+          onOpenDisciplineActivities={onOpenDisciplineActivities}
+          onSelectDiscipline={(discId) => setSelectedDisciplineId(discId)}
+        />
+      ) : (
+        <>
+          {/* ── CARD CONFIGURAR DISCIPLINA (recolhido por padrão para focar em Disciplinas, Tópicos e Subtópicos) ── */}
+          {(showConfigPanel || !selectedDiscipline) && configureDisciplineCard}
 
-      {panelError && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300 flex items-start justify-between gap-3">
-          <span className="break-words">{panelError}</span>
-          <button
-            type="button"
-            onClick={() => setPanelError(null)}
-            className="text-rose-300/70 hover:text-white shrink-0"
-            aria-label="Fechar erro"
-          >
-            <X size={13} />
-          </button>
-        </div>
-      )}
-
-      {moveNotice && (
-        <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-2">
-          <span>{moveNotice.text}</span>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedDisciplineId(moveNotice.targetDisciplineId);
-                setMoveNotice(null);
-              }}
-              className="px-2 py-0.5 rounded bg-emerald-600/30 hover:bg-emerald-600/45 border border-emerald-500/40 text-[11px] font-medium text-emerald-100 transition-colors"
-            >
-              Abrir {moveNotice.targetDisciplineName}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMoveNotice(null)}
-              className="text-emerald-300/70 hover:text-white"
-              aria-label="Fechar aviso"
-            >
-              <X size={13} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── LINHA 2 DO DASHBOARD: ESQUERDA (DISCIPLINAS + PONTOS FRACOS) | DIREITA (TÓPICOS AMPLOS) ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Coluna esquerda (4 cols): Disciplinas e Pontos Fracos empilhados */}
-        <div className="lg:col-span-4 flex flex-col gap-4 min-w-0">
-          {/* CARD 1: Lista rápida de Disciplinas */}
-          <section className="rounded-xl bg-[#202020] border border-white/[0.07] p-5 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
-              <h3 className="text-sm font-medium text-[#eef0f4] flex items-center gap-2">
-                <Layers size={14} className="text-blue-400" />
-                <span>Disciplinas</span>
-              </h3>
-              <span className="text-xs text-[#8b92a0] tabular-nums">{activeDisciplines.length}</span>
+          {panelError && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300 flex items-start justify-between gap-3">
+              <span className="break-words">{panelError}</span>
+              <button
+                type="button"
+                onClick={() => setPanelError(null)}
+                className="text-rose-300/70 hover:text-white shrink-0"
+                aria-label="Fechar erro"
+              >
+                <X size={13} />
+              </button>
             </div>
+          )}
 
-            {activeDisciplines.length === 0 ? (
-              <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
-                Nenhuma disciplina cadastrada ainda.
+          {moveNotice && (
+            <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+              <span>{moveNotice.text}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDisciplineId(moveNotice.targetDisciplineId);
+                    setMoveNotice(null);
+                  }}
+                  className="px-2 py-0.5 rounded bg-emerald-600/30 hover:bg-emerald-600/45 border border-emerald-500/40 text-[11px] font-medium text-emerald-100 transition-colors"
+                >
+                  Abrir {moveNotice.targetDisciplineName}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMoveNotice(null)}
+                  className="text-emerald-300/70 hover:text-white"
+                  aria-label="Fechar aviso"
+                >
+                  <X size={13} />
+                </button>
               </div>
-            ) : (
-              <div className="space-y-1.5 max-h-64 overflow-y-auto custom-scrollbar pr-0.5">
-                {activeDisciplines.map((disc) => {
-                  const isSelected = disc.id === selectedDiscipline?.id;
-                  const colorMeta = getDisciplineColorMeta(disc.color);
-                  const topicCount = (disc.subjects ?? []).length;
-                  return (
-                    <button
-                      key={disc.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedDisciplineId(disc.id);
-                        setStatsPopover(null);
-                        statsAnchorElRef.current = null;
-                      }}
-                      className={`w-full rounded-lg px-2.5 py-2 border text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer text-left ${
-                        isSelected
-                          ? 'bg-[#2a2a2a] border-blue-500/45 text-white'
-                          : 'bg-[#141414] border-white/[0.06] text-slate-300 hover:bg-[#1b1b1b] hover:text-white'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0 flex-1">
-                        <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`} />
-                        <span className="truncate font-medium">{disc.name}</span>
-                        {disc.code && (
-                          <span className="text-[10px] text-[#8b92a0] uppercase shrink-0">
-                            {disc.code}
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-[11px] text-[#8b92a0] tabular-nums shrink-0">
-                        {topicCount} {topicCount === 1 ? 'tópico' : 'tópicos'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* CARD 3: Pontos Fracos da Disciplina Selecionada (abaixo de Disciplinas) */}
-          <section className="rounded-xl bg-[#202020] border border-white/[0.07] p-5 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
-              <h3 className="text-sm font-medium text-[#eef0f4] flex items-center gap-2">
-                <AlertTriangle size={14} className="text-amber-400" />
-                <span>Pontos Fracos</span>
-              </h3>
-              <span className="text-xs text-[#8b92a0] tabular-nums">
-                {selectedDiscipline ? (selectedDiscipline.weakPoints ?? []).length : 0}
-              </span>
             </div>
+          )}
 
-            {!selectedDiscipline ? (
-              <div className="flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
-                Selecione uma disciplina para configurar os pontos fracos.
+          {/* ── WORKSPACE PRINCIPAL: ESQUERDA (DISCIPLINAS) | DIREITA (TÓPICOS E SUBTÓPICOS) ── */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Coluna esquerda (4 cols): Disciplinas */}
+            <section className="lg:col-span-4 rounded-xl bg-[#202020] border border-white/[0.07] p-4 sm:p-5 flex flex-col gap-3 min-w-0">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
+                <h3 className="text-sm font-medium text-[#eef0f4] flex items-center gap-2">
+                  <Layers size={14} className="text-blue-400" />
+                  <span>Disciplinas</span>
+                </h3>
+                <span className="text-xs text-[#8b92a0] tabular-nums">
+                  {activeDisciplines.length}
+                </span>
               </div>
-            ) : (
-              <>
-                <form onSubmit={(e) => void handleAddWeakPoint(e)} className="flex gap-2">
+
+              {activeDisciplines.length > 4 && (
+                <div className="relative">
+                  <Search
+                    size={13}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
+                  />
                   <input
                     type="text"
-                    value={newWeakPointInput}
-                    onChange={(e) => setNewWeakPointInput(e.target.value)}
-                    placeholder="Ex: Regra de sinais, Crase..."
-                    className="flex-1 min-w-0 rounded-lg bg-[#141414] border border-white/[0.09] px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
+                    value={disciplineSearch}
+                    onChange={(e) => setDisciplineSearch(e.target.value)}
+                    placeholder="Filtrar disciplina..."
+                    className="w-full h-9 sm:h-8 rounded-lg bg-[#141414] border border-white/[0.08] pl-8 pr-7 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
                   />
-                  <button
-                    type="submit"
-                    disabled={weakPointBusy || !newWeakPointInput.trim()}
-                    className="px-3 py-1.5 rounded-lg bg-[#2a2a2a] hover:bg-[#343434] disabled:opacity-40 border border-white/[0.09] text-xs font-medium text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    <Plus size={13} />
-                    Incluir
-                  </button>
-                </form>
+                  {disciplineSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setDisciplineSearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
+                      aria-label="Limpar filtro de disciplinas"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              )}
 
-                {(selectedDiscipline.weakPoints ?? []).length === 0 ? (
-                  <div className="flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
-                    Nenhum ponto fraco salvo para {selectedDiscipline.name}.
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2 content-start max-h-52 overflow-y-auto custom-scrollbar">
-                    {(selectedDiscipline.weakPoints ?? []).map((wp) => {
-                      const count =
-                        selectedTopicsAndWeakPoints.weakPointCounts.get(wp.trim().toLowerCase()) ??
-                        0;
-                      return (
-                        <div
-                          key={wp}
-                          className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#141414] border border-white/[0.08] text-xs text-slate-200"
-                        >
-                          <span>{wp}</span>
-                          {count > 0 && (
-                            <span className="text-[11px] text-amber-300/90 tabular-nums">
-                              {count}x
+              {activeDisciplines.length === 0 ? (
+                <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
+                  Nenhuma disciplina cadastrada ainda.
+                </div>
+              ) : filteredDisciplines.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-white/[0.08] p-4 text-center text-xs text-[#8b92a0]">
+                  Nenhuma disciplina encontrada para &quot;{disciplineSearch}&quot;.
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-[540px] overflow-y-auto custom-scrollbar pr-0.5">
+                  {filteredDisciplines.map((disc) => {
+                    const isSelected = disc.id === selectedDiscipline?.id;
+                    const colorMeta = getDisciplineColorMeta(disc.color);
+                    const dc = disciplineCountsMap.get(disc.id) ?? { topics: 0, subtopics: 0 };
+                    return (
+                      <button
+                        key={disc.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedDisciplineId(disc.id);
+                          setTopicSearch('');
+                          setStatsPopover(null);
+                          statsAnchorElRef.current = null;
+                        }}
+                        className={`w-full min-h-[44px] sm:min-h-0 rounded-lg px-3 py-2.5 border text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer text-left ${
+                          isSelected
+                            ? 'bg-[#2a2a2a] border-blue-500/45 text-white'
+                            : 'bg-[#141414] border-white/[0.06] text-slate-300 hover:bg-[#1b1b1b] hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${colorMeta.dotCls}`} />
+                          <span className="truncate font-medium">{disc.name}</span>
+                          {disc.code && (
+                            <span className="text-[10.5px] text-[#8b92a0] uppercase shrink-0">
+                              {disc.code}
                             </span>
                           )}
+                        </span>
+                        <span className="text-[11px] text-[#8b92a0] tabular-nums shrink-0 whitespace-nowrap">
+                          {dc.topics} tóp.{dc.subtopics > 0 ? ` · ${dc.subtopics} sub.` : ''}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Coluna direita (8 cols): Tópicos e Subtópicos amplos */}
+            <section className="lg:col-span-8 rounded-xl bg-[#202020] border border-white/[0.07] p-4 sm:p-5 flex flex-col gap-3 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-white/[0.07]">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-medium text-[#eef0f4] flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                        selectedColorMeta?.dotCls ?? 'bg-emerald-400'
+                      }`}
+                    />
+                    <span className="truncate">
+                      {selectedDiscipline ? selectedDiscipline.name : 'Tópicos e Subtópicos'}
+                    </span>
+                    {selectedDiscipline?.code && (
+                      <span className="text-[11px] text-[#8b92a0] uppercase font-normal shrink-0">
+                        {selectedDiscipline.code}
+                      </span>
+                    )}
+                  </h3>
+                  {selectedDiscipline && (
+                    <p className="text-[11.5px] text-[#8b92a0] mt-0.5 tabular-nums">
+                      {selectedDisciplineTotals.topics}{' '}
+                      {selectedDisciplineTotals.topics === 1 ? 'tópico' : 'tópicos'}
+                      <span aria-hidden="true"> · </span>
+                      {selectedDisciplineTotals.subtopics}{' '}
+                      {selectedDisciplineTotals.subtopics === 1 ? 'subtópico' : 'subtópicos'}
+                      {selectedDisciplineTotals.seconds > 0 && (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          {formatDurationSeconds(selectedDisciplineTotals.seconds)} estudadas
+                        </>
+                      )}
+                    </p>
+                  )}
+                </div>
+
+                {selectedDiscipline && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowConfigPanel((v) => !v)}
+                      className={`min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                        showConfigPanel
+                          ? 'bg-blue-600/20 border-blue-500/45 text-blue-200'
+                          : 'bg-[#141414] hover:bg-[#262626] border-white/[0.08] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <SlidersHorizontal size={12} />
+                      <span>{showConfigPanel ? 'Ocultar ajustes' : 'Configurar'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenDisciplineActivities({ disciplineId: selectedDiscipline.id })
+                      }
+                      className="min-h-[36px] sm:min-h-0 px-2.5 py-1.5 rounded-lg bg-[#141414] hover:bg-[#262626] border border-white/[0.08] text-xs font-medium text-slate-300 hover:text-white inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                    >
+                      <span>Atividades</span>
+                      <ArrowUpRight size={12} />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {!selectedDiscipline ? (
+                <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
+                  Selecione uma disciplina para gerenciar tópicos e subtópicos.
+                </div>
+              ) : (
+                <>
+                  {/* Inclusão rápida de tópico */}
+                  <form onSubmit={(e) => void handleAddSubject(e)} className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newSubjectInput}
+                      onChange={(e) => setNewSubjectInput(e.target.value)}
+                      placeholder={`Novo tópico em ${selectedDiscipline.name} (ex: Crase, Juros compostos)...`}
+                      className="flex-1 min-w-0 h-10 sm:h-9 rounded-lg bg-[#141414] border border-white/[0.09] px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
+                    />
+                    <button
+                      type="submit"
+                      disabled={subjectBusy || !newSubjectInput.trim()}
+                      className="h-10 sm:h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-medium text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <Plus size={13} />
+                      Incluir
+                    </button>
+                  </form>
+
+                  {/* Busca e expandir/recolher subtópicos */}
+                  {selectedTopicsAndWeakPoints.topicRows.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="relative flex-1 min-w-[180px] max-w-sm">
+                        <Search
+                          size={13}
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
+                        />
+                        <input
+                          type="text"
+                          value={topicSearch}
+                          onChange={(e) => setTopicSearch(e.target.value)}
+                          placeholder="Buscar tópico ou subtópico..."
+                          className="w-full h-9 sm:h-8 rounded-lg bg-[#141414] border border-white/[0.07] pl-8 pr-7 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                        />
+                        {topicSearch && (
                           <button
                             type="button"
-                            disabled={weakPointBusy}
-                            onClick={() => void handleRemoveWeakPoint(wp)}
-                            className="text-slate-500 hover:text-rose-400 transition-colors"
-                            title="Remover ponto fraco"
+                            onClick={() => setTopicSearch('')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
+                            aria-label="Limpar busca de tópicos"
                           >
                             <X size={12} />
                           </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-        </div>
+                        )}
+                      </div>
 
-        {/* CARD 2: Tópicos e Assuntos da Disciplina Selecionada (espaço horizontal amplo) */}
-        <section className="lg:col-span-8 rounded-xl bg-[#202020] border border-white/[0.07] p-5 flex flex-col gap-3 min-w-0">
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.07]">
-            <h3 className="text-sm font-medium text-[#eef0f4] flex items-center gap-2 min-w-0">
-              <Tag size={14} className="text-emerald-400 shrink-0" />
-              <span className="truncate">
-                Tópicos e Assuntos
-                {selectedDiscipline ? ` · ${selectedDiscipline.name}` : ''}
-              </span>
-            </h3>
-            <span className="text-xs text-[#8b92a0] tabular-nums shrink-0">
-              {selectedTopicsAndWeakPoints.topicRows.length}
-            </span>
-          </div>
+                      {expandableTopicKeys.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (allTopicsExpanded) {
+                              setExpandedTopics(new Set());
+                            } else {
+                              setExpandedTopics(new Set(expandableTopicKeys));
+                            }
+                          }}
+                          className="min-h-[34px] sm:min-h-0 px-2.5 py-1 rounded-lg bg-[#141414] hover:bg-[#1f1f1f] border border-white/[0.07] text-[11.5px] text-slate-300 hover:text-white whitespace-nowrap transition-colors"
+                        >
+                          {allTopicsExpanded ? 'Recolher subtópicos' : 'Expandir subtópicos'}
+                        </button>
+                      )}
+                    </div>
+                  )}
 
-          {!selectedDiscipline ? (
-            <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
-              Selecione uma disciplina para configurar os tópicos.
-            </div>
-          ) : (
-            <>
-              <form onSubmit={(e) => void handleAddSubject(e)} className="flex gap-2">
-                <input
-                  type="text"
-                  value={newSubjectInput}
-                  onChange={(e) => setNewSubjectInput(e.target.value)}
-                  placeholder="Novo tópico (ex: Crase, Juros)..."
-                  className="flex-1 min-w-0 rounded-lg bg-[#141414] border border-white/[0.09] px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
-                />
-                <button
-                  type="submit"
-                  disabled={subjectBusy || !newSubjectInput.trim()}
-                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-medium text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
-                >
-                  <Plus size={13} />
-                  Incluir
-                </button>
-              </form>
-
-              {selectedTopicsAndWeakPoints.topicRows.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-5 text-center text-xs text-[#8b92a0]">
-                  Nenhum tópico cadastrado ainda para {selectedDiscipline.name}.
-                </div>
-              ) : (
-                <div className="divide-y divide-white/[0.05] rounded-lg bg-[#141414] border border-white/[0.07] max-h-[520px] overflow-y-auto custom-scrollbar">
-                  {selectedTopicsAndWeakPoints.topicRows.map((topic) => {
-                    const topicKey = topic.name.trim().toLowerCase();
-                    const isExpanded =
-                      expandedTopics.has(topicKey) || addingSubtopicFor === topic.name;
-                    const otherParents = selectedTopicsAndWeakPoints.topicRows.filter(
-                      (t) => t.name !== topic.name
-                    );
+                  {selectedTopicsAndWeakPoints.topicRows.length === 0 ? (
+                    <div className="flex-1 flex items-center justify-center rounded-lg border border-dashed border-white/[0.08] p-8 text-center text-xs text-[#8b92a0]">
+                      Nenhum tópico cadastrado ainda para {selectedDiscipline.name}.
+                    </div>
+                  ) : filteredTopicRows.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-white/[0.08] p-6 text-center text-xs text-[#8b92a0]">
+                      Nenhum tópico ou subtópico encontrado para &quot;{topicSearch}&quot;.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-white/[0.05] rounded-lg bg-[#141414] border border-white/[0.07] max-h-[580px] overflow-y-auto custom-scrollbar">
+                      {filteredTopicRows.map((topic) => {
+                        const topicKey = topic.name.trim().toLowerCase();
+                        const isExpanded =
+                          expandedTopics.has(topicKey) ||
+                          addingSubtopicFor === topic.name ||
+                          Boolean(topicSearch.trim());
+                        const otherParents = selectedTopicsAndWeakPoints.topicRows.filter(
+                          (t) => t.name !== topic.name
+                        );
                     const isTopicStatsOpen =
                       activeStatsKey === `topic:${selectedDiscipline.id}:${topicKey}`;
                     const isRenamingTopic =
@@ -2811,6 +3006,8 @@ export default function StudyBenchWorkspace({
           )}
         </section>
       </div>
+        </>
+      )}
 
       {/* ── TOOLTIP / CARD FLUTUANTE DE ESTATÍSTICAS (DISCIPLINA / TÓPICO / SUBTÓPICO) ── */}
       {statsPopover &&

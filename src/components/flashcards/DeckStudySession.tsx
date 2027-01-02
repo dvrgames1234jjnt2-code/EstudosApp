@@ -29,6 +29,7 @@ import {
   DOMINIO_OPTIONS,
   type FlashcardDominio,
   type FlashcardMemoryState,
+  type FlashcardMemorySummary,
   type LiveSessionState,
 } from '@/types/flashcardMemory';
 import {
@@ -79,11 +80,13 @@ interface DeckStudySessionProps {
   items: StudyQueueItem[];
   allDecks: DeckRecord[];
   allFlashcards?: FlashcardRecord[];
+  initialMemorySummaries?: Record<string, FlashcardMemorySummary>;
   initialMode?: StudyGameMode;
   onRecordReview: (
     cardId: string,
     reviewStatus: ReviewStatus,
-    confidence: number
+    confidence: number,
+    dominio?: FlashcardDominio
   ) => Promise<void>;
   onUpdateCardClassifications?: (
     cardId: string,
@@ -117,15 +120,39 @@ function makeSessionUuid(): string {
   return `v2_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function buildInitialV2Session(sourceItems: StudyQueueItem[]): {
+function buildInitialV2Session(
+  sourceItems: StudyQueueItem[],
+  initialMemorySummaries?: Record<string, FlashcardMemorySummary>
+): {
   live: LiveSessionState;
   cardStates: Record<string, FlashcardMemoryState>;
 } {
   const cardStates: Record<string, FlashcardMemoryState> = {};
   const summaries = sourceItems.map((it) => {
-    const st = createInitialMemoryState(it.card.id);
+    const existing = initialMemorySummaries?.[it.card.id];
+    const base = createInitialMemoryState(it.card.id);
+    const st: FlashcardMemoryState = existing
+      ? {
+          ...base,
+          dominio_atual: existing.dominio_atual,
+          estado_memoria: existing.estado_memoria,
+          estado_grave: existing.estado_grave,
+          grave_desde: existing.grave_desde,
+          grave_motivo: existing.grave_motivo,
+          grave_recuperacoes: existing.grave_recuperacoes,
+          grave_resolvido_em: existing.grave_resolvido_em,
+          ultima_revisao_valida: existing.ultima_revisao_valida,
+          total_revisoes_validas: existing.total_revisoes_validas,
+          total_erros: existing.total_erros,
+          total_brancos: existing.total_brancos,
+          total_esforco: existing.total_esforco,
+          total_tranquilo: existing.total_tranquilo,
+          total_dominado: existing.total_dominado,
+          ativo: existing.ativo,
+        }
+      : base;
     cardStates[it.card.id] = st;
-    return buildMemorySummary(st);
+    return existing ?? buildMemorySummary(st);
   });
   const live = createLiveSessionState({
     sessionId: makeSessionUuid(),
@@ -231,6 +258,7 @@ export default function DeckStudySession({
   title,
   items,
   allFlashcards = [],
+  initialMemorySummaries,
   initialMode = 'classic',
   onRecordReview,
   onUpdateCardClassifications,
@@ -260,7 +288,7 @@ export default function DeckStudySession({
   const [v2Session, setV2Session] = useState<{
     live: LiveSessionState;
     cardStates: Record<string, FlashcardMemoryState>;
-  }>(() => buildInitialV2Session(items));
+  }>(() => buildInitialV2Session(items, initialMemorySummaries));
   const [v2Feedback, setV2Feedback] = useState<{
     message: string;
     isOfficial: boolean;
@@ -655,7 +683,12 @@ export default function DeckStudySession({
       // Somente a primeira resposta oficial atualiza estatísticas oficiais no backend
       if (isOfficialAnswer) {
         try {
-          await onRecordReview(currentItem.card.id, legacy.status, legacy.confidence);
+          await onRecordReview(
+            currentItem.card.id,
+            legacy.status,
+            legacy.confidence,
+            dominio
+          );
         } catch (err) {
           console.error('Erro ao registrar revisão:', err);
         }
@@ -731,7 +764,7 @@ export default function DeckStudySession({
         awardXp(20, nextCombo);
         playCardSuccessSound(nextCombo, soundEnabled);
         try {
-          await onRecordReview(currentItem.card.id, 'reviewing', 3);
+          await onRecordReview(currentItem.card.id, 'reviewing', 3, 'TRANQUILO');
         } catch {
           // silent fallback
         }
@@ -745,7 +778,7 @@ export default function DeckStudySession({
         awardXp(5, 0);
         playCardRetrySound(soundEnabled);
         try {
-          await onRecordReview(currentItem.card.id, 'learning', 1);
+          await onRecordReview(currentItem.card.id, 'learning', 1, 'ERREI');
         } catch {
           // silent fallback
         }
@@ -821,7 +854,8 @@ export default function DeckStudySession({
         void onRecordReview(
           tile.cardId,
           hadMistake ? 'learning' : 'reviewing',
-          hadMistake ? 1 : 3
+          hadMistake ? 1 : 3,
+          hadMistake ? 'ERREI' : 'TRANQUILO'
         ).catch(() => {});
 
         // Concluiu o bloco atual de pares?
@@ -955,7 +989,7 @@ export default function DeckStudySession({
       setSynapseEvent(null);
       setExitFly(null);
       setElapsedSeconds(0);
-      setV2Session(buildInitialV2Session(nextQueue));
+      setV2Session(buildInitialV2Session(nextQueue, initialMemorySummaries));
       setV2Feedback(null);
       setSelectedQuizIdx(null);
       setQuizSeed((s) => s + 1);
@@ -967,7 +1001,7 @@ export default function DeckStudySession({
         resetMatchBatch(nextQueue, 0, swapped);
       }
     },
-    [items, mode, resetMatchBatch, swapped]
+    [initialMemorySummaries, items, mode, resetMatchBatch, swapped]
   );
 
   const handleFocusCard = useCallback(

@@ -20,6 +20,7 @@ import {
   Crosshair,
 } from 'lucide-react';
 import type { ReviewStatus } from '@/types/flashcardTree';
+import type { FlashcardDominio } from '@/types/flashcardMemory';
 import type { FlashcardContentBlock, FlashcardRichContent } from '@/types/flashcardContent';
 import type { StudyQueueItem } from '../DeckStudySession';
 import { FlashcardRichRenderer } from '../FlashcardRichRenderer';
@@ -70,7 +71,8 @@ export interface FlashcardTowerDefenseProps {
   onRecordReview: (
     cardId: string,
     reviewStatus: ReviewStatus,
-    confidence: number
+    confidence: number,
+    dominio?: FlashcardDominio
   ) => Promise<void>;
   onExit: () => void;
 }
@@ -653,7 +655,8 @@ export default function FlashcardTowerDefense({
       isCorrect: boolean,
       baseGold: number,
       reviewStatus: ReviewStatus,
-      confidence: number
+      confidence: number,
+      dominio?: FlashcardDominio
     ) => {
       const s = simRef.current;
       s.cardsAnswered += 1;
@@ -694,7 +697,7 @@ export default function FlashcardTowerDefense({
           maxLife: 0.95,
         });
         syncHud();
-        void onRecordReview(item.card.id, reviewStatus, confidence).catch(() => {});
+        void onRecordReview(item.card.id, reviewStatus, confidence, dominio).catch(() => {});
         return earned;
       }
 
@@ -702,7 +705,7 @@ export default function FlashcardTowerDefense({
       s.gold += 10;
       playCardAnswerSound(false, 0, !mutedRef.current);
       syncHud();
-      void onRecordReview(item.card.id, reviewStatus, confidence).catch(() => {});
+      void onRecordReview(item.card.id, reviewStatus, confidence, dominio).catch(() => {});
       return 10;
     },
     [onRecordReview, syncHud]
@@ -718,7 +721,8 @@ export default function FlashcardTowerDefense({
         choice.isCorrect,
         40,
         choice.isCorrect ? 'reviewing' : 'learning',
-        choice.isCorrect ? 3 : 1
+        choice.isCorrect ? 3 : 1,
+        choice.isCorrect ? 'TRANQUILO' : 'ERREI'
       );
       setChallenge((prev) =>
         prev
@@ -749,7 +753,9 @@ export default function FlashcardTowerDefense({
       const status: ReviewStatus =
         grade === 'mastered' ? 'mastered' : grade === 'good' ? 'reviewing' : 'learning';
       const conf = grade === 'mastered' ? 4 : grade === 'good' ? 3 : 1;
-      const earned = applyFlashcardOutcome(challenge.item, isOk, baseGold, status, conf);
+      const dom: FlashcardDominio =
+        grade === 'mastered' ? 'DOMINADO' : grade === 'good' ? 'TRANQUILO' : 'ERREI';
+      const earned = applyFlashcardOutcome(challenge.item, isOk, baseGold, status, conf, dom);
       setChallenge((prev) =>
         prev
           ? {

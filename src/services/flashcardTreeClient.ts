@@ -272,8 +272,13 @@ export function apiRecordReview(input: {
   card_id: string;
   review_status: ReviewStatus;
   confidence: number;
+  dominio?: 'ERREI' | 'BRANCO' | 'ESFORCO' | 'TRANQUILO' | 'DOMINADO';
+  clearGrave?: boolean;
 }) {
-  return postAction<{ snapshot: FlashcardTreeSnapshot }>({
+  return postAction<{
+    snapshot: FlashcardTreeSnapshot;
+    memorySummary?: import('@/types/flashcardMemory').FlashcardMemorySummary | null;
+  }>({
     action: 'recordReview',
     ...input,
   });

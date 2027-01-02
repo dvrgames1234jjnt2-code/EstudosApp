@@ -28,7 +28,7 @@ import {
   buildQuickSideContent,
   readImageFileAsSafeDataUrl,
 } from '@/lib/flashcardNotionImport';
-import type { HotelRoomId } from '@/types/hotel';
+import { getMemorySummaryRoomId, type HotelRoomId } from '@/types/hotel';
 import { HotelRoomSceneSvg } from '@/components/hotel/HotelScenesSvg';
 import FlashcardInlineItem, { type FlashcardDropPos } from './FlashcardInlineItem';
 import HoldToDeleteButton from './HoldToDeleteButton';
@@ -81,12 +81,13 @@ export function computeSubtreeMemoryCounts(
       buildMemorySummary(createInitialMemoryState(card.id));
     if (!sum.ativo) continue;
     counts.total += 1;
-    if (sum.estado_memoria === 'DOMINADO') counts.dominados += 1;
-    else if (sum.estado_memoria === 'ESTAVEL') counts.faceis += 1;
-    else if (sum.estado_memoria === 'FRACO') counts.lentos += 1;
-    else if (sum.estado_memoria === 'CRITICO') counts.erros += 1;
+    const room = getMemorySummaryRoomId(sum);
+    if (room === 'piscina') counts.dominados += 1;
+    else if (room === 'descanso') counts.faceis += 1;
+    else if (room === 'academia') counts.lentos += 1;
+    else if (room === 'estudos') counts.erros += 1;
+    else if (room === 'enfermaria') counts.graves += 1;
     else counts.sem_avaliacao += 1;
-    if (sum.estado_grave) counts.graves += 1;
   }
 
   return counts;
@@ -97,12 +98,13 @@ export function matchesMemoryFilter(
   filter: CardMemoryFilterKey
 ): boolean {
   if (filter === 'all') return true;
-  if (filter === 'dominados') return sum.estado_memoria === 'DOMINADO';
-  if (filter === 'faceis') return sum.estado_memoria === 'ESTAVEL';
-  if (filter === 'lentos') return sum.estado_memoria === 'FRACO';
-  if (filter === 'erros') return sum.estado_memoria === 'CRITICO';
-  if (filter === 'graves') return Boolean(sum.estado_grave);
-  if (filter === 'sem_avaliacao') return sum.estado_memoria === 'SEM_AVALIACAO';
+  const room = getMemorySummaryRoomId(sum);
+  if (filter === 'dominados') return room === 'piscina';
+  if (filter === 'faceis') return room === 'descanso';
+  if (filter === 'lentos') return room === 'academia';
+  if (filter === 'erros') return room === 'estudos';
+  if (filter === 'graves') return room === 'enfermaria';
+  if (filter === 'sem_avaliacao') return room === null;
   return true;
 }
 

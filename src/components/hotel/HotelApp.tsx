@@ -223,6 +223,36 @@ export default function HotelApp() {
     return () => window.clearTimeout(id);
   }, [loadData]);
 
+  useEffect(() => {
+    const refreshSilently = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!session?.access_token) return;
+        const [snapshot, bundle] = await Promise.all([
+          fetchTreeSnapshot(),
+          apiFetchMemoryBundle().catch(() => null),
+        ]);
+        setDecks(snapshot.decks);
+        setFlashcards(snapshot.flashcards);
+        setReviews(snapshot.reviews);
+        if (bundle?.summaries) {
+          setMemorySummaries(bundle.summaries);
+        }
+      } catch {
+        // Silencioso em refresh de foco
+      }
+    };
+    window.addEventListener('focus', refreshSilently);
+    document.addEventListener('visibilitychange', refreshSilently);
+    return () => {
+      window.removeEventListener('focus', refreshSilently);
+      document.removeEventListener('visibilitychange', refreshSilently);
+    };
+  }, []);
+
   // Enriquecimento dos cards com andar, quarto e sala (sem mover por tempo!)
   const reviewByCardId = useMemo(() => {
     const map = new Map<string, CardReviewRecord>();
@@ -561,13 +591,22 @@ export default function HotelApp() {
         } else {
           nextRooms[targetCardId] = payload.room;
           const mapped = hotelRoomToReviewStatus(payload.room);
+          const targetDom = HOTEL_ROOM_MAP[payload.room].dominio;
           try {
             const revRes = await apiRecordReview({
               card_id: targetCardId,
               review_status: mapped.reviewStatus,
               confidence: mapped.confidence,
+              dominio: targetDom,
+              clearGrave: payload.room !== 'enfermaria',
             });
             setReviews(revRes.snapshot.reviews);
+            if (revRes.memorySummary) {
+              setMemorySummaries((prev) => ({
+                ...prev,
+                [targetCardId!]: revRes.memorySummary!,
+              }));
+            }
           } catch {
             // mantém sala explícita salva localmente
           }
@@ -637,8 +676,16 @@ export default function HotelApp() {
           card_id: card.id,
           review_status: mapped.reviewStatus,
           confidence: mapped.confidence,
+          dominio: targetMeta.dominio,
+          clearGrave: targetRoom !== 'enfermaria',
         });
         setReviews(res.snapshot.reviews);
+        if (res.memorySummary) {
+          setMemorySummaries((prev) => ({
+            ...prev,
+            [card.id]: res.memorySummary!,
+          }));
+        }
       } catch {
         setSyncError('A sala foi atualizada localmente, mas não foi possível sincronizar.');
       }
@@ -694,8 +741,16 @@ export default function HotelApp() {
           card_id: item.card.id,
           review_status: mapped.reviewStatus,
           confidence: mapped.confidence,
+          dominio,
+          clearGrave: targetRoom !== 'enfermaria',
         });
         setReviews(res.snapshot.reviews);
+        if (res.memorySummary) {
+          setMemorySummaries((prev) => ({
+            ...prev,
+            [item.card.id]: res.memorySummary!,
+          }));
+        }
       } catch {
         setSyncError('Resposta registrada localmente; tente sincronizar depois.');
       }
